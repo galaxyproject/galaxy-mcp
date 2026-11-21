@@ -1,0 +1,136 @@
+"""Several Galaxies in one session: connect(name=...), and `server` on every other tool.
+
+Each case drives a real client, so what is checked is what a caller sees: the tool list it
+is given, the Galaxy that answers a call, and the sentence it gets when it has to choose.
+"""
+
+from __future__ import annotations
+
+import json
+from unittest.mock import Mock, patch
+
+import pytest
+from fastmcp import Client
+
+from galaxy_mcp import server
+from galaxy_mcp.client import GalaxyInstance
+
+US = "https://us.example/"
+EU = "https://eu.example/"
+
+
+def _galaxy(name: str, calls: list[str]) -> Mock:
+    """A Galaxy that says who it is and records what it was asked to do."""
+
+    def create_history(history_name):
+        calls.append(f"{name} create_history {history_name}")
+        return {"id": f"h-{name}", "name": history_name}
+
+    gi = Mock(spec=GalaxyInstance)
+    gi.users = Mock()
+    gi.users.get_current_user.return_value = {"id": f"user-{name}", "username": name}
+    gi.config = Mock()
+    gi.config.get_config.return_value = {"version_major": "26.1"}
+    gi.config.get_version.return_value = {"version_major": "26.1"}
+    gi.histories = Mock()
+    gi.histories.create_history.side_effect = create_history
+    return gi
+
+
+@pytest.fixture
+def galaxies(monkeypatch):
+    monkeypatch.setattr(server, "auth_provider", None)
+    calls: list[str] = []
+    by_url = {US: _galaxy("us", calls), EU: _galaxy("eu", calls)}
+    with patch.object(server, "GalaxyInstance", side_effect=lambda url, **_: by_url[url]):
+        yield calls
+
+
+def _data(result) -> dict:
+    assert not result.is_error, result.content[0].text
+    return json.loads(result.content[0].text)
+
+
+def _properties(tools, name: str) -> list[str]:
+    return list(next(tool for tool in tools if tool.name == name).input_schema["properties"])
+
+
+@pytest.mark.asyncio
+async def test_one_connection_is_as_before(galaxies):
+    async with Client(server.mcp, mode="legacy") as client:
+        before = await client.list_tools()
+        await client.call_tool_mcp("connect", {"url": US, "api_key": "k-us"})
+        assert await client.list_tools() == before
+        assert "server" not in _properties(before, "get_user")
+        user = _data(await client.call_tool_mcp("get_user", {}))
+        assert user["data"]["username"] == "us"
+        assert "server" not in user
+
+
+@pytest.mark.asyncio
+async def test_a_named_connection_sits_beside_the_first(galaxies):
+    async with Client(server.mcp, mode="legacy") as client:
+        plain = await client.list_tools()
+        await client.call_tool_mcp("connect", {"url": US, "api_key": "k-us"})
+        named = _data(
+            await client.call_tool_mcp("connect", {"url": EU, "api_key": "k-eu", "name": "eu"})
+        )
+        assert named["data"]["name"] == "eu"
+        assert named["data"]["servers"] == ["default", "eu"]
+
+        tools = await client.list_tools()
+        assert [tool.name for tool in tools] == [tool.name for tool in plain]
+        for tool, was in zip(tools, plain, strict=True):
+            extra = [] if tool.name == "connect" else ["server"]
+            assert list(tool.input_schema["properties"]) == [
+                *was.input_schema["properties"],
+                *extra,
+            ]
+            assert "server" not in tool.input_schema.get("required", [])
+
+        # A read with no server uses the connection made without a name.
+        unnamed = _data(await client.call_tool_mcp("get_user", {}))
+        assert unnamed == _data(await client.call_tool_mcp("get_user", {"server": "default"}))
+        eu = _data(await client.call_tool_mcp("get_user", {"server": "eu"}))
+        assert eu["data"]["username"] == "eu"
+        assert eu["server"] == "eu"
+        assert _data(await client.call_tool_mcp("get_user", {}))["server"] == "default"
+
+
+@pytest.mark.asyncio
+async def test_a_write_has_to_name_its_galaxy(galaxies):
+    async with Client(server.mcp, mode="legacy") as client:
+        await client.call_tool_mcp("connect", {"url": US, "api_key": "k-us"})
+        await client.call_tool_mcp("connect", {"url": EU, "api_key": "k-eu", "name": "eu"})
+
+        refused = await client.call_tool_mcp("create_history", {"history_name": "x"})
+        assert refused.is_error
+        assert refused.content[0].text == (
+            "Error calling tool 'create_history': Several Galaxies are connected (default, eu). "
+            "Pass server to choose one for create_history."
+        )
+        unknown = await client.call_tool_mcp("get_user", {"server": "au"})
+        assert unknown.content[0].text == (
+            "Error calling tool 'get_user': Unknown server \"au\". Connected: default, eu."
+        )
+        assert galaxies == []
+
+        made = _data(
+            await client.call_tool_mcp("create_history", {"history_name": "x", "server": "eu"})
+        )
+        assert made["server"] == "eu"
+        assert galaxies == ["eu create_history x"]
+
+
+@pytest.mark.asyncio
+async def test_names_are_checked_and_a_failed_one_leaves_the_rest(galaxies):
+    async with Client(server.mcp, mode="legacy") as client:
+        await client.call_tool_mcp("connect", {"url": US, "api_key": "k-us"})
+        for name in ("default", "EU", "has space"):
+            bad = await client.call_tool_mcp("connect", {"url": EU, "api_key": "k", "name": name})
+            assert bad.is_error
+            assert "not a usable connection name" in bad.content[0].text
+        missing = await client.call_tool_mcp("connect", {"name": "eu"})
+        assert "needs the Galaxy's url" in missing.content[0].text
+        # None of that touched the connection already made.
+        assert _data(await client.call_tool_mcp("get_user", {}))["data"]["username"] == "us"

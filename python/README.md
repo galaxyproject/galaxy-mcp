@@ -86,6 +86,12 @@ How you authenticate depends on your transport:
   which issues no sessions at all. Over stdio the server has one client, so a `connect()`
   connection lasts for the whole process.
 
+  To work with several Galaxies at once, give the extra ones a name, which is the Galaxy's
+  host or a shorter alias: `connect(url=..., api_key=..., name="usegalaxy.eu")`. Every tool
+  then takes `server` (`"usegalaxy.eu"`, or `"default"` for the connection made without a
+  name). Reads fall back to `default`; a tool that changes Galaxy has to say which one it
+  means.
+
 You can also steer the transport with `GALAXY_MCP_TRANSPORT` (`stdio`, `streamable-http`, or `sse`).
 All variables can be placed in a `.env` file for convenience (the server uses the nearest one,
 in the working directory or a parent). The one limit: a `GALAXY_URL` from `.env` is only used

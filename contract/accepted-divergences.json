@@ -32,7 +32,7 @@
       "tool": "connect",
       "param": null,
       "kind": "missing-ts-tool",
-      "observed": "python=write (tag) params=[api_key type=string required=false default=none; url type=string required=false default=none]",
+      "observed": "python=write (tag) params=[api_key type=string required=false default=none; name type=string required=false default=none; url type=string required=false default=none]",
       "status": "intentional",
       "reason": "TS takes the Galaxy URL and key when the server is built, so there is no per-session connect call to expose."
     },
@@ -82,6 +82,14 @@
         "observed": "python=type=string required=false default=none",
         "status": "unreviewed-gap",
         "reason": "Ours takes the key as an argument, because connect is the tool that establishes a session; the built-in's api_key is the per-call credential the comparison drops everywhere. So this row is the one place the dropped parameter is a real difference in what the tool does."
+      },
+      {
+        "tool": "connect",
+        "param": "name",
+        "kind": "missing-builtin-param",
+        "observed": "python=type=string required=false default=none",
+        "status": "intentional",
+        "reason": "Ours can hold several Galaxies in one session and names each; the built-in is served by the one Galaxy it runs in, so there is nothing to name."
       },
       {
         "tool": "connect",

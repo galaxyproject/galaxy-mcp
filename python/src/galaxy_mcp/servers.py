@@ -9,9 +9,33 @@ does, because a history created on the wrong Galaxy is not undone by noticing.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
+from contextvars import ContextVar
+from dataclasses import dataclass
 
 SERVER_PARAMETER = "server"
+# The connection made without a name: the configured Galaxy, an OAuth login, or a plain connect().
+DEFAULT_SERVER = "default"
+# A connection is named by its Galaxy's host or by a shorter alias, never by a URL.
+_NAME = re.compile(r"[a-z0-9][a-z0-9._:-]{0,63}")
+
+
+def is_usable_name(name: str) -> bool:
+    return bool(_NAME.fullmatch(name)) and name != DEFAULT_SERVER
+
+
+@dataclass
+class Call:
+    """The tool call being answered: what it is, the Galaxy it named, and the one it got."""
+
+    tool: str
+    read_only: bool
+    server: str | None = None
+    picked: str | None = None
+
+
+current_call: ContextVar[Call | None] = ContextVar("galaxy_mcp_current_call", default=None)
 
 
 class ServerSelectionError(ValueError):

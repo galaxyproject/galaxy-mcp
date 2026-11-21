@@ -55,7 +55,8 @@ from galaxy_mcp.http_security import (
     remote_caller_possible,
     require_local_files,
 )
-from galaxy_mcp.middleware import ToolVisibilityMiddleware
+from galaxy_mcp.middleware import ServerSelectionMiddleware, ToolVisibilityMiddleware
+from galaxy_mcp.servers import DEFAULT_SERVER, current_call, is_usable_name, pick_server
 from galaxy_mcp.tool_inputs import (
     SHAPE_HINT,
     USER_TOOL_SHAPE_HINT,
@@ -267,6 +268,47 @@ def _set_session_connection(
 def _clear_session_connection(session_id: ConnectionKey) -> None:
     with _session_state_lock:
         _session_connections.pop(session_id, None)
+
+
+# Connections a session made under a name, beside the one it made without. Kept apart from
+# _session_connections so that naming a second Galaxy never replaces or evicts the first.
+_MAX_NAMED_CONNECTIONS = 8
+_named_connections: dict[ConnectionKey, dict[str, SessionGalaxyConnection]] = {}
+
+
+def _get_named_connections(session_id: ConnectionKey | None) -> dict[str, SessionGalaxyConnection]:
+    if session_id is None:
+        return {}
+    with _session_state_lock:
+        return dict(_named_connections.get(session_id, {}))
+
+
+def _set_named_connection(
+    session_id: ConnectionKey, name: str, *, url: str, api_key: str, gi: GalaxyInstance
+) -> None:
+    with _session_state_lock:
+        named = _named_connections.pop(session_id, {})
+        if name not in named and len(named) >= _MAX_NAMED_CONNECTIONS:
+            _named_connections[session_id] = named
+            raise _ConnectRefusedError(
+                f"This session already holds {_MAX_NAMED_CONNECTIONS} named Galaxy connections."
+            )
+        named[name] = SessionGalaxyConnection(
+            url=url, api_key=api_key, gi=gi, last_accessed_at=time.monotonic()
+        )
+        # Re-inserted last, so the session used longest ago is the first to go.
+        _named_connections[session_id] = named
+        while len(_named_connections) > _MAX_SESSION_CONNECTIONS:
+            _named_connections.pop(next(iter(_named_connections)))
+
+
+def _clear_named_connection(session_id: ConnectionKey, name: str) -> None:
+    with _session_state_lock:
+        named = _named_connections.get(session_id)
+        if named is not None:
+            named.pop(name, None)
+            if not named:
+                _named_connections.pop(session_id, None)
 
 
 class WorkflowInputValidationError(ValueError):
@@ -1287,9 +1329,54 @@ if galaxy_state["url"] and galaxy_state["api_key"]:
         logger.warning("You'll need to use connect() to establish a connection.")
 
 
+def _connection_names() -> list[str]:
+    """Every Galaxy the current caller can name: the unnamed connection first, if there is one."""
+    primary = _primary_connection_state()
+    names = [DEFAULT_SERVER] if primary["connected"] and primary["gi"] else []
+    return names + list(_get_named_connections(_get_current_session_id()))
+
+
 def _get_request_connection_state() -> dict[str, Any]:
+    """The Galaxy connection the current tool call uses.
+
+    With one connection that is the connection. With several it is the one the call named,
+    or the one ``pick_server`` allows it when it named none.
     """
-    Determine the effective Galaxy connection, preferring OAuth credentials when available.
+    primary = _primary_connection_state()
+    call = current_call.get()
+    if call is None or call.tool == "connect":
+        return primary
+    session_id = _get_current_session_id()
+    named = _get_named_connections(session_id)
+    if not named and call.server is None:
+        return primary
+    has_primary = bool(primary["connected"] and primary["gi"])
+    names = ([DEFAULT_SERVER] if has_primary else []) + list(named)
+    if not names:
+        return primary
+    call.picked = pick_server(
+        names,
+        tool=call.tool,
+        read_only=call.read_only,
+        server=call.server,
+        default=DEFAULT_SERVER if has_primary else None,
+    )
+    if call.picked == DEFAULT_SERVER:
+        return primary
+    connection = named[call.picked]
+    return {
+        "url": connection.url,
+        "api_key": connection.api_key,
+        "gi": connection.gi,
+        "connected": True,
+        "source": "session",
+        "session": {"id": session_id, "server": call.picked},
+    }
+
+
+def _primary_connection_state() -> dict[str, Any]:
+    """
+    Determine the unnamed Galaxy connection, preferring OAuth credentials when available.
     """
     if auth_provider:
         credentials, api_key = get_active_session(get_access_token)
@@ -1491,6 +1578,7 @@ mcp.add_middleware(
         exclude_tags=_parse_tag_env("GALAXY_MCP_EXCLUDE_TAGS"),
     )
 )
+mcp.add_middleware(ServerSelectionMiddleware(connection_names=_connection_names))
 
 
 def _same_galaxy_url(first: str, second: str) -> bool:
@@ -1587,17 +1675,33 @@ def _connect_failure_summary(e: Exception) -> str:
 
 
 @mcp.tool(tags={"connection", "write", "core"})
-def connect(url: str | None = None, api_key: str | None = None) -> GalaxyResult:
+def connect(
+    url: str | None = None, api_key: str | None = None, name: str | None = None
+) -> GalaxyResult:
     """
     Connect to Galaxy server
 
     Args:
         url: Galaxy server URL (optional, uses GALAXY_URL env var if not provided)
         api_key: Galaxy API key (optional, uses GALAXY_API_KEY env var if not provided)
+        name: Keep this as an additional connection under this name, beside the current one,
+            instead of replacing it. Use the Galaxy's host ("usegalaxy.eu") or a shorter
+            alias. Needs url. Every tool then takes server=<name>, and server="default" for
+            the connection made without a name.
 
     Returns:
         GalaxyResult with connection status and user information in data field
     """
+    if name is not None:
+        if not is_usable_name(name):
+            raise _ConnectRefusedError(
+                f"{name!r} is not a usable connection name: use the Galaxy's host or a short "
+                f"lowercase alias, and not {DEFAULT_SERVER!r}."
+            )
+        if not url:
+            raise _ConnectRefusedError(
+                "A named connection needs the Galaxy's url (and its api_key)."
+            )
     use_url, use_api_key = _resolve_connect_credentials(url, api_key)
     galaxy_url: str | None = None
 
@@ -1699,6 +1803,29 @@ def connect(url: str | None = None, api_key: str | None = None) -> GalaxyResult:
         # Test the connection by fetching user info
         user_info = gi.users.get_current_user()
 
+        if name is not None:
+            if not session_id:
+                raise _ConnectRefusedError(
+                    "A named connection needs an MCP session to be kept in, and this "
+                    "request has none."
+                )
+            _set_named_connection(session_id, name, url=galaxy_url, api_key=use_api_key, gi=gi)
+            return GalaxyResult(
+                data={
+                    "connected": True,
+                    "user": user_info,
+                    "url": galaxy_url,
+                    "auth": "session",
+                    "name": name,
+                    "servers": _connection_names(),
+                },
+                success=True,
+                message=(
+                    f"Connected to Galaxy at {galaxy_url} as {name!r} for the current MCP "
+                    f"session. Pass server={name!r} to use it."
+                ),
+            )
+
         if session_id:
             _set_session_connection(session_id, url=galaxy_url, api_key=use_api_key, gi=gi)
 
@@ -1718,7 +1845,11 @@ def connect(url: str | None = None, api_key: str | None = None) -> GalaxyResult:
         )
     except Exception as e:
         session_id = _get_current_session_id()
-        if session_id:
+        if session_id and name is not None:
+            # A named connection that failed leaves the others as they were.
+            if not isinstance(e, _ConnectRefusedError):
+                _clear_named_connection(session_id, name)
+        elif session_id:
             _clear_session_connection(session_id)
         if isinstance(e, _ConnectRefusedError):
             raise

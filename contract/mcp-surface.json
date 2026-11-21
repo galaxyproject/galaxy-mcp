@@ -59,6 +59,18 @@
             ],
             "default": null,
             "description": "Galaxy API key (optional, uses GALAXY_API_KEY env var if not provided)"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Keep this as an additional connection under this name, beside the current one,\ninstead of replacing it. Use the Galaxy's host (\"usegalaxy.eu\") or a shorter\nalias. Needs url. Every tool then takes server=<name>, and server=\"default\" for\nthe connection made without a name."
           }
         },
         "type": "object"

@@ -6,8 +6,10 @@ from pathlib import Path
 import pytest
 
 from galaxy_mcp.servers import (
+    DEFAULT_SERVER,
     SERVER_PARAMETER,
     ServerSelectionError,
+    is_usable_name,
     pick_server,
     server_parameter_description,
 )
@@ -47,3 +49,11 @@ def test_parameter_is_described_in_the_contracts_words():
     assert server_parameter_description(["us", "eu"], "us") == fill(
         parameter["description_with_default"]
     )
+
+
+def test_a_name_is_a_galaxys_host_or_an_alias_as_the_contract_lists_them():
+    names = CONTRACT["names"]
+    assert [name for name in names["usable"] if not is_usable_name(name)] == []
+    assert [name for name in names["unusable"] if is_usable_name(name)] == []
+    # Python's own: the connection made without a name already answers to this one.
+    assert not is_usable_name(DEFAULT_SERVER)

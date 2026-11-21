@@ -22,9 +22,120 @@ from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import Tool, ToolResult
 
+from galaxy_mcp.servers import (
+    DEFAULT_SERVER,
+    SERVER_PARAMETER,
+    Call,
+    current_call,
+    server_parameter_description,
+)
+
 logger = logging.getLogger(__name__)
 
 SessionStateFn = Callable[[], dict[str, Any]]
+ConnectionNamesFn = Callable[[], Sequence[str]]
+
+
+class ServerSelectionMiddleware(Middleware):
+    """Lets a call name the Galaxy it is for, when the session holds several.
+
+    With one connection this changes nothing: the tool list is as registered and a call goes
+    where it always went. With several, every tool but ``connect`` is listed with an optional
+    ``server``, a call's ``server`` is taken off its arguments and kept for the length of the
+    call, and a result says which Galaxy answered. Which connection a call gets is decided
+    where the connection is looked up, by ``galaxy_mcp.servers.pick_server``.
+    """
+
+    def __init__(self, *, connection_names: ConnectionNamesFn) -> None:
+        self._connection_names = connection_names
+
+    def _names(self) -> Sequence[str]:
+        try:
+            return self._connection_names()
+        except Exception:
+            return ()
+
+    async def on_list_tools(
+        self,
+        context: MiddlewareContext[mt.ListToolsRequest],
+        call_next: CallNext[mt.ListToolsRequest, Sequence[Tool]],
+    ) -> Sequence[Tool]:
+        tools = await call_next(context)
+        names = self._names()
+        if len(names) < 2:
+            return tools
+        description = server_parameter_description(
+            names, DEFAULT_SERVER if DEFAULT_SERVER in names else None
+        )
+        return [
+            tool if tool.name == "connect" else _with_server_parameter(tool, description)
+            for tool in tools
+        ]
+
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, ToolResult],
+    ) -> ToolResult:
+        name = context.message.name
+        if name == "connect":
+            result = await call_next(context)
+            await _tool_list_changed(context)
+            return result
+        arguments = dict(context.message.arguments or {})
+        server = arguments.pop(SERVER_PARAMETER, None)
+        if server is not None:
+            if not isinstance(server, str):
+                raise ToolError(f"{SERVER_PARAMETER} must be the name of a connected Galaxy")
+            context = context.copy(
+                message=context.message.model_copy(update={"arguments": arguments})
+            )
+        call = Call(tool=name, read_only=await _is_read_only(context), server=server)
+        token = current_call.set(call)
+        try:
+            result = await call_next(context)
+        finally:
+            current_call.reset(token)
+        if call.picked is None or len(self._names()) < 2:
+            return result
+        structured = result.structured_content
+        if not isinstance(structured, dict) or structured.get("success") is False:
+            return result
+        return ToolResult(
+            structured_content={**structured, SERVER_PARAMETER: call.picked}, meta=result.meta
+        )
+
+
+def _with_server_parameter(tool: Tool, description: str) -> Tool:
+    parameters = dict(tool.parameters or {})
+    parameters["properties"] = {
+        **parameters.get("properties", {}),
+        SERVER_PARAMETER: {
+            "anyOf": [{"type": "string"}, {"type": "null"}],
+            "default": None,
+            "description": description,
+        },
+    }
+    return tool.model_copy(update={"parameters": parameters})
+
+
+async def _is_read_only(context: MiddlewareContext[mt.CallToolRequestParams]) -> bool:
+    """A tool changes Galaxy when it is tagged ``write``; one that cannot be found is treated so."""
+    server = getattr(context.fastmcp_context, "fastmcp", None)
+    try:
+        tool = await server.get_tool(context.message.name) if server is not None else None
+    except Exception:
+        tool = None
+    return tool is not None and "write" not in (tool.tags or ())
+
+
+async def _tool_list_changed(context: MiddlewareContext[Any]) -> None:
+    """Tell the client the list may have gained or lost ``server``; not every client listens."""
+    fastmcp_context = context.fastmcp_context
+    if fastmcp_context is None:
+        return
+    with contextlib.suppress(Exception):
+        await fastmcp_context.send_notification(mt.ToolListChangedNotification())
 
 
 class ToolVisibilityMiddleware(Middleware):

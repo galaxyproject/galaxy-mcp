@@ -28,13 +28,13 @@ Two differences with that server are recorded once here rather than as a row per
 
 | Status | Differences |
 | --- | --- |
-| `intentional` | `10` |
+| `intentional` | `11` |
 | `pending-port` | `0` |
 | `pending-decision` | `4` |
 | `unreviewed-gap` | `56` |
-| **total** | `70` |
+| **total** | `71` |
 
-These are counted apart and ratcheted apart -- at 56 -- because they are not this repository's to close on its own: each one is a rename, an addition or a removal somebody has to agree with galaxyproject/galaxy. 14 have been ruled on so far; the rest have not.
+These are counted apart and ratcheted apart -- at 56 -- because they are not this repository's to close on its own: each one is a rename, an addition or a removal somebody has to agree with galaxyproject/galaxy. 15 have been ruled on so far; the rest have not.
 
 ## What each surface is missing
 
@@ -57,6 +57,7 @@ A row per tool, then a row per parameter the surfaces disagree about. `--` means
 | `cancel_workflow_invocation` |  | `2` | `write (tag)` | `write (hint)` | `write (mcp default)` |  |  |  |
 | `connect` |  | `0` | `write (tag)` | -- | `write (mcp default)` | `missing-ts-tool` | `intentional` | TS takes the Galaxy URL and key when the server is built, so there is no per-session connect call to expose. |
 | `connect` | `api_key` |  | `type=string required=false default=none` | -- | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | Ours takes the key as an argument, because connect is the tool that establishes a session; the built-in's api_key is the per-call credential the comparison drops everywhere. So this row is the one place the dropped parameter is a real difference in what the tool does. |
+| `connect` | `name` |  | `type=string required=false default=none` | -- | -- | `vs built-in: missing-builtin-param` | `intentional` | Ours can hold several Galaxies in one session and names each; the built-in is served by the one Galaxy it runs in, so there is nothing to name. |
 | `connect` | `url` |  | `type=string required=false default=none` | -- | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | Ours points the session at a Galaxy; the built-in is served BY one, so there is no URL to take. |
 | `create_history` |  | `2` | `write (tag)` | `write (hint)` | `write (mcp default)` |  |  |  |
 | `create_history` | `history_name` |  | `type=string required=true default=none` | `type=string required=true default=none` | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | One required string under two names: `history_name` here, `name` there. |
