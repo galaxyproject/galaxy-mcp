@@ -4,6 +4,7 @@ import { z, type ZodRawShape } from "zod";
 import {
   allOperations,
   describeOperation,
+  getHistoryName,
   getSelectedDatasets,
   MAX_SELECTED_DATASETS,
   runWithEnvelope,
@@ -140,12 +141,16 @@ export interface ServerOptions {
   apps?: boolean;
 }
 
+/** What a show_* tool adds to its read's `data` for the card, from the operation's own input. */
+type Also = (input: Record<string, unknown>, ctx: GalaxyContext) => Promise<Record<string, unknown>>;
+
 /**
- * Cards over a read. Each show_* tool runs an existing read and returns exactly what it returns;
- * the difference is the card the host renders beside it. Reads stay card-free, so an agent can
- * look things up without putting a card in front of the user each time.
+ * Cards over a read. Each show_* tool runs an existing read and returns what it returns, with at
+ * most what `also` adds for the card; the difference is the card the host renders beside it.
+ * Reads stay card-free, so an agent can look things up without putting a card in front of the
+ * user each time.
  */
-const readCards: { name: string; operation: string; card: CardSpec; guidance: string }[] = [
+const readCards: { name: string; operation: string; card: CardSpec; guidance: string; also?: Also }[] = [
   {
     name: "show_histories",
     operation: "get_histories",
@@ -165,6 +170,12 @@ const readCards: { name: string; operation: string; card: CardSpec; guidance: st
       "small limit such as 5 to 20. The card opens on five rows. Use a show_* tool only when the user wants " +
       "to see something, and show at most one card per reply across all of them. For your own lookups and " +
       "polling use get_history_contents, which shows nothing. To show only some datasets, use show_datasets.",
+    // The card is titled with the history's name, which its contents do not carry. A history
+    // that will not give its name is still shown, under the card's own title.
+    also: async (input, ctx) => {
+      const name = await getHistoryName(String(input.historyId), ctx).catch(() => undefined);
+      return name === undefined ? {} : { history_name: name };
+    },
   },
 ];
 
@@ -188,7 +199,7 @@ export function buildServer(ctx: GalaxyContext, { allowLocalFiles = true, apps =
   const server = new McpServer({ name: "galaxy", version });
   const annotations = toolAnnotations();
   const shapes = new Map<string, ZodRawShape>();
-  const register = (name: string, op: (typeof allOperations)[number], extra: { guidance?: string; _meta?: Record<string, unknown> } = {}) => {
+  const register = (name: string, op: (typeof allOperations)[number], extra: { guidance?: string; _meta?: Record<string, unknown>; also?: Also } = {}) => {
     // Advertised, validated and decoded under the Python parameter names; the op is handed
     // back its own. See wire-names.ts for why the rename stops at the top level.
     const { shape, object, toInput } = wireShape(op);
@@ -211,16 +222,18 @@ export function buildServer(ctx: GalaxyContext, { allowLocalFiles = true, apps =
         if (!allowLocalFiles && localFiles?.uses(input as Record<string, unknown>)) {
           return toolResult(name, { success: false, message: localFilesRefusal(localFiles) });
         }
-        return toolResult(name, await runWithEnvelope(op as never, input as never, ctx));
+        const answer = await runWithEnvelope(op as never, input as never, ctx);
+        if (answer.success && extra.also) Object.assign(answer.data as object, await extra.also(input as Record<string, unknown>, ctx));
+        return toolResult(name, answer);
       },
     );
   };
   for (const op of allOperations) register(op.name, op);
   if (apps) {
-    for (const { name, operation, card, guidance } of readCards) {
+    for (const { name, operation, card, guidance, also } of readCards) {
       registerCard(server, name, card, galaxyLabel(ctx.baseUrl));
       const op = allOperations.find((candidate) => candidate.name === operation)!;
-      register(name, op, { guidance, _meta: { ui: { resourceUri: card.uri } } });
+      register(name, op, { guidance, _meta: { ui: { resourceUri: card.uri } }, ...(also && { also }) });
     }
     registerCard(server, "show_datasets", datasetsCard, galaxyLabel(ctx.baseUrl));
     shapes.set("show_datasets", showDatasetsShape);
