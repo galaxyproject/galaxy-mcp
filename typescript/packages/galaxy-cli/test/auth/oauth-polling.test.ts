@@ -11,6 +11,7 @@
  * The client's own deadline is a plain `setTimeout`, not `AbortSignal.timeout`, so that these
  * fake timers can move it (oauth.ts).
  */
+import { ReadableStream } from "node:stream/web";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { discover as discoverWith, type DiscoverOptions } from "../../src/auth/oauth";
 import type { BaseUrl, PendingDeviceLogin } from "../../src/auth/types";
@@ -338,7 +339,13 @@ describe("transient failures", () => {
       const body = new ReadableStream({
         start(controller) {
           controller.enqueue(new TextEncoder().encode("{"));
-          signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+          signal.addEventListener(
+          "abort",
+          () => {
+            controller.error(signal.reason);
+          },
+          { once: true },
+        );
         },
       });
       return Promise.resolve(

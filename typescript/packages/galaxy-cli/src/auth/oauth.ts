@@ -180,7 +180,7 @@ function capturingTokenResponses(
 async function issuedTokensIn(capture: TokenCapture): Promise<IssuedTokens | undefined> {
   const body = capture.response?.body;
   if (!body) return undefined;
-  const reader = body.getReader();
+  const reader: ReadableStreamDefaultReader<Uint8Array> = body.getReader();
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
@@ -190,9 +190,10 @@ async function issuedTokensIn(capture: TokenCapture): Promise<IssuedTokens | und
     const chunks: Uint8Array[] = [];
     let size = 0;
     for (;;) {
-      const { done, value } = await reader.read();
+      const chunk = await reader.read();
       if (timedOut) return undefined;
-      if (done) break;
+      if (chunk.done) break;
+      const value = chunk.value;
       size += value.byteLength;
       if (size > REFUSED_BODY_MAX_BYTES) return undefined;
       chunks.push(value);
@@ -510,7 +511,7 @@ export async function discover(
       );
       clearTimeout(timer);
       const failed = targets
-        .filter((_, i) => settled[i]!.status === "rejected")
+        .filter((_, i) => settled[i]?.status === "rejected")
         .map(([name]) => name);
       outcome =
         failed.length === 0
