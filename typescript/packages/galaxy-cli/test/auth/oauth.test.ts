@@ -4,6 +4,7 @@
  * oauth-polling.test.ts.
  */
 import { inspect } from "node:util";
+import { ReadableStream } from "node:stream/web";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { discover as discoverWith, type DiscoverOptions } from "../../src/auth/oauth";
 import { abortReason } from "../../src/auth/abort";
@@ -534,7 +535,13 @@ const stalledBodyOn =
     const body = new ReadableStream({
       start(controller) {
         controller.enqueue(new TextEncoder().encode("{"));
-        signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+        signal.addEventListener(
+          "abort",
+          () => {
+            controller.error(signal.reason);
+          },
+          { once: true },
+        );
       },
     });
     return Promise.resolve(
