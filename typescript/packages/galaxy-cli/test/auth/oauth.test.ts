@@ -9,7 +9,12 @@ import { discover as discoverWith, type DiscoverOptions } from "../../src/auth/o
 import { abortReason } from "../../src/auth/abort";
 import { wasAnswered } from "../../src/auth/network";
 import { CLIENT_ID, type AuthServer, type BaseUrl } from "../../src/auth/types";
-import { startFakeGalaxy, useFakeGalaxies, type FakeGalaxy } from "../support/fake-galaxy";
+import {
+  startFakeGalaxy,
+  useFakeGalaxies,
+  type Approval,
+  type FakeGalaxy,
+} from "../support/fake-galaxy";
 import { authErrorOf, expectNoSecrets } from "./harness";
 
 /** Discovery with no floor on the poll interval: the fake asks for 10 ms, and the real floor is 1 s. */
@@ -578,6 +583,100 @@ describe("the cause of an error", () => {
     expect((deepest.cause as Error & { code?: string }).code).toBe("DEPTH_ZERO_SELF_SIGNED_CERT");
     expect(deepest.cause).not.toHaveProperty("hostname");
     expect(e.message).toContain("NODE_EXTRA_CA_CERTS");
+  });
+});
+
+// A token the server issued and this client cannot use is still live in the person's account,
+// and they never see it: it is revoked (RFC 7009) before the login fails.
+describe("a token that is issued but cannot be used", () => {
+  const TOKEN = "fake-canary-token-9";
+
+  async function refused(
+    options: { galaxy?: FakeGalaxy; approval?: Approval; revokeStatus?: number } = {},
+  ) {
+    if (options.galaxy) galaxy = options.galaxy;
+    else galaxy = await start();
+    const server = await discover(url());
+    const pending = await server.startDeviceLogin();
+    if (options.revokeStatus) galaxy.setRedirect("/oauth/revoke", "/x", options.revokeStatus);
+    galaxy.approve(pending.userCode, { accessToken: TOKEN, ...options.approval });
+    const e = await authErrorOf(pending.waitForApproval());
+    return { e, revocations: galaxy.requestsTo("/oauth/revoke") };
+  }
+
+  const bad: [what: string, approval: Approval][] = [
+    ["an unknown token_type", { tokenResponse: { token_type: "mac" } }],
+    ["a non-numeric expires_in", { tokenResponse: { expires_in: "abc" } }],
+    ["whitespace in the token", { accessToken: "tok en" }],
+  ];
+
+  it.each(bad)("with %s is revoked, then refused as a protocol error", async (_what, approval) => {
+    const { e, revocations } = await refused({ approval });
+    const token = approval.accessToken ?? TOKEN;
+    expect(e.kind).toBe("protocol");
+    expect(e.message).toContain("The token was revoked.");
+    expect(revocations).toHaveLength(1);
+    expect(revocations[0]!.form.token).toBe(token);
+    expect(galaxy.isTokenValid(token)).toBe(false);
+    expect(e.cause).toBeUndefined();
+    expectNoSecrets(e, [token, ...galaxy.deviceCodes()]);
+  });
+
+  it("says to revoke it by hand when Galaxy publishes no revocation endpoint", async () => {
+    const { e, revocations } = await refused({
+      galaxy: await start({ revocationEndpoint: false }),
+      approval: { tokenResponse: { token_type: "mac" } },
+    });
+    expect(e.kind).toBe("protocol");
+    expect(e.message).toContain("no revocation endpoint");
+    expect(e.message).toContain("user preferences");
+    expect(revocations).toHaveLength(0);
+    expect(galaxy.isTokenValid(TOKEN)).toBe(true);
+    expectNoSecrets(e, [TOKEN, ...galaxy.deviceCodes()]);
+  });
+
+  it("says to revoke it by hand when revoking fails", async () => {
+    const { e, revocations } = await refused({
+      approval: { tokenResponse: { token_type: "mac" } },
+      revokeStatus: 500,
+    });
+    expect(e.kind).toBe("protocol");
+    expect(e.message).toContain("Revoking it failed");
+    expect(e.message).toContain("user preferences");
+    expect(revocations).toHaveLength(1);
+    expect(revocations[0]!.form.token).toBe(TOKEN);
+    expectNoSecrets(e, [TOKEN, ...galaxy.deviceCodes()]);
+  });
+
+  it("is still revoked when the login was cancelled with Ctrl-C a moment before", async () => {
+    galaxy = await start();
+    const ctrlC = new AbortController();
+    // The Ctrl-C lands as the token response arrives, before the client has read it.
+    const cancelling: typeof fetch = async (input, init) => {
+      const res = await fetch(input, init);
+      if (!urlOf(input).endsWith("/oauth/token") || res.status !== 200) return res;
+      const text = await res.text();
+      ctrlC.abort(new Error("ctrl-c"));
+      return new Response(text, { status: res.status, headers: res.headers });
+    };
+    const server = await discover(url(), { fetch: cancelling });
+    const pending = await server.startDeviceLogin();
+    galaxy.approve(pending.userCode, { accessToken: TOKEN, tokenResponse: { token_type: "mac" } });
+    const e = await authErrorOf(pending.waitForApproval(ctrlC.signal));
+    expect(ctrlC.signal.aborted).toBe(true);
+    expect(e.kind).toBe("protocol");
+    expect(e.message).toContain("The token was revoked.");
+    expect(galaxy.isTokenValid(TOKEN)).toBe(false);
+  });
+
+  it("is not revoked when the response has no token to revoke", async () => {
+    galaxy = await start();
+    const server = await discover(url());
+    const pending = await server.startDeviceLogin();
+    galaxy.approve(pending.userCode, { tokenResponse: { access_token: "" } });
+    const e = await authErrorOf(pending.waitForApproval());
+    expect(e.kind).toBe("protocol");
+    expect(galaxy.requestsTo("/oauth/revoke")).toHaveLength(0);
   });
 });
 

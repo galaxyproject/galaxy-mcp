@@ -51,6 +51,12 @@ const MAX_RETRY_AFTER_S = 60;
 const DEFAULT_MIN_INTERVAL_MS = 1000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 /**
+ * How long revoking a token we refused to use may take. Its own limit, not the caller's signal:
+ * the signal that cancelled the login must not cancel the revoke, and a server that never
+ * answers must not hold up the error that tells the person the token exists.
+ */
+const REFUSED_TOKEN_REVOKE_MS = 5000;
+/**
  * How many polls in a row may fail in a way that looks transient before the wait gives up. A real
  * blip is over in a few polls; a bug that throws the same `TypeError` every time is not, and
  * would otherwise be retried until the code expired and then be reported as "expired". Any answer
@@ -290,6 +296,53 @@ export async function discover(
     return c;
   };
 
+  const revoke: AuthServer["revoke"] = async (token, signal) => {
+    if (!supportsRevocation) {
+      throw new AuthError("unsupported", `${baseUrl} does not publish a revocation endpoint.`);
+    }
+    try {
+      // RFC 7009 §2.1: the hint saves the server working out which kind of token this is. A
+      // token that is already dead still gets a 200 (§2.2), so a late logout is not an error.
+      await client.tokenRevocation(scoped(signal), token, { token_type_hint: "access_token" });
+    } catch (err) {
+      if (signal?.aborted) throw signal.reason ?? err;
+      throw mapError(err, "revoke", baseUrl, requestTimeoutMs);
+    }
+  };
+
+  /**
+   * A token the server issued and this client will not use: revoke it (RFC 7009), then say so.
+   * The person never sees it, so unless it is revoked it stays valid in their Galaxy account.
+   *
+   * The revoke has a deadline of its own and takes no signal from the caller: if a Ctrl-C ended
+   * the login, the token must still be taken back (see `AuthServer.revoke`). The error carries no
+   * cause and never the token itself.
+   */
+  const refuseToken = async (token: string, reason: string): Promise<AuthError> => {
+    const byHand = "revoke it in Galaxy's user preferences";
+    let outcome: string;
+    if (!supportsRevocation) {
+      outcome = `${baseUrl} publishes no revocation endpoint, so ${byHand}.`;
+    } else {
+      const control = new AbortController();
+      const timer = setTimeout(() => {
+        control.abort();
+      }, REFUSED_TOKEN_REVOKE_MS);
+      try {
+        await revoke(token, control.signal);
+        outcome = "The token was revoked.";
+      } catch {
+        outcome = `Revoking it failed, so ${byHand}.`;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    return new AuthError(
+      "protocol",
+      `${baseUrl} issued an access token that this client cannot use. ${sanitize(reason).split(token).join("[token]")} ${outcome}`,
+    );
+  };
+
   return {
     issuer: meta.issuer,
     supportsDeviceFlow,
@@ -400,6 +453,11 @@ export async function discover(
                   device_code: response.device_code,
                 });
               } catch (err) {
+                // A 2xx the library refused (an unknown `token_type`, say) can still hold a token
+                // the server has issued. That comes before the cancel and deadline checks: the
+                // token exists whatever the person did next.
+                const issued = issuedTokenIn(err);
+                if (issued !== undefined) throw await refuseToken(issued, reasonOf(err, issued));
                 if (signal?.aborted) throw signal.reason ?? err;
                 if (deadline.aborted) throw expired(err);
                 if (
@@ -428,7 +486,19 @@ export async function discover(
                 );
                 continue;
               }
-              return toGrant(tokens, requested);
+              // Past here a token came back. If it cannot be used, it is revoked, not dropped: it
+              // is a live credential the person never saw. `toGrant` is the one place that decides
+              // whether a token is usable, so any check added there goes through this too.
+              try {
+                return toGrant(tokens, requested);
+              } catch (err) {
+                const issued = tokens.access_token;
+                if (typeof issued !== "string" || !issued) throw err;
+                throw await refuseToken(
+                  issued,
+                  err instanceof AuthError ? err.message : "The token response could not be read.",
+                );
+              }
             }
           } finally {
             clearTimeout(deadlineTimer);
@@ -438,19 +508,7 @@ export async function discover(
       return pending;
     },
 
-    async revoke(token, signal) {
-      if (!supportsRevocation) {
-        throw new AuthError("unsupported", `${baseUrl} does not publish a revocation endpoint.`);
-      }
-      try {
-        // RFC 7009 §2.1: the hint saves the server working out which kind of token this is. A
-        // token that is already dead still gets a 200 (§2.2), so a late logout is not an error.
-        await client.tokenRevocation(scoped(signal), token, { token_type_hint: "access_token" });
-      } catch (err) {
-        if (signal?.aborted) throw signal.reason ?? err;
-        throw mapError(err, "revoke", baseUrl, requestTimeoutMs);
-      }
-    },
+    revoke,
   };
 }
 
@@ -466,6 +524,32 @@ function briefReason(err: unknown): string {
   if (err instanceof Error)
     return sanitize(err.cause instanceof Error ? err.cause.message : err.message);
   return "unknown error";
+}
+
+/**
+ * The access token in a token response that openid-client rejected, if there was one. When it
+ * refuses a 2xx body (an unknown `token_type`, a bad `expires_in`) the whole body is in the
+ * cause chain as `{ body }`, and the token in it has been issued whatever the library thought of
+ * the rest. Error responses (`ResponseBodyError`) are not this: no token was issued.
+ */
+function issuedTokenIn(err: unknown): string | undefined {
+  if (!(err instanceof client.ClientError)) return undefined;
+  let e: unknown = err;
+  for (let i = 0; i < 5 && e instanceof Error; i++) {
+    const { cause } = e;
+    const body = cause instanceof Error ? undefined : (cause as { body?: unknown } | null)?.body;
+    const token = (body as { access_token?: unknown } | null | undefined)?.access_token;
+    if (typeof token === "string" && token) return token;
+    e = cause;
+  }
+  return undefined;
+}
+
+/** Why openid-client rejected a token response, from its own messages, which hold no body. */
+function reasonOf(err: unknown, token: string): string {
+  const inner = err instanceof Error && err.cause instanceof Error ? err.cause.message : undefined;
+  const text = err instanceof Error ? `${err.message}${inner ? `: ${inner}` : ""}` : "";
+  return `The token response was refused (${text.split(token).join("[token]") || "no reason given"}).`;
 }
 
 function toGrant(tokens: client.TokenEndpointResponse, requested: string[]): TokenGrant {

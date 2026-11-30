@@ -629,4 +629,42 @@ describe("cancelling", () => {
     controller.abort(new Error("gave up"));
     await expect(p).rejects.toThrow();
   });
+
+  // A token the client refused is revoked on its own 5 s limit, so a server that never answers the
+  // revocation cannot hold up the error that says the token exists.
+  it("gives up on revoking a refused token after 5 s and says to revoke it by hand", async () => {
+    const net = tracked();
+    const hangingRevoke: typeof fetch = (input, init) => {
+      if (!urlOf(input).endsWith("/oauth/revoke")) return net.fetch(input, init);
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          "abort",
+          () => {
+            reject(abortReason(init.signal!));
+          },
+          { once: true },
+        );
+      });
+    };
+    const server = await discover(url(), { fetch: hangingRevoke });
+    const w = startWaiting(await server.startDeviceLogin(), net);
+    const outcome = authErrorOf(w.done);
+    galaxy.approve(galaxy.pendingCodes()[0]!, {
+      accessToken: "fake-canary-token-9",
+      tokenResponse: { token_type: "mac" },
+    });
+    await w.tick(1000);
+    await until(() => galaxy.requestsTo("/oauth/token").length > 0, "the poll");
+    await w.tick(4000);
+    const settled = vi.fn();
+    outcome.then(settled, settled);
+    await turn();
+    expect(settled).not.toHaveBeenCalled();
+    await w.tick(1500);
+    const e = await outcome;
+    expect(e.kind).toBe("protocol");
+    expect(e.message).toContain("Revoking it failed");
+    expect(e.message).toContain("user preferences");
+    expectNoSecrets(e, ["fake-canary-token-9", ...galaxy.deviceCodes()]);
+  });
 });

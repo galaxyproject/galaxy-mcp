@@ -72,6 +72,11 @@ export interface Approval {
   admin?: boolean;
   /** Issue this literal string as the access token (a canary a test can search for). */
   accessToken?: string;
+  /**
+   * Fields merged over the token response, to make it one a client may refuse while the token in
+   * it is still live: `{ token_type: "mac" }`, `{ expires_in: "abc" }`.
+   */
+  tokenResponse?: Record<string, unknown>;
 }
 
 /**
@@ -434,6 +439,7 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
         token_type: "Bearer",
         ...(expiresIn === null ? {} : { expires_in: expiresIn }),
         ...(a.scopes === undefined ? {} : { scope: a.scopes.join(" ") }),
+        ...a.tokenResponse,
       });
       return;
     }
