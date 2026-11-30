@@ -1,3 +1,18 @@
+// ESLint is not installed or run yet. It waits for typescript-eslint to support TypeScript 7
+// (typescript-eslint/typescript-eslint#10940); until then CI runs Prettier only. This config is
+// kept, with its `eslint-disable` comments in src/auth, ready for that day. To turn ESLint on:
+//   - add these devDependencies to this package (the versions that were locked when it was
+//     last run): eslint ^10.13.0 (10.15.0), typescript-eslint ^8.74.0 (8.74.0),
+//     eslint-plugin-n ^18.5.0 (18.5.0), eslint-plugin-regexp ^3.3.1 (3.3.3) and
+//     @vitest/eslint-plugin ^1.6.28 (1.6.28);
+//   - add the script `"lint": "eslint --max-warnings 0"` here and `"lint": "pnpm -r --if-present lint"`
+//     in typescript/package.json;
+//   - add a "Lint (ESLint)" step (`pnpm lint`) back to .github/workflows/agent-tools-tests.yml.
+// While typescript-eslint cannot load TypeScript 7, it needed a pnpmfile giving it its own
+// TypeScript 6 and `projectService: { EXPERIMENTAL_backend: "tsgo" }`. Dependabot never fetches a
+// pnpmfile, which broke its lockfiles, so check whether the version you install loads TypeScript 7
+// itself first.
+
 // Lint and format cover the `gxy auth` code only: src/auth, test/auth and test/support. The
 // other files here are not listed in any `files` glob, so ESLint never looks at them.
 import tseslint from "typescript-eslint";
@@ -34,11 +49,7 @@ export default tseslint.config(
     languageOptions: {
       parserOptions: {
         // test/tsconfig.json extends tsconfig.test.json, so the tests have a project too.
-        // The `tsgo` backend is typescript-eslint's experimental way of reading TypeScript 7.1's
-        // native compiler; typescript-eslint cannot load TypeScript 7 itself yet
-        // (typescript-eslint/typescript-eslint#10940). Replace it with `projectService: true`
-        // once typescript-eslint supports TypeScript 7, and drop /typescript/.pnpmfile.cjs.
-        projectService: { EXPERIMENTAL_backend: "tsgo" },
+        projectService: true,
         tsconfigRootDir: import.meta.dirname,
       },
     },
