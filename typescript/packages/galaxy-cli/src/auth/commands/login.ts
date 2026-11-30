@@ -333,7 +333,8 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
 
   // As `gh auth login` does: offer on a terminal and wait for Enter, and print the URL and nothing
   // more when not interactive, so a script or an agent never has a browser opened for it.
-  let offerOpen = true;
+  // An object, not a `let`: the async reader below sees it change after `waitForApproval` settles.
+  const offer = { open: true };
   const canOpen = opts.browser !== false && deps.io.interactive && deps.canOpenBrowser();
   if (canOpen) {
     err("Press Enter to open that page in your browser…");
@@ -348,12 +349,12 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
       try {
         line = await reader.next();
       } catch {
-        if (offerOpen) err("Could not read from the terminal. Open the page yourself.");
+        if (offer.open) err("Could not read from the terminal. Open the page yourself.");
         return;
       }
       // The offer ends once approval settles: the code is spent, and Enter pressed while whoami
       // or the keyring runs (a keyring unlock prompt can last a minute) must not open its page.
-      if (line === null || signal.aborted || !offerOpen) return;
+      if (line === null || signal.aborted || !offer.open) return;
       let opened = false;
       try {
         opened = await deps.openBrowser(verificationUri);
@@ -361,7 +362,7 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
         // Reported below, as for a browser that says it did not open.
       }
       // Nothing is printed once the offer is over: this can finish after the login has.
-      if (!opened && offerOpen && !signal.aborted)
+      if (!opened && offer.open && !signal.aborted)
         err("Could not open a browser. Open the page yourself.");
     })();
   }
@@ -371,9 +372,9 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
   let grant: TokenGrant;
   try {
     grant = await pending.waitForApproval(signal);
-    offerOpen = false;
+    offer.open = false;
   } catch (e) {
-    offerOpen = false;
+    offer.open = false;
     // A cancel is otherwise only "Cancelled." (the caller's catch). But a `RefusedTokenError` from
     // the wait while the signal is aborted means the server issued a token that was refused, and
     // what became of it (revoked, or still valid and to be revoked by hand) is something the
