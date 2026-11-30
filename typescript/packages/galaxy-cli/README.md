@@ -257,6 +257,29 @@ refuses (exit 77) rather than fall back to the only stored login, which would ha
 whichever server asked. `--host` may agree with the server but never stands in for it, and
 `--profile` does not apply. Use `gxy auth token` to print a token yourself.
 
+## Shell completion
+
+`gxy completion <shell>` prints a script that adds TAB completion of `gxy` to bash, zsh, fish or
+PowerShell. It completes commands (including `auth`'s), long flags, and the values of flags that take
+a fixed set (`--format table|json|text`, `get_history_contents --order`), and then file names for the
+flags that take a path and for `--inputs @file.json`. It offers nothing for free text such as ids and names.
+
+Install it once. For `galaxy-cli`, put that name where `gxy` is: each script completes the program
+that printed it.
+
+| Shell | Install |
+| --- | --- |
+| bash (4 or later) | `source <(gxy completion bash)` in `~/.bashrc`, or `gxy completion bash > ~/.local/share/bash-completion/completions/gxy` with the bash-completion package |
+| zsh | `gxy completion zsh > "${fpath[1]}/_gxy"` and start a new shell (completion must be on: `autoload -U compinit; compinit` in `~/.zshrc`), or `source <(gxy completion zsh)` in `~/.zshrc` after `compinit` |
+| fish | `gxy completion fish > ~/.config/fish/completions/gxy.fish` |
+| PowerShell | `gxy completion powershell \| Out-String \| Invoke-Expression` in your profile (`$PROFILE`) |
+
+The script doesn't list the commands. Each TAB runs `gxy __complete`, a hidden command that reads
+the command tree and prints the matches, so a new operation or flag completes after an upgrade with
+nothing to regenerate. It starts Node, so a TAB takes about 70 to 90 ms; it never reads your
+logins or calls Galaxy. Quote a `@file` value that starts with `@` in PowerShell, which
+reads a bare `@name` as something else. An unknown shell is a usage error (exit 64).
+
 ## Documentation
 
 See the [TypeScript workspace README](https://github.com/galaxyproject/galaxy-mcp/tree/main/typescript#readme)

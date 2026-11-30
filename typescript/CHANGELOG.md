@@ -6,6 +6,15 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `gxy completion <shell>`: TAB completion for bash, zsh, fish and PowerShell
+
+`gxy completion bash|zsh|fish|powershell` prints a completion script, written for the bin that
+printed it (`galaxy-cli completion bash` completes `galaxy-cli`). The script asks a hidden
+`gxy __complete` on each TAB, so it completes the commands, the `auth` subcommands, long flags, the
+values of enum-valued flags and `--format`, and file names for path flags and `@file` values, and
+stays right when operations change. Completion reads only the command tree: no network, no keyring,
+no config, nothing on stderr. A missing or unknown shell exits 64.
+
 ### galaxy-cli installs a `gxy` command (#214)
 
 `@galaxyproject/galaxy-cli` now provides `gxy` as well as `galaxy-cli`. They are the same program;
