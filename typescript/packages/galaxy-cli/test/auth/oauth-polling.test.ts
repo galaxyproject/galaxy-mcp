@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { discover as discoverWith, type DiscoverOptions } from "../../src/auth/oauth";
 import type { BaseUrl, PendingDeviceLogin } from "../../src/auth/types";
 import { abortReason } from "../../src/auth/abort";
-import { wasAnswered } from "../../src/auth/network";
+import { answeredStatus, wasAnswered } from "../../src/auth/network";
 import { useFakeGalaxies, type FakeGalaxy } from "../support/fake-galaxy";
 import { authErrorOf, expectNoSecrets } from "./harness";
 
@@ -459,6 +459,7 @@ describe("transient failures", () => {
       expect(e.kind).toBe("network");
       expect(e.message).toContain("did not answer within 1.5 s");
       expect(wasAnswered(e)).toBe(false);
+      expect(answeredStatus(e)).toBeUndefined();
       expect(calls).toBe(10);
       expectNoSecrets(e, galaxy.deviceCodes());
     });
@@ -479,6 +480,7 @@ describe("transient failures", () => {
       expect(e.message).toContain("503");
       expect(e.message).toContain("10 polls");
       expect(wasAnswered(e)).toBe(true);
+      expect(answeredStatus(e)).toBe(503);
       expect(tokenRequests()).toBe(10);
       expectNoSecrets(e, galaxy.deviceCodes());
     });

@@ -7,8 +7,14 @@ import { inspect } from "node:util";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { discover as discoverWith, type DiscoverOptions } from "../../src/auth/oauth";
 import { abortReason } from "../../src/auth/abort";
-import { wasAnswered } from "../../src/auth/network";
-import { CLIENT_ID, type AuthServer, type BaseUrl } from "../../src/auth/types";
+import { answeredStatus, wasAnswered } from "../../src/auth/network";
+import {
+  AuthError,
+  CLIENT_ID,
+  RefusedTokenError,
+  type AuthServer,
+  type BaseUrl,
+} from "../../src/auth/types";
 import {
   startFakeGalaxy,
   useFakeGalaxies,
@@ -75,6 +81,7 @@ describe("discover", () => {
     expect(e.message).toContain("503");
     // The proxy hint would be wrong for an answer.
     expect(wasAnswered(e)).toBe(true);
+    expect(answeredStatus(e)).toBe(503);
   });
 
   it("is a network error that was answered, naming the status, when the metadata answers 502", async () => {
@@ -83,6 +90,7 @@ describe("discover", () => {
     expect(e.kind).toBe("network");
     expect(e.message).toContain("502");
     expect(wasAnswered(e)).toBe(true);
+    expect(answeredStatus(e)).toBe(502);
   });
 
   // `setRedirect` answers with any status, which is all these two need.
@@ -94,6 +102,8 @@ describe("discover", () => {
     const e = await authErrorOf(discover(url()));
     expect(e.kind).toBe(kind);
     expect(e.message).toContain(status);
+    // The status tells a login that is told to retry later from one that is rate limited.
+    expect(answeredStatus(e)).toBe(kind === "network" ? 429 : undefined);
   });
 
   it("is a protocol error naming the host, not 'unsupported', when the metadata redirects", async () => {
@@ -126,6 +136,7 @@ describe("discover", () => {
     expect(e.message).toContain("NODE_EXTRA_CA_CERTS");
     // Nothing answered, so the proxy hint fits.
     expect(wasAnswered(e)).toBe(false);
+    expect(answeredStatus(e)).toBeUndefined();
   });
 });
 
@@ -655,6 +666,7 @@ describe("a server that answers 5xx", () => {
       expect(e.kind).toBe("network");
       expect(e.message).toContain("503");
       expect(wasAnswered(e)).toBe(true);
+      expect(answeredStatus(e)).toBe(503);
     },
   );
 
@@ -665,6 +677,7 @@ describe("a server that answers 5xx", () => {
     expect(e.kind).toBe("network");
     expect(e.message).toContain("503");
     expect(wasAnswered(e)).toBe(true);
+    expect(answeredStatus(e)).toBe(503);
   });
 });
 
@@ -790,6 +803,9 @@ describe("a token that is issued but cannot be used", () => {
   it.each(bad)("with %s is revoked, then refused as a protocol error", async (_what, approval) => {
     const { e, revocations } = await refused({ approval });
     const token = approval.accessToken ?? TOKEN;
+    expect(e).toBeInstanceOf(RefusedTokenError);
+    expect(e).toBeInstanceOf(AuthError);
+    expect(e.name).toBe("RefusedTokenError");
     expect(e.kind).toBe("protocol");
     expect(e.message).toContain("The token was revoked.");
     expect(revocations).toHaveLength(1);
@@ -869,6 +885,7 @@ describe("a token that is issued but cannot be used", () => {
       galaxy: await start({ revocationEndpoint: false }),
       approval: { tokenResponse: { token_type: "mac" } },
     });
+    expect(e).toBeInstanceOf(RefusedTokenError);
     expect(e.kind).toBe("protocol");
     expect(e.message).toContain("no revocation endpoint");
     expect(e.message).toContain("user preferences");
@@ -882,6 +899,7 @@ describe("a token that is issued but cannot be used", () => {
       approval: { tokenResponse: { token_type: "mac" } },
       revokeStatus: 500,
     });
+    expect(e).toBeInstanceOf(RefusedTokenError);
     expect(e.kind).toBe("protocol");
     expect(e.message).toContain("Revoking it failed");
     expect(e.message).toContain("user preferences");

@@ -51,19 +51,25 @@ export function describeNetworkError(err: Error, target: string): string {
   return `Could not reach ${target}: ${detail}. For a private CA, set NODE_EXTRA_CA_CERTS.`;
 }
 
-const answered = new WeakSet<AuthError>();
+const answered = new WeakMap<AuthError, number | undefined>();
 
 /**
  * Mark a `network` error as one the server answered (a 5xx, a 429) rather than a failed attempt
  * to reach it. Exit 69 and the retry advice fit both, but the proxy hint does not fit a reply:
- * a proxy that was ignored would have meant no answer at all.
+ * a proxy that was ignored would have meant no answer at all. `status` is the HTTP status, kept so
+ * a caller can tell a server that is down (5xx) from one that is rate limiting (429).
  */
-export function markAnswered(e: AuthError): AuthError {
-  answered.add(e);
+export function markAnswered(e: AuthError, status?: number): AuthError {
+  answered.set(e, status);
   return e;
 }
 
 /** Whether `markAnswered` was called on `e`. */
 export function wasAnswered(e: AuthError): boolean {
   return answered.has(e);
+}
+
+/** The HTTP status `markAnswered` was given for `e`, if it was given one. */
+export function answeredStatus(e: AuthError): number | undefined {
+  return answered.get(e);
 }

@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createWhoami, probeGalaxy } from "../../src/auth/whoami";
 import { discover } from "../../src/auth/oauth";
-import { wasAnswered } from "../../src/auth/network";
+import { answeredStatus, wasAnswered } from "../../src/auth/network";
 import { startFakeGalaxy, useFakeGalaxies, type FakeGalaxy } from "../support/fake-galaxy";
 import type { BaseUrl } from "../../src/auth/types";
 import { version } from "../../package.json";
@@ -109,6 +109,7 @@ describe("whoami", () => {
       galaxy.setUsersCurrentStatus(status);
       const e = await authErrorOf(createWhoami()(base(), "fake-token-xyz"));
       expect([e.kind, wasAnswered(e)], `HTTP ${status}`).toEqual(["network", true]);
+      expect(answeredStatus(e), `HTTP ${status}`).toBe(status);
     }
     const down = await authErrorOf(createWhoami(tlsFailure)(base(), "fake-token-xyz"));
     expect([down.kind, wasAnswered(down)]).toEqual(["network", false]);

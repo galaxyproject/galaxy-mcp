@@ -9,6 +9,7 @@ import {
   type AuthServer,
   type BaseUrl,
   type PendingDeviceLogin,
+  RefusedTokenError,
   type TokenGrant,
 } from "./types";
 import { abortReason } from "./abort";
@@ -384,7 +385,7 @@ export async function discover(
    * error carries no cause and never a token: `reason` is one of our messages or the library's
    * fixed strings (see `reasonOf`), never the response body, so it is not scrubbed for the tokens.
    */
-  const refuseTokens = async (issued: IssuedTokens, reason: string): Promise<AuthError> => {
+  const refuseTokens = async (issued: IssuedTokens, reason: string): Promise<RefusedTokenError> => {
     const several = issued.refreshToken !== undefined;
     const byHand = `revoke ${several ? "them" : "it"} in Galaxy's user preferences`;
     let outcome: string;
@@ -417,8 +418,7 @@ export async function discover(
             ? `Revoking the ${failed.join(" and the ")} failed, so ${byHand}.`
             : `Revoking it failed, so ${byHand}.`;
     }
-    return new AuthError(
-      "protocol",
+    return new RefusedTokenError(
       `${baseUrl} issued ${several ? "tokens" : "an access token"} that this client cannot use. ${sanitize(reason)} ${outcome}`,
     );
   };
@@ -703,6 +703,7 @@ function unavailable(status: number, what: string, baseUrl: string, err: unknown
       `${baseUrl} answered ${status} ${what}. It may be restarting; try again in a moment.`,
       causeOf(err),
     ),
+    status,
   );
 }
 
