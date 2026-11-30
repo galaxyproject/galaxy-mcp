@@ -2,13 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
-import type { Command } from "commander";
+import { Command } from "commander";
 import { allOperations } from "@galaxyproject/galaxy-ops";
 import { buildProgram } from "../src/program";
 import {
   AUTH_PRINTS_SECRET,
   skillCommands,
   skillDescription,
+  hasDeviceLogin,
   skillProse,
   oneLine,
   renderSkill,
@@ -219,31 +220,39 @@ describe("generated command list", () => {
 describe("hand-written guidance", () => {
   const prose = skillProse("gxy", "0.0.0-test");
 
-  it("is as reviewed (snapshot)", () => {
+  it("is as reviewed (snapshot, login by API key)", () => {
     expect(prose).toMatchSnapshot();
   });
 
-  it("names only operations, flags and auth commands that exist", () => {
-    const root = buildProgram();
-    const ops = new Set(allOperations.map((o) => o.name));
-    const flags = new Set(["--help", "--flag", "--no-flag"]);
-    const walk = (c: Command) => {
-      for (const o of c.options) if (o.long) flags.add(o.long);
-      c.commands.forEach(walk);
-    };
-    walk(root);
-    // An operation named in backticks, as `run_tool` or `get_job_logs <jobId>`.
-    const named = [...prose.matchAll(/`([a-z]+(?:_[a-z]+)+)[` ]/g)];
-    const flagged = [...prose.matchAll(/(?<![\w-])--[a-z][a-z-]*/g)];
-    const auth = new Set(root.commands.find((c) => c.name() === "auth")!.commands.map((c) => c.name()));
-    const authed = [...prose.matchAll(/`(?:gxy )?auth ([a-z]+)/g)];
-    // The patterns must find something, or a typo in them would pass for a clean check.
-    expect(named.length).toBeGreaterThan(15);
-    expect(flagged.length).toBeGreaterThan(15);
-    expect(authed.length).toBeGreaterThan(4);
-    for (const m of named) expect(ops.has(m[1]!), m[1]).toBe(true);
-    for (const m of flagged) expect(flags.has(m[0]), m[0]).toBe(true);
-    for (const m of authed) expect(auth.has(m[1]!), m[1]).toBe(true);
+  it("is as reviewed (snapshot, login by device flow)", () => {
+    expect(skillProse("gxy", "0.0.0-test", true)).toMatchSnapshot();
+  });
+
+  describe.each([false, true])("names only operations, flags and auth commands that exist (device login: %s)", (device) => {
+    it("holds", () => {
+      const prose = skillProse("gxy", "0.0.0-test", device);
+      const root = buildProgram();
+      const ops = new Set(allOperations.map((o) => o.name));
+      // `--no-browser` is on `auth login` only where the device flow is; its own tests build that program.
+      const flags = new Set(["--help", "--flag", "--no-flag", ...(device ? ["--no-browser"] : [])]);
+      const walk = (c: Command) => {
+        for (const o of c.options) if (o.long) flags.add(o.long);
+        c.commands.forEach(walk);
+      };
+      walk(root);
+      // An operation named in backticks, as `run_tool` or `get_job_logs <jobId>`.
+      const named = [...prose.matchAll(/`([a-z]+(?:_[a-z]+)+)[` ]/g)];
+      const flagged = [...prose.matchAll(/(?<![\w-])--[a-z][a-z-]*/g)];
+      const auth = new Set(root.commands.find((c) => c.name() === "auth")!.commands.map((c) => c.name()));
+      const authed = [...prose.matchAll(/`(?:gxy )?auth ([a-z]+)/g)];
+      // The patterns must find something, or a typo in them would pass for a clean check.
+      expect(named.length).toBeGreaterThan(15);
+      expect(flagged.length).toBeGreaterThan(15);
+      expect(authed.length).toBeGreaterThan(4);
+      for (const m of named) expect(ops.has(m[1]!), m[1]).toBe(true);
+      for (const m of flagged) expect(flags.has(m[0]), m[0]).toBe(true);
+      for (const m of authed) expect(auth.has(m[1]!), m[1]).toBe(true);
+    });
   });
 
   it("has an exit-code row for every code the CLI exits with", () => {
@@ -257,6 +266,57 @@ describe("hand-written guidance", () => {
     expect(prose).toMatch(/auth token.*print the token/s);
     expect(prose).toMatch(/untrusted/);
     expect(prose).toMatch(/destructive/);
+  });
+});
+
+/** A program with just an `auth login` that has, or lacks, the option only the device flow has. */
+function loginProgram(device: boolean): Command {
+  const p = new Command("gxy");
+  const login = p.command("auth").command("login").option("--host <url>").option("--with-token");
+  if (device) login.option("--no-browser", "do not offer to open the approval page in a browser");
+  return p;
+}
+
+describe("login paragraph follows the program's `auth login`", () => {
+  const section = (text: string) => /## Authentication\n([\s\S]*?)\n## /.exec(text)![1]!.replace(/\s+/g, " ");
+  // What holds whichever way the person logs in.
+  const always = (auth: string) => {
+    expect(auth).toContain("in their own terminal");
+    expect(auth).toContain("Never run `auth login` yourself");
+    expect(auth).toContain("never ask the user to paste a key into the chat");
+    expect(auth).toContain("`gxy auth status`");
+  };
+
+  it("detects the device flow from --no-browser", () => {
+    expect(hasDeviceLogin(loginProgram(true))).toBe(true);
+    expect(hasDeviceLogin(loginProgram(false))).toBe(false);
+    expect(hasDeviceLogin(new Command("gxy"))).toBe(false); // no auth group at all
+  });
+
+  it("with the device flow: approve a code first, --with-token as the fallback", () => {
+    const auth = section(renderSkill(loginProgram(true), "0.0.0"));
+    always(auth);
+    expect(auth).toContain("`gxy auth login --host <galaxy-url>`");
+    expect(auth).toContain("one-time code");
+    expect(auth).toContain("approves the code in the browser");
+    expect(auth).toContain("--no-browser");
+    expect(auth).toContain("does not offer device login");
+    expect(auth).toContain("`gxy auth login --host <galaxy-url> --with-token`");
+    // The device flow is described before its fallback.
+    expect(auth.indexOf("one-time code")).toBeLessThan(auth.indexOf("--with-token"));
+  });
+
+  it("without it: only --with-token, and nothing about a code or a browser", () => {
+    const auth = section(renderSkill(loginProgram(false), "0.0.0"));
+    always(auth);
+    expect(auth).toContain("`gxy auth login --host <galaxy-url> --with-token`");
+    expect(auth).not.toMatch(/one-time code|approval page|approves|--no-browser|device/);
+  });
+
+  it("is the one the real program's `auth login` calls for", () => {
+    const real = program();
+    const auth = section(renderSkill(real, "0.0.0"));
+    expect(auth.includes("one-time code")).toBe(hasDeviceLogin(real));
   });
 });
 

@@ -102,10 +102,7 @@ missing from the list below means this file is stale.
 
 ## Authentication
 
-- The user logs in once, in their own terminal: §{bin} auth login --host <galaxy-url> --with-token§
-  (it asks for the key without echo, or reads it from stdin). Operations then use the stored login
-  with no flags. Do not ask the user to paste a key into the chat, and do not run §auth login§ with a
-  key yourself.
+{login}
 - §{bin} auth status§ lists stored logins and checks each against Galaxy (§--json§ for JSON). It
   exits 0 when all are usable, 1 when any is not, 77 when nothing is stored. Exit 77 from an
   operation means the same: ask the user to log in.
@@ -206,9 +203,38 @@ function exitTable(): string {
   ].join("\n");
 }
 
-/** The hand-written sections, with the name and version filled in. Not generated: the snapshot test holds it. */
-export function skillProse(bin: string, version: string): string {
-  return PROSE.replace("{exitTable}", exitTable())
+/**
+ * The login bullet. What `auth login` can do depends on the version that generates this, so
+ * `renderSkill` asks the live command (see `hasDeviceLogin`) and the text says only what is true.
+ */
+const LOGIN_DEVICE = `- The user logs in once, in their own terminal: §{bin} auth login --host <galaxy-url>§. It shows a
+  one-time code and an approval page, and the user approves the code in the browser (§--no-browser§
+  skips the offer to open the page). For a Galaxy that does not offer device login, the fallback is
+  §{bin} auth login --host <galaxy-url> --with-token§, which asks for an API key without echo or
+  reads it from stdin. Operations then use the stored login with no flags. Never run §auth login§
+  yourself, never ask the user to paste a key into the chat, and check the result with
+  §{bin} auth status§.`;
+const LOGIN_TOKEN = `- The user logs in once, in their own terminal: §{bin} auth login --host <galaxy-url> --with-token§
+  (it asks for an API key without echo, or reads it from stdin). Operations then use the stored
+  login with no flags. Never run §auth login§ yourself, never ask the user to paste a key into the
+  chat, and check the result with §{bin} auth status§.`;
+
+/**
+ * Whether the program's `auth login` offers the device flow, told by the one option only that
+ * flow has (`--no-browser`): `--with-token` and `--host` exist with or without it.
+ */
+export function hasDeviceLogin(program: Command): boolean {
+  const login = program.commands.find((c) => c.name() === "auth")?.commands.find((c) => c.name() === "login");
+  return login?.options.some((o) => o.long === "--no-browser") ?? false;
+}
+
+/**
+ * The hand-written sections, with the name and version filled in. Not generated: the snapshot test
+ * holds it. `deviceLogin` picks the login paragraph.
+ */
+export function skillProse(bin: string, version: string, deviceLogin = false): string {
+  return PROSE.replace("{login}", deviceLogin ? LOGIN_DEVICE : LOGIN_TOKEN)
+    .replace("{exitTable}", exitTable())
     .replaceAll("§", "`")
     .replaceAll("{bin}", bin)
     .replaceAll("{version}", version)
@@ -292,7 +318,7 @@ export function skillCommands(program: Command, bin: string): string {
 /** The complete SKILL.md for `program`. */
 export function renderSkill(program: Command, version: string = packageVersion): string {
   const bin = program.name();
-  return `${skillFrontmatter(bin, version)}\n${skillProse(bin, version)}\n\n${skillCommands(program, bin)}\n`;
+  return `${skillFrontmatter(bin, version)}\n${skillProse(bin, version, hasDeviceLogin(program))}\n\n${skillCommands(program, bin)}\n`;
 }
 
 interface SkillOptions {
