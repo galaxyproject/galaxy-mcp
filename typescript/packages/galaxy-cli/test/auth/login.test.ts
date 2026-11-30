@@ -11,7 +11,7 @@ import { markAnswered } from "../../src/auth/network";
 import { createWhoami } from "../../src/auth/whoami";
 import { KeyringStore, noKeyringBackend } from "../../src/auth/keyring-store";
 import { CombinedStore } from "../../src/auth/store";
-import { AuthError, type BaseUrl } from "../../src/auth/types";
+import { AuthError, RefusedTokenError, type BaseUrl } from "../../src/auth/types";
 import { useFakeGalaxies, type MetadataMode } from "../support/fake-galaxy";
 import {
   FAKE_TOKEN,
@@ -698,10 +698,25 @@ describe("login when discovery fails with a network error", () => {
         "network",
         "https://dev.galaxy.example.org answered HTTP 502 for its metadata.",
       ),
+      502,
     );
     expect(await loginCommand({ host: HOST_ARG }, h.deps)).toBe(69);
     expect(h.cap.err).toContain("answered HTTP 502 for its metadata.");
     expect(h.cap.err).toContain(`paste an API key instead: ${hint}`);
+    expect(h.cap.err).not.toContain("NODE_USE_ENV_PROXY");
+    expect(h.server.startedWith).toEqual([]);
+  });
+
+  // A 429 is rate limiting, not a Galaxy without the feature: pasting a key would not help.
+  it("adds no paste-a-key line for a 429, and no proxy hint", async () => {
+    const h = harness({ env: PROXY });
+    h.knobs.discoverError = markAnswered(
+      new AuthError("network", "https://dev.galaxy.example.org answered 429 for its metadata."),
+      429,
+    );
+    expect(await loginCommand({ host: HOST_ARG }, h.deps)).toBe(69);
+    expect(h.cap.err).toContain("answered 429 for its metadata.");
+    expect(h.cap.err).not.toContain("--with-token");
     expect(h.cap.err).not.toContain("NODE_USE_ENV_PROXY");
     expect(h.server.startedWith).toEqual([]);
   });
@@ -804,11 +819,24 @@ describe("cancelling with Ctrl-C", () => {
       "Revoking it failed, so revoke it in Galaxy's user preferences.";
     h.server.pending.waitForApproval = async () => {
       ac.abort();
-      throw new AuthError("protocol", message);
+      throw new RefusedTokenError(message);
     };
     expectCancelled(h, await loginCommand({ host: HOST_ARG, signal: ac.signal }, h.deps));
     expect(h.cap.err).toContain(`${message}\nCancelled.`);
     expect(h.server.revoked).toEqual([]);
+  });
+
+  // Only the refused-token error is worth showing after a cancel; any other error from the wait is
+  // the cancel's own fallout.
+  it("does not show another AuthError from the wait after a cancel", async () => {
+    const h = harness();
+    const ac = new AbortController();
+    h.server.pending.waitForApproval = async () => {
+      ac.abort();
+      throw new AuthError("protocol", "SOMETHING-ELSE the server said.");
+    };
+    expectCancelled(h, await loginCommand({ host: HOST_ARG, signal: ac.signal }, h.deps));
+    expect(h.cap.err).not.toContain("SOMETHING-ELSE");
   });
 
   it("does nothing when the signal is already aborted", async () => {

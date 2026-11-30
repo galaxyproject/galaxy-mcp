@@ -8,6 +8,7 @@ import {
   type AuthServer,
   type BaseUrl,
   type PutResult,
+  RefusedTokenError,
   type StoredLogin,
   type TokenGrant,
   type WhoAmI,
@@ -16,7 +17,7 @@ import { fail, formatCountdown, hostOf, sanitize } from "./common";
 import { untilAborted, withDeadline } from "../abort";
 import { formatExpiry } from "../expiry";
 import { show } from "../file-store";
-import { markAnswered, wasAnswered } from "../network";
+import { answeredStatus, markAnswered, wasAnswered } from "../network";
 import { configDir, fileAccessPhrase } from "../paths";
 import { NoLoginHostError } from "../host";
 import { trustedVerificationUri } from "../verification-uri";
@@ -278,16 +279,22 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
       throw noDeviceLogin(deps, host, baseUrl, "it publishes no OAuth metadata");
     // A Galaxy whose proxy answers 5xx for the metadata path (usegalaxy.eu) is unreachable and
     // stays 69, but a person who cannot get past it can still paste a key, as for `unsupported`.
-    // Only when the server answered: after a DNS failure or a refused connection `--with-token`
-    // would fail the same way. `markAnswered` carries over, so no proxy hint is added. A 429
-    // gets the line too, as the error does not say which status it was.
-    if (e instanceof AuthError && e.kind === "network" && wasAnswered(e))
+    // Only when the server answered with a 5xx: after a DNS failure or a refused connection
+    // `--with-token` would fail the same way, and a 429 is rate limiting, not a missing feature.
+    // `markAnswered` carries over, so no proxy hint is added.
+    if (
+      e instanceof AuthError &&
+      e.kind === "network" &&
+      wasAnswered(e) &&
+      (answeredStatus(e) ?? 0) >= 500
+    )
       throw markAnswered(
         new AuthError(
           "network",
           `${e.message}\nIf ${host} does not offer device login yet, paste an API key instead: ${deps.commandName} auth login --host ${baseUrl} --with-token`,
           { cause: e },
         ),
+        answeredStatus(e),
       );
     throw e;
   }
@@ -367,11 +374,12 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
     offerOpen = false;
   } catch (e) {
     offerOpen = false;
-    // A cancel is otherwise only "Cancelled." (the caller's catch). But an `AuthError` from the
-    // wait while the signal is aborted means the server issued a token that was refused, and what
-    // became of it (revoked, or still valid and to be revoked by hand) is something the person
-    // must see even though they cancelled.
-    if (e instanceof AuthError && signal.aborted) err(sanitize(e.message, { keepNewlines: true }));
+    // A cancel is otherwise only "Cancelled." (the caller's catch). But a `RefusedTokenError` from
+    // the wait while the signal is aborted means the server issued a token that was refused, and
+    // what became of it (revoked, or still valid and to be revoked by hand) is something the
+    // person must see even though they cancelled. Any other `AuthError` is not worth printing.
+    if (e instanceof RefusedTokenError && signal.aborted)
+      err(sanitize(e.message, { keepNewlines: true }));
     throw e;
   }
 
