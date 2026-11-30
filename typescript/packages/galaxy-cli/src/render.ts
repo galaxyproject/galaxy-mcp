@@ -1,6 +1,7 @@
 import type { GalaxyResult } from "@galaxyproject/galaxy-ops";
 
-export type Format = "table" | "json" | "text";
+export const FORMATS = ["table", "json", "text"] as const;
+export type Format = (typeof FORMATS)[number];
 export interface RenderOpts { format: Format; quiet: boolean; }
 
 /**

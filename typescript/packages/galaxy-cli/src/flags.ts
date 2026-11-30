@@ -67,6 +67,27 @@ export function keptPositionals(opName: string): readonly string[] {
   return KEPT_POSITIONALS[opName] ?? [];
 }
 
+/**
+ * Fields that take a local file path, so completion offers files for them. Galaxy-ops has no
+ * type for "a path" (it is a string there), and the CLI has no other way to tell `path` from `name`.
+ * `test/completion.test.ts` checks that each entry is still a field of its op.
+ */
+const PATH_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  upload_file: ["path"],
+  download_dataset: ["filePath"],
+};
+
+/** The fields of an op that hold a local file path. */
+export function pathFields(opName: string): readonly string[] {
+  return PATH_FIELDS[opName] ?? [];
+}
+
+/** The values of a field that is one of a fixed set (`z.enum`), or undefined. */
+export function enumValues(schema: ZodTypeAny): readonly string[] | undefined {
+  const inner = unwrap(schema) as unknown as { def?: { type?: string; entries?: Record<string, string> } };
+  return inner.def?.type === "enum" && inner.def.entries ? Object.values(inner.def.entries) : undefined;
+}
+
 /** camelCase -> kebab-case for flag names. */
 export function flagName(key: string): string {
   return key.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase());

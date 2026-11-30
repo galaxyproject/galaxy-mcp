@@ -12,6 +12,7 @@ import { buildInput, inCliNames, keptPositionals } from "./flags";
 import { render, type Format } from "./render";
 import { exitCodeFor, exitCodeForAuthError, EX_USAGE, EX_SOFTWARE, EX_NOPERM } from "./exit";
 import { registerAuth } from "./auth/register";
+import { registerCompletion } from "./completion/register";
 import { createAuthDeps } from "./auth/deps";
 import { AuthError, type AuthDeps } from "./auth/types";
 
@@ -116,5 +117,6 @@ export function buildProgram(deps: CliDeps = {}): Command {
       }
     });
   }
+  registerCompletion(program);
   return program;
 }
