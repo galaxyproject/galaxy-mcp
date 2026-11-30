@@ -1,0 +1,103 @@
+import { untilAborted } from "../auth/abort";
+import { sanitize } from "../auth/sanitize";
+
+/** A step ran out of time. */
+export class DeadlineError extends Error {
+  readonly ms: number;
+  constructor(ms: number) {
+    super(`no answer within ${secs(ms)} s`);
+    this.name = "DeadlineError";
+    this.ms = ms;
+  }
+}
+
+/**
+ * Settle with `work`, or reject after `ms`, or when `signal` aborts. What `work` is doing is left
+ * alone, so a fake that never answers cannot hold the run: every step is bounded here as well as by
+ * whatever timer the thing itself has.
+ */
+export function withDeadline<T>(work: Promise<T>, ms: number, signal?: AbortSignal): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new DeadlineError(ms));
+    }, ms);
+  });
+  const raced = Promise.race([work, limit]).finally(() => {
+    clearTimeout(timer);
+  });
+  return signal ? untilAborted(raced, signal) : raced;
+}
+
+/** Seconds for a time limit: "10", "0.3". */
+export const secs = (ms: number): string => String(Math.round(ms / 100) / 10);
+
+/**
+ * A URL as it is shown: scheme, host and path prefix, with no credentials, query or fragment. The
+ * input may be a `.env` value or a typed flag and can hold a password, so nothing else is echoed.
+ */
+export function displayUrl(raw: string): string {
+  const text = raw.trim();
+  try {
+    const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
+    return sanitize(`${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, "")}`);
+  } catch {
+    return "(unreadable URL)";
+  }
+}
+
+/** Paths under `home` print as `~/…`, so a pasted report does not carry a user name. */
+export function tilde(text: string, home: string): string {
+  if (home.length < 2) return text;
+  return text.split(home).join("~");
+}
+
+/** The same rule as `createCredentialStore`: set to anything but "", "0" or "false". */
+export function isKeyringOff(env: Record<string, string | undefined>): boolean {
+  const v = env.GXY_NO_KEYRING;
+  return Boolean(v) && v !== "0" && v?.toLowerCase() !== "false";
+}
+
+/** "2 min 5 s", "41 s", "3 h 2 min". */
+export function formatSpan(ms: number): string {
+  const s = Math.round(Math.abs(ms) / 1000);
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return s % 60 ? `${m} min ${s % 60} s` : `${m} min`;
+  const h = Math.floor(m / 60);
+  return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
+}
+
+/** Shortest a secret may be and still be scrubbed: anything shorter would shred ordinary words. */
+const MIN_SECRET = 8;
+
+/**
+ * Every form a secret could turn up in: as it is, base64 (at each of the three offsets it can have
+ * inside a longer base64 string, such as a Basic header), base64url, percent-encoded and hex.
+ */
+export function secretForms(secret: string): string[] {
+  if (secret.length < MIN_SECRET) return [];
+  const forms = new Set<string>([secret, encodeURIComponent(secret), Buffer.from(secret).toString("hex")]);
+  const lead = [0, 2, 3];
+  for (let pad = 0; pad < 3; pad++) {
+    const buf = Buffer.from("x".repeat(pad) + secret);
+    const whole = buf.length % 3 === 0;
+    for (const variant of ["base64", "base64url"] as const) {
+      let b = buf.toString(variant).replace(/=+$/, "");
+      if (!whole) b = b.slice(0, -1);
+      b = b.slice(lead[pad] ?? 0);
+      if (b.length >= MIN_SECRET) forms.add(b);
+    }
+  }
+  return [...forms].filter((f) => f.length >= MIN_SECRET);
+}
+
+/** A last line of defence: the report is built so no secret is in it, and this removes one that got in anyway. */
+export function scrub(text: string, secrets: Iterable<string>): string {
+  let out = text;
+  for (const secret of secrets) {
+    if (secret.length < MIN_SECRET) continue;
+    for (const form of secretForms(secret)) out = out.split(form).join("[removed]");
+  }
+  return out;
+}

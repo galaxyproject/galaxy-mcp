@@ -13,6 +13,7 @@ import { render, type Format } from "./render";
 import { exitCodeFor, exitCodeForAuthError, EX_USAGE, EX_SOFTWARE, EX_NOPERM } from "./exit";
 import { registerAuth } from "./auth/register";
 import { createAuthDeps } from "./auth/deps";
+import { registerDoctor } from "./doctor/register";
 import { AuthError, type AuthDeps } from "./auth/types";
 
 export interface CliDeps {
@@ -50,6 +51,8 @@ export function buildProgram(deps: CliDeps = {}): Command {
           program.opts<{ url?: string; apiKey?: string; profile?: string }>(),
         )),
   );
+
+  registerDoctor(program);
 
   for (const op of allOperations) {
     const cmd = program.command(op.name).description(inCliNames(describeOperation(op), op.input));
