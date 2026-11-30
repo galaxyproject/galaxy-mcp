@@ -7,8 +7,14 @@ import { inspect } from "node:util";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { discover as discoverWith, type DiscoverOptions } from "../../src/auth/oauth";
 import { abortReason } from "../../src/auth/abort";
-import { wasAnswered } from "../../src/auth/network";
-import { CLIENT_ID, type AuthServer, type BaseUrl } from "../../src/auth/types";
+import { answeredStatus, wasAnswered } from "../../src/auth/network";
+import {
+  AuthError,
+  CLIENT_ID,
+  RefusedTokenError,
+  type AuthServer,
+  type BaseUrl,
+} from "../../src/auth/types";
 import {
   startFakeGalaxy,
   useFakeGalaxies,
@@ -75,6 +81,7 @@ describe("discover", () => {
     expect(e.message).toContain("503");
     // The proxy hint would be wrong for an answer.
     expect(wasAnswered(e)).toBe(true);
+    expect(answeredStatus(e)).toBe(503);
   });
 
   it("is a network error that was answered, naming the status, when the metadata answers 502", async () => {
@@ -83,6 +90,7 @@ describe("discover", () => {
     expect(e.kind).toBe("network");
     expect(e.message).toContain("502");
     expect(wasAnswered(e)).toBe(true);
+    expect(answeredStatus(e)).toBe(502);
   });
 
   // `setRedirect` answers with any status, which is all these two need.
@@ -94,6 +102,8 @@ describe("discover", () => {
     const e = await authErrorOf(discover(url()));
     expect(e.kind).toBe(kind);
     expect(e.message).toContain(status);
+    // The status tells a login that is told to retry later from one that is rate limited.
+    expect(answeredStatus(e)).toBe(kind === "network" ? 429 : undefined);
   });
 
   it("is a protocol error naming the host, not 'unsupported', when the metadata redirects", async () => {
@@ -126,6 +136,7 @@ describe("discover", () => {
     expect(e.message).toContain("NODE_EXTRA_CA_CERTS");
     // Nothing answered, so the proxy hint fits.
     expect(wasAnswered(e)).toBe(false);
+    expect(answeredStatus(e)).toBeUndefined();
   });
 });
 
@@ -538,6 +549,131 @@ describe("a request that gets no answer", () => {
   });
 });
 
+/**
+ * A `fetch` that answers a request whose URL ends with `suffix` with `status` and JSON headers,
+ * then never finishes the body: the stream errors with the abort reason when the library's own
+ * timeout fires, as undici's does when a server stalls mid-body.
+ */
+const stalledBodyOn =
+  (suffix: string, status = 200): typeof fetch =>
+  (input, init) => {
+    if (!urlOf(input).endsWith(suffix)) return fetch(input, init);
+    const signal = init!.signal!;
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("{"));
+        signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+      },
+    });
+    return Promise.resolve(
+      new Response(body, { status, headers: { "content-type": "application/json" } }),
+    );
+  };
+
+// The limit also covers reading the body. When it runs out there, `response.json()` rejects with the
+// `TimeoutError` and oauth4webapi wraps that as a parse error, which must not read as a server that
+// breaks the protocol.
+describe("a response whose body stalls after its headers", () => {
+  beforeEach(async () => {
+    galaxy = await start();
+  });
+
+  it("is a network error, not a protocol one, at the device authorization", async () => {
+    const server = await discover(url(), {
+      fetch: stalledBodyOn("/oauth/device_authorization"),
+      requestTimeoutMs: 150,
+    });
+    const e = await authErrorOf(server.startDeviceLogin());
+    expect(e.kind).toBe("network");
+    expect(e.message).toContain("did not answer within 0.15 s");
+    expect(wasAnswered(e)).toBe(false);
+    expectNoSecrets(e, galaxy.deviceCodes());
+  });
+
+  it("is a network error, not a protocol one, at discovery", async () => {
+    const e = await authErrorOf(
+      discover(url(), {
+        fetch: stalledBodyOn("/.well-known/oauth-authorization-server"),
+        requestTimeoutMs: 150,
+      }),
+    );
+    expect(e.kind).toBe("network");
+    expect(e.message).toContain("did not answer within 0.15 s");
+  });
+
+  it("is a network error for the revocation too", async () => {
+    const server = await discover(url(), {
+      fetch: stalledBodyOn("/oauth/revoke", 503),
+      requestTimeoutMs: 150,
+    });
+    // A 503 head is the server being unavailable, whatever the body does.
+    const e = await authErrorOf(server.revoke("fake-access-token-1"));
+    expect(e.kind).toBe("network");
+  });
+
+  // Our own abort is dealt with before the error is classified, even when its reason is itself a
+  // `TimeoutError` (a caller that used `AbortSignal.timeout`).
+  it.each([
+    ["an Error", new Error("ctrl-c")],
+    ["a TimeoutError", new DOMException("caller's own limit", "TimeoutError")],
+  ])("is not mistaken for a timeout when the caller aborts with %s", async (_what, reason) => {
+    const ctrlC = new AbortController();
+    const server = await discover(url(), { fetch: stalledBodyOn("/oauth/device_authorization") });
+    const p = server.startDeviceLogin(undefined, ctrlC.signal);
+    setTimeout(() => {
+      ctrlC.abort(reason);
+    }, 50);
+    await expect(p).rejects.toBe(reason);
+  });
+});
+
+// `requestTimeoutMs` becomes seconds for openid-client, which turns it back into milliseconds for
+// `AbortSignal.timeout`, and that throws for anything but an integer.
+describe("requestTimeoutMs", () => {
+  beforeEach(async () => {
+    galaxy = await start();
+  });
+
+  it.each([1001, 1500.5, NaN, Infinity, 0, -5, 1e30])(
+    "%s does not make a request throw",
+    async (requestTimeoutMs) => {
+      const server = await discover(url(), { requestTimeoutMs });
+      const pending = await server.startDeviceLogin();
+      galaxy.approve(pending.userCode);
+      await expect(pending.waitForApproval()).resolves.toMatchObject({ scopes: [] });
+      await expect(server.revoke("fake-access-token-1")).resolves.toBeUndefined();
+    },
+  );
+
+  // Rounded up, never down, to a value that round-trips through seconds exactly.
+  it.each([
+    [0.4, "0.001 s"],
+    [1001, "1.002 s"],
+    [150, "0.15 s"],
+  ])("%s ms times out after %s", async (requestTimeoutMs, said) => {
+    const e = await authErrorOf(
+      discover(url(), { fetch: silentOn("/oauth-authorization-server"), requestTimeoutMs }),
+    );
+    expect(e.kind).toBe("network");
+    expect(e.message).toContain(`did not answer within ${said}`);
+  });
+
+  // 0 would have aborted discovery at once and given every later request no limit at all: each
+  // request is made with a signal, and one that takes a moment is not cut off.
+  it.each([0, -5, NaN])("%s means the default limit, not an instant one or none", async (ms) => {
+    const signals: (AbortSignal | undefined)[] = [];
+    const slow: typeof fetch = async (input, init) => {
+      signals.push(init?.signal ?? undefined);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return fetch(input, init);
+    };
+    const server = await discover(url(), { fetch: slow, requestTimeoutMs: ms });
+    await server.startDeviceLogin();
+    expect(signals).toHaveLength(2);
+    expect(signals.every((signal) => signal !== undefined && !signal.aborted)).toBe(true);
+  });
+});
+
 // A 5xx or 429 at any step is the server being unavailable: the network, and an answered one.
 describe("a server that answers 5xx", () => {
   beforeEach(async () => {
@@ -558,6 +694,7 @@ describe("a server that answers 5xx", () => {
       expect(e.kind).toBe("network");
       expect(e.message).toContain("503");
       expect(wasAnswered(e)).toBe(true);
+      expect(answeredStatus(e)).toBe(503);
     },
   );
 
@@ -568,6 +705,7 @@ describe("a server that answers 5xx", () => {
     expect(e.kind).toBe("network");
     expect(e.message).toContain("503");
     expect(wasAnswered(e)).toBe(true);
+    expect(answeredStatus(e)).toBe(503);
   });
 });
 
@@ -594,6 +732,58 @@ describe("the cause of an error", () => {
     expect(inspect(e, { depth: Infinity, showHidden: true })).not.toMatch(
       /\[response\]|fake-secret/,
     );
+  });
+
+  // V8's `JSON.parse` error quotes the first bytes of its input, so a body that is not JSON and
+  // starts with a device code or a token would put them in the message of the error's cause.
+  describe("when a response that is not JSON starts with a secret", () => {
+    const DEVICE_CODE = "fake-canary-device-code-77";
+    const ACCESS = "fake-canary-access-token-88";
+    // What V8 would quote: the first ten bytes.
+    const quoted = (secret: string) => secret.slice(0, 10);
+
+    function causeMessages(e: Error): string[] {
+      const out: string[] = [];
+      for (let c = e.cause; c instanceof Error; c = c.cause) out.push(c.message);
+      return out;
+    }
+
+    it("keeps it out of the cause at the device authorization", async () => {
+      galaxy.setDeviceAuthorizationOverride({
+        status: 200,
+        body: `${DEVICE_CODE}&user_code=ABCD`,
+      });
+      const server = await discover(url());
+      const e = await authErrorOf(server.startDeviceLogin());
+      expect(causeMessages(e)).toContain("the response body is not valid JSON");
+      expectNoSecrets(e, [DEVICE_CODE, quoted(DEVICE_CODE)]);
+    });
+
+    it("keeps it out of the cause at a poll", async () => {
+      const server = await discover(url());
+      await server.startDeviceLogin();
+      galaxy.setTokenOverride({ status: 200, body: `${ACCESS}&token_type=bearer` });
+      const pending = await server.startDeviceLogin();
+      const e = await authErrorOf(pending.waitForApproval());
+      expect(e.kind).toBe("protocol");
+      expect(causeMessages(e)).toContain("the response body is not valid JSON");
+      expectNoSecrets(e, [ACCESS, quoted(ACCESS), ...galaxy.deviceCodes()]);
+    });
+
+    // A `SyntaxError` the fetch itself throws is the other way in: through the top-level message
+    // that `mapError` prints, and through the cause.
+    it("keeps it out of the message and the cause of a SyntaxError from the fetch", async () => {
+      const throwing: typeof fetch = (input, init) => {
+        if (!urlOf(input).endsWith("/oauth/device_authorization")) return fetch(input, init);
+        return Promise.reject(
+          new SyntaxError(`Unexpected token 'f', "${quoted(DEVICE_CODE)}"... is not valid JSON`),
+        );
+      };
+      const server = await discover(url(), { fetch: throwing });
+      const e = await authErrorOf(server.startDeviceLogin());
+      expectNoSecrets(e, [quoted(DEVICE_CODE)]);
+      expect(causeMessages(e)).toContain("the response body is not valid JSON");
+    });
   });
 
   it("keeps a TLS code down the chain so the person is told what to do", async () => {
@@ -641,6 +831,9 @@ describe("a token that is issued but cannot be used", () => {
   it.each(bad)("with %s is revoked, then refused as a protocol error", async (_what, approval) => {
     const { e, revocations } = await refused({ approval });
     const token = approval.accessToken ?? TOKEN;
+    expect(e).toBeInstanceOf(RefusedTokenError);
+    expect(e).toBeInstanceOf(AuthError);
+    expect(e.name).toBe("RefusedTokenError");
     expect(e.kind).toBe("protocol");
     expect(e.message).toContain("The token was revoked.");
     expect(revocations).toHaveLength(1);
@@ -650,11 +843,77 @@ describe("a token that is issued but cannot be used", () => {
     expectNoSecrets(e, [token, ...galaxy.deviceCodes()]);
   });
 
+  // RFC 6749 §5.1: the response may carry a refresh token, and RFC 7009 §2 says servers MUST
+  // support revoking it. It could mint a new access token, so it is taken back as well.
+  describe("with a refresh token in the same response", () => {
+    const REFRESH = "fake-canary-refresh-token-9";
+    const approval: Approval = {
+      tokenResponse: { token_type: "mac", refresh_token: REFRESH, scope: "fake-canary-scope-9" },
+    };
+
+    it("revokes both, each with its own hint, and shows neither", async () => {
+      const { e, revocations } = await refused({ approval });
+      expect(e.kind).toBe("protocol");
+      expect(e.message).toContain("Both tokens were revoked.");
+      expect(revocations.map((r) => [r.form.token, r.form.token_type_hint])).toEqual(
+        expect.arrayContaining([
+          [TOKEN, "access_token"],
+          [REFRESH, "refresh_token"],
+        ]),
+      );
+      expect(revocations).toHaveLength(2);
+      expect(galaxy.isTokenValid(TOKEN)).toBe(false);
+      expect(e.cause).toBeUndefined();
+      expectNoSecrets(e, [TOKEN, REFRESH, "fake-canary-scope-9", ...galaxy.deviceCodes()]);
+    });
+
+    it("says which is left to revoke by hand when revoking fails", async () => {
+      const { e, revocations } = await refused({ approval, revokeStatus: 500 });
+      expect(e.message).toContain("Revoking the access token and the refresh token failed");
+      expect(e.message).toContain("revoke them in Galaxy's user preferences");
+      expect(revocations).toHaveLength(2);
+      expectNoSecrets(e, [TOKEN, REFRESH, ...galaxy.deviceCodes()]);
+    });
+
+    it("says to revoke them by hand when Galaxy publishes no revocation endpoint", async () => {
+      const { e, revocations } = await refused({
+        galaxy: await start({ revocationEndpoint: false }),
+        approval,
+      });
+      expect(e.message).toContain("revoke them in Galaxy's user preferences");
+      expect(revocations).toHaveLength(0);
+      expectNoSecrets(e, [TOKEN, REFRESH, ...galaxy.deviceCodes()]);
+    });
+
+    it.each([
+      ["an empty string", ""],
+      ["not a string", 5],
+    ])("revokes only the access token when the refresh token is %s", async (_what, value) => {
+      const { e, revocations } = await refused({
+        approval: { tokenResponse: { token_type: "mac", refresh_token: value } },
+      });
+      // A non-string refresh token is a bad response too, and is refused the same way.
+      expect(e.message).toContain("The token was revoked.");
+      expect(revocations).toHaveLength(1);
+      expect(revocations[0]!.form.token).toBe(TOKEN);
+    });
+
+    it("revokes both when the response is refused after the library accepted it", async () => {
+      const { e, revocations } = await refused({
+        approval: { accessToken: "tok en", tokenResponse: { refresh_token: REFRESH } },
+      });
+      expect(e.message).toContain("Both tokens were revoked.");
+      expect(revocations).toHaveLength(2);
+      expectNoSecrets(e, ["tok en", REFRESH, ...galaxy.deviceCodes()]);
+    });
+  });
+
   it("says to revoke it by hand when Galaxy publishes no revocation endpoint", async () => {
     const { e, revocations } = await refused({
       galaxy: await start({ revocationEndpoint: false }),
       approval: { tokenResponse: { token_type: "mac" } },
     });
+    expect(e).toBeInstanceOf(RefusedTokenError);
     expect(e.kind).toBe("protocol");
     expect(e.message).toContain("no revocation endpoint");
     expect(e.message).toContain("user preferences");
@@ -668,6 +927,7 @@ describe("a token that is issued but cannot be used", () => {
       approval: { tokenResponse: { token_type: "mac" } },
       revokeStatus: 500,
     });
+    expect(e).toBeInstanceOf(RefusedTokenError);
     expect(e.kind).toBe("protocol");
     expect(e.message).toContain("Revoking it failed");
     expect(e.message).toContain("user preferences");
