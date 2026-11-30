@@ -756,15 +756,6 @@ function toGrant(tokens: client.TokenEndpointResponse, requested: string[]): Tok
       "The token response carried an access token with whitespace or non-ASCII characters, so it was not used.",
     );
   }
-  // Galaxy's token response has no `id_token` (this client is plain OAuth 2.0, with no `openid`
-  // scope), so one means a server that is broken or hostile. Even one that passed the library's
-  // claim checks is refused rather than accepted or ignored: fail closed, and revoke what came with it.
-  if ("id_token" in tokens) {
-    throw new AuthError(
-      "protocol",
-      "The token response carried an id_token, which Galaxy does not issue, so it was not used.",
-    );
-  }
   // RFC 6749 §5.1: `scope` is omitted when it equals what was requested.
   const scopes =
     typeof tokens.scope === "string" ? tokens.scope.split(/\s+/).filter(Boolean) : [...requested];

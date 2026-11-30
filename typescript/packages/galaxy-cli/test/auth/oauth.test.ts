@@ -929,9 +929,8 @@ describe("a token that is issued but cannot be used", () => {
     expect(galaxy.isTokenValid(TOKEN)).toBe(false);
   });
 
-  // Galaxy issues no `id_token`, so one in a token response is a broken or hostile server. When it
-  // fails the library's own checks the library throws without the body in its error, so the tokens
-  // are found from the response itself, and the response is refused and revoked, never accepted.
+  // Galaxy issues no `id_token`. One that fails the library's own checks makes it throw without the
+  // body in its error, so the tokens are found from the response itself, revoked, and refused.
   describe("with an id_token in the response", () => {
     const REFRESH = "fake-canary-refresh-token-9";
     const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
@@ -957,9 +956,23 @@ describe("a token that is issued but cannot be used", () => {
       ["an expired JWT", () => jwt(claims({ exp: now() - 3600, iat: now() - 7200 }))],
       ["a JWT with a claim missing", () => jwt({ iss: galaxy.baseUrl, aud: CLIENT_ID })],
       ["a JWT with a non-RS256 alg header", () => jwt(claims(), { alg: "none" })],
-      // The library may well accept this one; the client refuses an id_token it did not ask for.
-      ["a JWT that passes the claim checks", () => jwt(claims())],
     ];
+
+    // RFC 6749 §5.1: a client ignores response parameters it does not use. This client uses only
+    // the access token, so an id_token the library accepts changes nothing.
+    it("is ignored when it passes the library's checks", async () => {
+      galaxy = await start();
+      const server = await discover(url());
+      const pending = await server.startDeviceLogin();
+      galaxy.approve(pending.userCode, {
+        accessToken: TOKEN,
+        tokenResponse: { id_token: jwt(claims()) },
+      });
+      const grant = await pending.waitForApproval();
+      expect(grant.accessToken).toBe(TOKEN);
+      expect(galaxy.requestsTo("/oauth/revoke")).toHaveLength(0);
+      expect(galaxy.isTokenValid(TOKEN)).toBe(true);
+    });
 
     it.each(cases)("%s is revoked with its refresh token, then refused", async (_what, idToken) => {
       galaxy = await start();
