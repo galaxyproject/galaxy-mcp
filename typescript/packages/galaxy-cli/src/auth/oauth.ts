@@ -1,4 +1,5 @@
 import * as client from "openid-client";
+import type { ReadableStreamDefaultReader } from "node:stream/web";
 import { isLoopback } from "./base-url";
 import { describeNetworkError, isTlsError, markAnswered } from "./network";
 import { sanitize } from "./sanitize";
@@ -180,8 +181,11 @@ function capturingTokenResponses(
 async function issuedTokensIn(capture: TokenCapture): Promise<IssuedTokens | undefined> {
   const body = capture.response?.body;
   if (!body) return undefined;
-  const reader: ReadableStreamDefaultReader<Uint8Array> = body.getReader();
+  // `Response.body` is typed `ReadableStream<any>`, but a fetch body is a stream of bytes.
+  const reader = body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
   let timedOut = false;
+  // A function, so the type checker does not narrow the flag the timer sets as constant.
+  const expired = (): boolean => timedOut;
   const timer = setTimeout(() => {
     timedOut = true;
     reader.cancel().catch(() => undefined);
@@ -191,7 +195,7 @@ async function issuedTokensIn(capture: TokenCapture): Promise<IssuedTokens | und
     let size = 0;
     for (;;) {
       const chunk = await reader.read();
-      if (timedOut) return undefined;
+      if (expired()) return undefined;
       if (chunk.done) break;
       const value = chunk.value;
       size += value.byteLength;

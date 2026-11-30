@@ -333,8 +333,10 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
 
   // As `gh auth login` does: offer on a terminal and wait for Enter, and print the URL and nothing
   // more when not interactive, so a script or an agent never has a browser opened for it.
-  // An object, not a `let`: the async reader below sees it change after `waitForApproval` settles.
+  // An object read through a function, so the type checker does not narrow the flag as constant:
+  // the async reader below sees it change after `waitForApproval` settles.
   const offer = { open: true };
+  const offerOver = (): boolean => !offer.open || signal.aborted;
   const canOpen = opts.browser !== false && deps.io.interactive && deps.canOpenBrowser();
   if (canOpen) {
     err("Press Enter to open that page in your browser…");
@@ -354,7 +356,7 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
       }
       // The offer ends once approval settles: the code is spent, and Enter pressed while whoami
       // or the keyring runs (a keyring unlock prompt can last a minute) must not open its page.
-      if (line === null || signal.aborted || !offer.open) return;
+      if (line === null || offerOver()) return;
       let opened = false;
       try {
         opened = await deps.openBrowser(verificationUri);
@@ -362,7 +364,7 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
         // Reported below, as for a browser that says it did not open.
       }
       // Nothing is printed once the offer is over: this can finish after the login has.
-      if (!opened && offer.open && !signal.aborted)
+      if (!opened && !offerOver())
         err("Could not open a browser. Open the page yourself.");
     })();
   }
