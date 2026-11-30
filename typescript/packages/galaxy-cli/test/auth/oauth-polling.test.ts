@@ -317,9 +317,10 @@ describe("transient failures", () => {
 
   // openid-client's own 30 s limit on a request arrives as `OAUTH_TIMEOUT`, not as a `TimeoutError`.
   // RFC 8628 §3.5: after a connection timeout the client reduces its polling frequency, then retries.
-  // A real timeout, a short one: `AbortSignal.timeout` is not faked.
+  // A real timeout, a short one: `AbortSignal.timeout` is not faked. The limit covers every request
+  // here, the real ones to the fake Galaxy too, so it is 1 s: a busy machine can take 150 ms over them.
   it("retries a poll that times out, then succeeds", async () => {
-    const server = await discover(url(), { requestTimeoutMs: 150 });
+    const server = await discover(url(), { requestTimeoutMs: 1000 });
     const pending = await server.startDeviceLogin();
     galaxy.failTokenPolls(1, { hang: true });
     galaxy.approve(pending.userCode, { scopes: ["read"] });
@@ -352,7 +353,7 @@ describe("transient failures", () => {
         new Response(body, { status: 200, headers: { "content-type": "application/json" } }),
       );
     };
-    const server = await discover(url(), { fetch: stalling, requestTimeoutMs: 150 });
+    const server = await discover(url(), { fetch: stalling, requestTimeoutMs: 1000 });
     const pending = await server.startDeviceLogin();
     galaxy.approve(pending.userCode, { scopes: ["read"] });
     await expect(pending.waitForApproval()).resolves.toMatchObject({ scopes: ["read"] });
