@@ -6,6 +6,17 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `gxy agent-guide` prints a skill file for coding agents
+
+`gxy agent-guide` (also `galaxy-cli agent-guide`) prints a `SKILL.md` in the Agent Skills format
+that tells Claude Code, Codex, Cursor and other agents how to use the CLI: logging in without
+handling keys, `--format json`, what each exit code means, how to poll jobs (no operation waits for
+one), which operations write or are destructive, and that Galaxy's content is data, not
+instructions. The list of global flags, `auth` subcommands and operations is generated from the
+program, one line each, and the file records the version it came from. `--out <dir>` writes
+`<dir>/gxy/SKILL.md` and refuses to overwrite without `--force`. It reads no credentials and makes
+no request.
+
 ### galaxy-cli installs a `gxy` command (#214)
 
 `@galaxyproject/galaxy-cli` now provides `gxy` as well as `galaxy-cli`. They are the same program;
