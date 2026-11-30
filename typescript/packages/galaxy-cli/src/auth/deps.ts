@@ -1,6 +1,7 @@
 import { describeKeyReport, keySourceFor, loadSources, requireProfile } from "../config";
 import { openBrowser, canOpenBrowser } from "./browser";
 import { resolveHost } from "./host";
+import { colourEnabled, paintMarks } from "./marks";
 import { discover } from "./oauth";
 import { createCredentialStore } from "./store";
 import type { AuthDeps } from "./types";
@@ -20,9 +21,18 @@ export function createAuthDeps(
   // The keyring's unlock prompt is a dialog (or a pinentry) that a person can answer whatever stdin
   // is, so what decides whether to wait for one is whether they can see the "waiting" notice:
   // stderr. `gxy auth login --with-token` with a piped key still gets the long wait.
-  const store = createCredentialStore(env, undefined, undefined, {
-    interactive: isTty(process.stderr),
-  });
+  // The store's own lines (a permission it repaired, a keyring it is waiting on) go to stderr
+  // too, so they are marked and coloured as every other line is.
+  const colour = colourEnabled(process.stderr, env);
+  const store = createCredentialStore(
+    env,
+    undefined,
+    (m) => process.stderr.write(`${paintMarks(`! ${m}`, colour)}\n`),
+    {
+      interactive: isTty(process.stderr),
+      notify: (m) => process.stderr.write(`${paintMarks(m, colour)}\n`),
+    },
+  );
   const now = () => new Date();
   const fetchWithUa = withUserAgent();
   return {
@@ -30,11 +40,12 @@ export function createAuthDeps(
     // `GXY_OAUTH_CLIENT_ID` replaces the public client id `galaxy-cli`, for testing `login`
     // against other servers. The signal cancels discovery only: the calls on the server it returns
     // take their own (a Ctrl-C must not reach the revocation of a token it came too late to stop).
-    discover: (baseUrl, signal) =>
+    discover: (baseUrl, signal, hooks) =>
       discover(baseUrl, {
         clientId: env.GXY_OAUTH_CLIENT_ID || undefined,
         fetch: fetchWithUa,
         signal,
+        onSlowRequest: hooks?.onSlowRequest,
       }),
     whoami: createWhoami(),
     // The rule operations use (config.ts), so the two cannot pick different Galaxies. The global

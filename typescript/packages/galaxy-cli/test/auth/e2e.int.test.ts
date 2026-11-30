@@ -457,8 +457,13 @@ describe("auth, end to end", () => {
   }) => {
     const login = await deviceLogin(galaxy, { accessToken: CANARY, expiresIn: 0 });
     expect(login.exitCode, login.stderr).toBe(76);
-    expect(login.stderr).toContain("The token response had an unusable expires_in.");
-    expect(login.stderr).toContain("The token was revoked.");
+    expect(login.stderr).toContain(
+      `${galaxy.baseUrl} sent a login token that gxy can't use: its expiry time is missing or invalid.`,
+    );
+    expect(login.stderr).toContain(
+      `you can log in with an API key instead: gxy auth login --host ${galaxy.baseUrl} --with-token`,
+    );
+    expect(login.stderr).toContain("The token was revoked and nothing was saved.");
     expect(login.stderr).not.toContain("Logged in");
     expect(galaxy.issuedTokens()).toEqual([CANARY]);
     const revokes = galaxy.requestsTo("/oauth/revoke");
@@ -492,7 +497,8 @@ describe("auth, end to end", () => {
       tokenResponse: { id_token: idToken, refresh_token: refresh },
     });
     expect(login.exitCode, login.stderr).toBe(76);
-    expect(login.stderr).toContain("Both tokens were revoked.");
+    expect(login.stderr).toContain("its ID token failed gxy's checks");
+    expect(login.stderr).toContain("Both tokens were revoked and nothing was saved.");
     expect(login.stderr).not.toContain("Logged in");
     expect(galaxy.issuedTokens()).toEqual([CANARY]);
     const revoked = galaxy.requestsTo("/oauth/revoke").map((r) => {
@@ -715,7 +721,9 @@ describe("auth, end to end", () => {
       await chmod(path, 0o666);
       const r = await run(["auth", "token", "--host", galaxy.baseUrl]);
       expect(r.exitCode, r.stderr).toBe(65);
-      expect(r.stderr).toContain(`Refusing to use ${path}`);
+      // Under the home directory, so shown as `~/…`.
+      expect(r.stderr).toContain("Refusing to use ~/config/hosts.yml");
+      expect(r.stderr).not.toContain(path);
       expect(r.stderr).not.toContain("Unexpected error");
       expect(r.stdout).toBe("");
       expect((await stat(path)).mode & 0o777).toBe(0o666);
@@ -732,7 +740,8 @@ describe("auth, end to end", () => {
         await chmod(path, 0o200);
         const r = await run(["auth", "token", "--host", galaxy.baseUrl]);
         expect(r.exitCode, r.stderr).toBe(65);
-        expect(r.stderr).toContain(`Cannot read ${path}: permission denied`);
+        expect(r.stderr).toContain("Cannot read ~/config/hosts.yml: permission denied");
+        expect(r.stderr).not.toContain(path);
         expect(r.stderr).not.toContain("Unexpected error");
         expect(r.stdout).toBe("");
       },

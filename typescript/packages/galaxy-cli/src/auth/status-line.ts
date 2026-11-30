@@ -1,0 +1,139 @@
+/**
+ * What a person sees while gxy waits: one status line that can change in place, and the lines
+ * printed around it.
+ *
+ * On a terminal the line is redrawn each second (`\r` and erase-line). Any other line that has to
+ * print while it is live clears it first and draws it again after, so the two never overwrite each
+ * other. When stderr is not a terminal (a pipe, a log file) nothing is ever redrawn: control
+ * characters in a log are noise, so the waits print a line now and then instead (`approvalWait`).
+ *
+ * Everything goes through the stream it is given (`deps.io.stderr`), never `console`, and time
+ * comes from the `now` it is given plus plain timers, so a test drives it with fake ones.
+ */
+import { formatCountdown } from "./commands/common";
+
+const CLEAR_LINE = "\r\x1b[2K";
+
+/** The part of a stream a status line needs: `isTTY` is absent on a pipe or a file. */
+export interface StatusStream {
+  write(s: string): void;
+  isTTY?: boolean;
+}
+
+/**
+ * Whether the person asked for no moving text, as `gh` lets them (`GH_SPINNER_DISABLED`), for a
+ * screen reader that would read every redraw out, or a terminal that keeps each one. `GXY_NO_PROGRESS`
+ * set to anything but empty or `0` does it, and so does `CI` set to anything but empty, `0` or
+ * `false`: a CI log is read as a file, whatever it thinks it is attached to.
+ */
+function progressDisabled(env: Record<string, string | undefined>): boolean {
+  const off = env.GXY_NO_PROGRESS;
+  if (off && off !== "0") return true;
+  const ci = env.CI;
+  return !!ci && ci !== "0" && ci.toLowerCase() !== "false";
+}
+
+/**
+ * Whether a live line is safe: a terminal, not one that says it cannot move the cursor, and not
+ * one the person opted out of redrawing on (`GXY_NO_PROGRESS`, `CI`). When this is false the waits
+ * print a line now and then instead.
+ */
+export function canRedraw(
+  stream: { isTTY?: boolean },
+  env: Record<string, string | undefined>,
+): boolean {
+  return stream.isTTY === true && env.TERM !== "dumb" && !progressDisabled(env);
+}
+
+export interface StatusLine {
+  /** Print a whole line. A live status line is cleared first and drawn again after it. */
+  print(line: string): void;
+  /** Show or replace the live line (no newline). Does nothing when the stream cannot redraw. */
+  show(text: string): void;
+  /** Remove the live line, leaving the cursor at the start of an empty line. Safe to repeat. */
+  clear(): void;
+  /** Whether lines are redrawn in place. */
+  readonly live: boolean;
+}
+
+export function createStatusLine(out: StatusStream, redraw: boolean): StatusLine {
+  let current: string | undefined;
+  return {
+    live: redraw,
+    print(line) {
+      if (current !== undefined) {
+        out.write(`${CLEAR_LINE}${line}\n${current}`);
+      } else {
+        out.write(`${line}\n`);
+      }
+    },
+    show(text) {
+      if (!redraw) return;
+      current = text;
+      out.write(`${CLEAR_LINE}${text}`);
+    },
+    clear() {
+      if (current === undefined) return;
+      current = undefined;
+      out.write(CLEAR_LINE);
+    },
+  };
+}
+
+/** One second, the tick of the countdown on a terminal. */
+const TICK_MS = 1000;
+/** When, in the time the code has left, a log gets a reminder. */
+const REMINDERS_MS = [5 * 60_000, 60_000] as const;
+
+/**
+ * Keep the person informed while the code waits to be approved. The first line is
+ * `Waiting for approval (code expires in 9:59)…`:
+ *
+ * - on a terminal it is that one line, redrawn every second;
+ * - otherwise it is printed once, and `Still waiting for approval (code expires in 5:00)…` follows
+ *   when 5:00 and when 1:00 remain, for a code that lives that long.
+ *
+ * Returns what ends it: it removes the live line and stops the timers, and is safe to call twice.
+ * Call it on every way out of the wait (approved, failed, cancelled).
+ */
+export function approvalWait(
+  status: StatusLine,
+  expiresAt: Date,
+  now: () => Date,
+): { stop(): void } {
+  const text = () =>
+    `Waiting for approval (code expires in ${formatCountdown(expiresAt.getTime() - now().getTime())})…`;
+  const timers = new Set<NodeJS.Timeout>();
+  let stopped = false;
+  const later = (ms: number, fn: () => void) => {
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      if (!stopped) fn();
+    }, ms);
+    timers.add(timer);
+  };
+  if (status.live) {
+    const tick = () => {
+      status.show(text());
+      if (expiresAt.getTime() - now().getTime() > 0) later(TICK_MS, tick);
+    };
+    tick();
+  } else {
+    status.print(text());
+    const total = expiresAt.getTime() - now().getTime();
+    for (const left of REMINDERS_MS) {
+      if (total > left)
+        later(total - left, () => {
+          status.print(`Still waiting for approval (code expires in ${formatCountdown(left)})…`);
+        });
+    }
+  }
+  return {
+    stop() {
+      stopped = true;
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+      status.clear();
+    },
+  };
+}

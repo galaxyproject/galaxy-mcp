@@ -100,6 +100,38 @@ export interface TokenGrant {
   scopes: string[];
 }
 
+/**
+ * Something that happened during the wait for approval, which a person should be told. The wait
+ * reports it and never prints: what to say, and where, is the command's.
+ *
+ * `retry` is one failed poll that will be tried again after `delayMs`; `attempt` of `max` failures
+ * in a row are allowed before the wait gives up. `recovered` is the first answer after one or more
+ * of those. `slow_down` is the server asking for fewer polls; `intervalMs` is the new interval.
+ */
+export type PollEvent =
+  | {
+      kind: "retry";
+      /** What went wrong, which decides the wording: an HTTP status, no answer in `limitMs`, or no connection. */
+      why:
+        | { type: "status"; status: number }
+        | { type: "timeout"; limitMs: number }
+        | { type: "network"; detail: string };
+      delayMs: number;
+      attempt: number;
+      max: number;
+    }
+  | { kind: "recovered" }
+  | { kind: "slow_down"; intervalMs: number };
+
+/**
+ * Hooks for the requests an `AuthServer` or `whoami` makes. `onSlowRequest` is called once for each
+ * request that has not answered after a few seconds, with the time the request gets in all (the
+ * limit after which it fails), so the person is told gxy is still waiting and for how long.
+ */
+export interface RequestHooks {
+  onSlowRequest?(limitMs: number): void;
+}
+
 /** A device login in progress: what to show the user, and the wait for their approval. */
 export interface PendingDeviceLogin {
   userCode: string;
@@ -108,9 +140,10 @@ export interface PendingDeviceLogin {
   expiresAt: Date;
   /**
    * Poll the token endpoint until the user approves, denies or the code expires,
-   * honouring `interval` and `slow_down`. Rejects with an `AuthError`.
+   * honouring `interval` and `slow_down`. Rejects with an `AuthError`. `onEvent` hears what a
+   * person should be told along the way (`PollEvent`).
    */
-  waitForApproval(signal?: AbortSignal): Promise<TokenGrant>;
+  waitForApproval(signal?: AbortSignal, onEvent?: (event: PollEvent) => void): Promise<TokenGrant>;
 }
 
 /** A Galaxy that issues tokens through the device flow (found by RFC 8414 discovery). */
@@ -192,7 +225,8 @@ export class AuthError extends Error {
 
 /**
  * What `waitForApproval` throws when the server issued a token this client refused (a response it
- * cannot use). The tokens were revoked, or the message says to revoke them by hand, so a caller
+ * cannot use). The tokens were revoked, or the message says to revoke them by hand (a response
+ * with no access token has none to take back), so a caller
  * that is cancelled still has to show it: the person is told something they must act on. The kind
  * is always `protocol`. It never carries the token, and never a cause.
  */
@@ -215,8 +249,8 @@ interface AuthIo {
   stdin: NodeJS.ReadableStream;
   /** Machine-readable output only: a token, a JSON object. */
   stdout: { write(s: string): void };
-  /** Everything meant for a person. */
-  stderr: { write(s: string): void };
+  /** Everything meant for a person. `isTTY` is set on a terminal, where a status line can be redrawn. */
+  stderr: { write(s: string): void; isTTY?: boolean };
   /** stdin and stderr are both terminals, so it is safe to prompt. */
   interactive: boolean;
 }
@@ -228,15 +262,21 @@ export interface AuthDeps {
   store: CredentialStore;
   /**
    * RFC 8414 discovery against the Galaxy at `baseUrl`. Rejects with an `AuthError`. `signal`
-   * cancels discovery only: each later call on the server takes its own.
+   * cancels discovery only: each later call on the server takes its own. `hooks` hear the slow
+   * requests of discovery and of every later call on the server it returns.
    */
-  discover(baseUrl: BaseUrl, signal?: AbortSignal): Promise<AuthServer>;
+  discover(baseUrl: BaseUrl, signal?: AbortSignal, hooks?: RequestHooks): Promise<AuthServer>;
   /**
    * Ask Galaxy whose token this is (`GET /api/users/current` through galaxy-ops' `get_user`).
    * Rejects with `AuthError("not_logged_in")` when Galaxy refuses the token or answers with
    * the anonymous user (no username), which is what it does for a session without a valid key.
    */
-  whoami(baseUrl: BaseUrl, token: string, signal?: AbortSignal): Promise<WhoAmI>;
+  whoami(
+    baseUrl: BaseUrl,
+    token: string,
+    signal?: AbortSignal,
+    hooks?: RequestHooks,
+  ): Promise<WhoAmI>;
   /**
    * Which Galaxy a command means: `--host`/`--url`, the `--profile` URL, `GALAXY_URL` (env, then
    * `.env`), then the only stored login (see `pickHost`). With `purpose: "login"` only the

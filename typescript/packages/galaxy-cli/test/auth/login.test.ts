@@ -42,7 +42,7 @@ describe("login (device flow)", () => {
     expect(h.cap.err).toContain("https://dev.galaxy.example.org/login/device");
     // RFC 8628 §5.4 (remote phishing): anyone can start a login and ask someone else to approve its code.
     expect(h.cap.err).toMatch(/only approve this code/i);
-    expect(h.cap.err).toContain("Logged in to dev.galaxy.example.org as fake-user");
+    expect(h.cap.err).toContain("Logged in to https://dev.galaxy.example.org as fake-user");
     expect(h.cap.err).toMatch(/stored in the system keyring/);
     expect(h.server.startedWith).toEqual([["histories:read", "tools:run"]]);
     expect(h.server.revoked).toEqual([]); // a good login keeps its token
@@ -70,8 +70,9 @@ describe("login (device flow)", () => {
     await loginCommand({ host: HOST_ARG }, h.deps);
     expect(h.store.putCalls[0]!.login.expiresAt).toBeNull();
     expect(h.cap.err).toContain("No keyring here; the token went to a file.");
-    expect(h.cap.err).toMatch(/stored in a file/);
-    expect(h.cap.err).toMatch(/no expiry/);
+    // The warning has said where the token went, so the success line does not say it again.
+    expect(h.cap.err).toContain("✓ Token stored (no expiry)\n");
+    expect(h.cap.err).not.toMatch(/stored in a file/);
   });
 
   it("with --insecure-storage, keeps the token in the file", async () => {
@@ -156,7 +157,7 @@ describe("login (device flow)", () => {
         approve();
         expect(await p).toBe(0);
         await settle();
-        expect(h.cap.err).toContain("Logged in to dev.galaxy.example.org");
+        expect(h.cap.err).toContain("Logged in to https://dev.galaxy.example.org");
         expect(rejections).toEqual([]);
       });
 
@@ -176,7 +177,7 @@ describe("login (device flow)", () => {
         approve();
         expect(await p).toBe(0);
         await settle();
-        expect(h.cap.err).toContain("Logged in to dev.galaxy.example.org");
+        expect(h.cap.err).toContain("Logged in to https://dev.galaxy.example.org");
         expect(h.server.revoked).toEqual([]);
         expect(rejections).toEqual([]);
       });
@@ -234,7 +235,7 @@ describe("login (device flow)", () => {
         await settle();
         expect(h.opened).toEqual([]);
         expect(h.cap.err).not.toContain("Could not open a browser");
-        expect(h.cap.err).toContain("Logged in to dev.galaxy.example.org");
+        expect(h.cap.err).toContain("Logged in to https://dev.galaxy.example.org");
       });
     });
 
@@ -444,7 +445,7 @@ describe("login (device flow)", () => {
         return { username: "fake-user" };
       };
       await loginCommand({ host: HOST, withToken: true }, h.deps);
-      expect(seen[0]).toContain("Logging in to dev.galaxy.example.org");
+      expect(seen[0]).toContain("Logging in to https://dev.galaxy.example.org");
     });
 
     it("shows the host before the device flow starts", async () => {
@@ -455,7 +456,7 @@ describe("login (device flow)", () => {
         return h.server;
       };
       await loginCommand({ host: HOST }, h.deps);
-      expect(seen[0]).toContain("Logging in to dev.galaxy.example.org");
+      expect(seen[0]).toContain("Logging in to https://dev.galaxy.example.org");
     });
 
     // A login mints or takes a new token, which need not belong to the Galaxy already stored: with a
@@ -464,7 +465,7 @@ describe("login (device flow)", () => {
     // falls back to the only stored login, as `token`, `logout` and `status` may.
     describe("with nothing naming one", () => {
       const stored = [fakeLogin({ baseUrl: OTHER })];
-      const refusal = /^No Galaxy named\. Pass --host <url> \(or --url\), or set GALAXY_URL/m;
+      const refusal = /^✗ No Galaxy named\. Pass --host <url> \(or --url\), or set GALAXY_URL/m;
 
       it("--with-token: exits 64 before the key is read or sent, whatever is stored", async () => {
         const h = harness({ stdinText: `${FAKE_TOKEN}\n`, stored });
@@ -507,7 +508,7 @@ describe("login (device flow)", () => {
         // The stored login's Galaxy is neither listed, suggested nor used.
         expect(h.cap.err).not.toContain("other.example.org");
         expect(h.store.putCalls.map((c) => c.login.baseUrl)).toEqual([HOST]);
-        expect(h.cap.err).toContain("Logging in to dev.galaxy.example.org");
+        expect(h.cap.err).toContain("Logging in to https://dev.galaxy.example.org");
       });
 
       it("an empty answer, or the end of input, is a usage error and requests nothing", async () => {
@@ -746,7 +747,7 @@ describe("the approval page must be on the Galaxy", () => {
     h.server.pending.verificationUri = uri;
     const waited = vi.spyOn(h.server.pending, "waitForApproval");
     expect(await loginCommand({ host: HOST_ARG }, h.deps)).toBe(76);
-    expect(h.cap.err).toContain("not an https page on dev.galaxy.example.org");
+    expect(h.cap.err).toContain("not an https page on it");
     expect(h.cap.err).toContain("--with-token");
     expect(h.cap.err).not.toContain("One-time code");
     expect(h.opened).toEqual([]);
@@ -814,15 +815,17 @@ describe("cancelling with Ctrl-C", () => {
     const h = harness();
     const ac = new AbortController();
     const message =
-      "https://dev.galaxy.example.org issued an access token that this client cannot use. " +
-      "The token response had an unusable expires_in. " +
-      "Revoking it failed, so revoke it in Galaxy's user preferences.";
+      "https://dev.galaxy.example.org sent a login token that gxy can't use: its expiry time is missing or invalid. " +
+      "Revoking it failed, so revoke it in Galaxy's user preferences. Nothing was saved.";
     h.server.pending.waitForApproval = async () => {
       ac.abort();
       throw new RefusedTokenError(message);
     };
     expectCancelled(h, await loginCommand({ host: HOST_ARG, signal: ac.signal }, h.deps));
-    expect(h.cap.err).toContain(`${message}\nCancelled.`);
+    // The command adds the way round, which only it knows how to spell.
+    expect(h.cap.err).toContain(
+      `${message} This is a problem on the server's side; you can log in with an API key instead: gxy auth login --host ${HOST} --with-token\nCancelled.`,
+    );
     expect(h.server.revoked).toEqual([]);
   });
 
@@ -926,7 +929,7 @@ describe("cancelling with Ctrl-C", () => {
       expectCancelled(h, await cancelDuringWhoami(h));
       expect(h.server.revoked).toEqual([FAKE_TOKEN]);
       expect(h.cap.err).toContain(
-        "Cancelled; the token dev.galaxy.example.org had issued was revoked.",
+        "Cancelled; the token https://dev.galaxy.example.org had issued was revoked.",
       );
       expect(h.cap.err).not.toMatch(/could not be kept/);
       expect(h.cap.err).not.toContain("Cancelled.\n"); // said once
@@ -962,7 +965,9 @@ describe("cancelling with Ctrl-C", () => {
       const h = harness();
       h.server.revokeError = new Error("no route");
       expectCancelled(h, await cancelDuringWhoami(h));
-      expect(h.cap.err).toContain("Cancelled, but dev.galaxy.example.org had issued a token");
+      expect(h.cap.err).toContain(
+        "Cancelled, but https://dev.galaxy.example.org had issued a token",
+      );
       expect(h.cap.err).toContain("revoking it failed");
       expect(h.cap.err).toContain("user preferences");
     });
@@ -1103,7 +1108,7 @@ describe("login --with-token", () => {
       username: "aioue",
     });
     expect(h.server.startedWith).toEqual([]);
-    expect(h.cap.err).toContain("Logged in to dev.galaxy.example.org as aioue");
+    expect(h.cap.err).toContain("Logged in to https://dev.galaxy.example.org as aioue");
     expect(h.cap.out).toBe("");
   });
 
@@ -1467,7 +1472,9 @@ describe("tokens that carry admin rights", () => {
     const h = harness();
     h.knobs.whoami = admin;
     expect(await loginCommand({ host: HOST_ARG }, h.deps)).toBe(0);
-    expect(h.cap.err.match(/full admin rights on dev\.galaxy\.example\.org/g)).toHaveLength(1);
+    expect(
+      h.cap.err.match(/full admin rights on https:\/\/dev\.galaxy\.example\.org/g),
+    ).toHaveLength(1);
     expect(h.store.logins.size).toBe(1);
     // The admin put is what makes the store refuse a plaintext fallback.
     expect(h.store.putCalls[0]!.opts).toMatchObject({ requireKeyring: true });
