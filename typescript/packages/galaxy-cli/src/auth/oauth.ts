@@ -1,6 +1,7 @@
 import * as client from "openid-client";
 import type { ReadableStreamDefaultReader } from "node:stream/web";
 import { isLoopback } from "./base-url";
+import { describeUrl, noDebug, pollOutcome, type Debug } from "./debug";
 import { describeNetworkError, isTlsError, markAnswered } from "./network";
 import { sanitize } from "./sanitize";
 import { isPlainToken } from "./token-shape";
@@ -41,6 +42,8 @@ export interface DiscoverOptions {
    * is not a positive finite number means the default, and see `requestTimeoutOf` for the rest.
    */
   requestTimeoutMs?: number;
+  /** The `GXY_DEBUG` trace; none means off. Takes the device code and tokens as they are known, to mask them. */
+  debug?: Debug;
 }
 
 /**
@@ -442,6 +445,11 @@ export async function discover(
   }
   const supportsRevocation = typeof meta.revocation_endpoint === "string";
   const minIntervalMs = options.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS;
+  const debug = options.debug ?? noDebug;
+  debug.log(
+    "oauth",
+    `discovered issuer ${describeUrl(meta.issuer)}; device endpoint ${meta.device_authorization_endpoint ? describeUrl(meta.device_authorization_endpoint) : "none"}, token endpoint ${meta.token_endpoint ? describeUrl(meta.token_endpoint) : "none"}, revocation endpoint ${meta.revocation_endpoint ? describeUrl(meta.revocation_endpoint) : "none"}`,
+  );
 
   /**
    * A configuration whose requests are cancelled by `signal`. One per call, because
@@ -496,6 +504,8 @@ export async function discover(
    * fixed strings (see `reasonOf`), never the response body, so it is not scrubbed for the tokens.
    */
   const refuseTokens = async (issued: IssuedTokens, reason: string): Promise<RefusedTokenError> => {
+    debug.register(issued.accessToken, issued.refreshToken);
+    debug.log("oauth", `refusing the issued token: ${sanitize(reason)}`);
     const several = issued.refreshToken !== undefined;
     const byHand = `revoke ${several ? "them" : "it"} in Galaxy's user preferences`;
     let outcome: string;
@@ -555,6 +565,11 @@ export async function discover(
         if (startSignal?.aborted) throw startSignal.reason ?? err;
         throw mapError(err, "device", baseUrl, requestTimeoutMs);
       }
+      debug.register(response.device_code);
+      debug.log(
+        "oauth",
+        `device code issued, expires in ${response.expires_in} s, server interval ${response.interval ?? "not given"} s`,
+      );
       // The page must be where the person can safely be sent, whoever receives this. The code
       // already exists on the server, so this ends the login rather than hiding the page.
       const verificationUri = trustedVerificationUri(response.verification_uri, baseUrl);
@@ -608,6 +623,7 @@ export async function discover(
           let failures = 0;
           let lastFailure = "";
           let delayMs = intervalMs;
+          debug.log("oauth", `polling every ${intervalMs} ms (floor ${minIntervalMs} ms)`);
           const expired = (cause: unknown) =>
             new AuthError(
               "expired",
@@ -644,6 +660,7 @@ export async function discover(
                   device_code: response.device_code,
                 });
               } catch (err) {
+                debug.log("oauth", `poll: ${pollOutcome(err)}`);
                 // A 2xx the library refused (an unknown `token_type`, an `id_token` that fails its
                 // checks) can still hold a token the server has issued, whatever the library's
                 // error holds. It is read from the response captured at the fetch (`TokenCapture`)
@@ -660,6 +677,7 @@ export async function discover(
                   if (err.error === "slow_down") intervalMs += 5000;
                   failures = 0;
                   delayMs = intervalMs;
+                  debug.log("oauth", `next poll in ${delayMs} ms`);
                   continue;
                 }
                 // Anything else ends the wait. RFC 8628 §3.5 says `access_denied` and `expired_token`
@@ -677,11 +695,20 @@ export async function discover(
                   transient,
                   Math.min(60_000, intervalMs * 2 ** failures),
                 );
+                debug.log(
+                  "oauth",
+                  `transient failure ${failures} of ${MAX_CONSECUTIVE_TRANSIENT_FAILURES} (${lastFailure}); server asked for at least ${transient} ms, next poll in ${delayMs} ms`,
+                );
                 continue;
               } finally {
                 // On every path, success included, so no tee'd stream is held between polls.
                 releaseCapture(capture);
               }
+              debug.register(tokens.access_token, tokens.refresh_token, tokens.id_token);
+              debug.log(
+                "oauth",
+                `poll: token issued, expires_in ${typeof tokens.expires_in === "number" ? tokens.expires_in : "not given"}, refresh token ${tokens.refresh_token ? "present" : "absent"}`,
+              );
               // Past here a token came back. If it cannot be used, it is revoked, not dropped: it
               // is a live credential the person never saw. `toGrant` is the one place that decides
               // whether a token is usable, so any check added there goes through this too.

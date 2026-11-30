@@ -6,6 +6,7 @@
  * network, the clock or the terminal itself, so each one can be tested with fakes and
  * the real implementations are wired together in one place (`deps.ts`).
  */
+import type { Debug } from "./debug";
 
 /** The OAuth client id this CLI presents. Galaxy registers it as a public client (no secret). */
 export const CLIENT_ID = "galaxy-cli";
@@ -275,6 +276,8 @@ export interface AuthDeps {
   canOpenBrowser(): boolean;
   now(): Date;
   env: Record<string, string | undefined>;
+  /** The `GXY_DEBUG` trace (debug.ts). Absent means off, as in the tests' fakes. */
+  debug?: Debug;
   io: AuthIo;
   /** The name the user typed (`gxy` or `galaxy-cli`), for messages like "run gxy auth login". */
   commandName: string;

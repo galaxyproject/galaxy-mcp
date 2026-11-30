@@ -40,6 +40,7 @@ function proxyHint(env: AuthDeps["env"]): string | undefined {
  * person typed or a server did, so it is 70 (EX_SOFTWARE).
  */
 export function fail(deps: AuthDeps, e: unknown): number {
+  deps.debug?.error(e);
   if (e instanceof AuthError) {
     deps.io.stderr.write(`${sanitize(e.message, { keepNewlines: true })}\n`);
     const hint = e.kind === "network" && !wasAnswered(e) ? proxyHint(deps.env) : undefined;

@@ -1,7 +1,8 @@
 import { homedir } from "node:os";
 import { abortReason } from "./abort";
+import { debugKeyring, type Debug } from "./debug";
 import { FileStore, type HostRecord } from "./file-store";
-import { KeyringStore, noKeyringBackend } from "./keyring-store";
+import { KeyringStore, nativeBackend, noKeyringBackend } from "./keyring-store";
 import { configDir, fileAccessPhrase } from "./paths";
 import { sanitize } from "./sanitize";
 import {
@@ -271,18 +272,29 @@ export function createCredentialStore(
   env: Record<string, string | undefined> = process.env,
   home: string = homedir(),
   warn: (message: string) => void = (m) => process.stderr.write(`warning: ${m}\n`),
-  opts: { interactive?: boolean; notify?: (message: string) => void } = {},
+  opts: { interactive?: boolean; notify?: (message: string) => void; debug?: Debug } = {},
 ): CredentialStore {
   const off =
     env.GXY_NO_KEYRING &&
     env.GXY_NO_KEYRING !== "0" &&
     env.GXY_NO_KEYRING.toLowerCase() !== "false";
   const notify = opts.notify ?? ((m: string) => process.stderr.write(`${m}\n`));
+  opts.debug?.log(
+    "store",
+    `config directory ${configDir(env, home)}; ${off ? "the keyring is switched off by GXY_NO_KEYRING, so tokens go to the file" : "the system keyring is tried first, then the file"}`,
+  );
+  // The native backend is made here, and not inside `KeyringStore`, only to put the trace around it.
+  const backend = off
+    ? noKeyringBackend
+    : opts.debug?.enabled
+      ? debugKeyring(nativeBackend(), opts.debug)
+      : undefined;
   return new CombinedStore(
-    new FileStore(configDir(env, home), undefined, warn),
-    new KeyringStore(off ? noKeyringBackend : undefined, undefined, {
+    new FileStore(configDir(env, home), undefined, warn, undefined, opts.debug),
+    new KeyringStore(backend, undefined, {
       interactive: opts.interactive ?? false,
       notify,
+      debug: opts.debug,
     }),
   );
 }

@@ -14,6 +14,7 @@ import {
 import { dirname, join } from "node:path";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { normalizeBaseUrl } from "./base-url";
+import { describeError, type Debug } from "./debug";
 import { sanitize } from "./sanitize";
 import { AuthError, type BaseUrl, type LoginSummary } from "./types";
 
@@ -100,6 +101,8 @@ export class FileStore {
     private readonly warn: (message: string) => void = () => {},
     /** Who must own the directory and file; undefined (Windows) skips the check. Injectable for tests. */
     private readonly uid: number | undefined = process.getuid?.(),
+    /** The `GXY_DEBUG` trace: each read and write of the file, with its path. */
+    private readonly debug?: Debug,
   ) {}
 
   async get(baseUrl: BaseUrl): Promise<HostRecord | null> {
@@ -162,9 +165,13 @@ export class FileStore {
    * are already ours, and anything without an errno code, pass through as they are.
    */
   private async fsGuard<T>(op: "read" | "write", run: () => Promise<T>): Promise<T> {
+    const end = this.debug?.begin("file", `${op} ${this.path}`);
     try {
-      return await run();
+      const result = await run();
+      end?.("ok");
+      return result;
     } catch (e) {
+      end?.(`failed: ${describeError(e)}`);
       const code = (e as NodeJS.ErrnoException | undefined)?.code;
       if (e instanceof AuthError || typeof code !== "string") throw e;
       const why = ERRNO_WHY[code] ?? code;
