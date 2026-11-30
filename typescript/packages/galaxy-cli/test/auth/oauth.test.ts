@@ -957,6 +957,94 @@ describe("a token that is issued but cannot be used", () => {
     expect(galaxy.isTokenValid(TOKEN)).toBe(false);
   });
 
+  // Galaxy issues no `id_token`, so one in a token response is a broken or hostile server. When it
+  // fails the library's own checks the library throws without the body in its error, so the tokens
+  // are found from the response itself, and the response is refused and revoked, never accepted.
+  describe("with an id_token in the response", () => {
+    const REFRESH = "fake-canary-refresh-token-9";
+    const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
+    const jwt = (claims: Record<string, unknown>, header: Record<string, unknown> = {}) =>
+      `${b64({ alg: "RS256", typ: "JWT", ...header })}.${b64(claims)}.${Buffer.from("junk").toString("base64url")}`;
+    const now = () => Math.floor(Date.now() / 1000);
+    const claims = (over: Record<string, unknown> = {}) => ({
+      iss: galaxy.baseUrl,
+      aud: CLIENT_ID,
+      sub: "u1",
+      iat: now(),
+      exp: now() + 600,
+      ...over,
+    });
+
+    const cases: [what: string, idToken: () => string][] = [
+      ["a string that is not a JWT", () => "not-a-jwt"],
+      [
+        "a well-formed JWT with the wrong issuer",
+        () => jwt(claims({ iss: "https://evil.example" })),
+      ],
+      ["a JWT whose audience lacks the client id", () => jwt(claims({ aud: ["someone-else"] }))],
+      ["an expired JWT", () => jwt(claims({ exp: now() - 3600, iat: now() - 7200 }))],
+      ["a JWT with a claim missing", () => jwt({ iss: galaxy.baseUrl, aud: CLIENT_ID })],
+      ["a JWT with a non-RS256 alg header", () => jwt(claims(), { alg: "none" })],
+      // The library may well accept this one; the client refuses an id_token it did not ask for.
+      ["a JWT that passes the claim checks", () => jwt(claims())],
+    ];
+
+    it.each(cases)("%s is revoked with its refresh token, then refused", async (_what, idToken) => {
+      galaxy = await start();
+      const server = await discover(url());
+      const pending = await server.startDeviceLogin();
+      galaxy.approve(pending.userCode, {
+        accessToken: TOKEN,
+        tokenResponse: { id_token: idToken(), refresh_token: REFRESH },
+      });
+      const e = await authErrorOf(pending.waitForApproval());
+      const revocations = galaxy.requestsTo("/oauth/revoke");
+      expect(e).toBeInstanceOf(RefusedTokenError);
+      expect(e.kind).toBe("protocol");
+      expect(e.message).toContain("Both tokens were revoked.");
+      expect(revocations.map((r) => [r.form.token, r.form.token_type_hint])).toEqual(
+        expect.arrayContaining([
+          [TOKEN, "access_token"],
+          [REFRESH, "refresh_token"],
+        ]),
+      );
+      expect(revocations).toHaveLength(2);
+      expect(galaxy.isTokenValid(TOKEN)).toBe(false);
+      expect(e.cause).toBeUndefined();
+      expectNoSecrets(e, [TOKEN, REFRESH, idToken(), ...galaxy.deviceCodes()]);
+    });
+
+    it("revokes the access token when there is no refresh token", async () => {
+      galaxy = await start();
+      const server = await discover(url());
+      const pending = await server.startDeviceLogin();
+      galaxy.approve(pending.userCode, {
+        accessToken: TOKEN,
+        tokenResponse: { id_token: "not-a-jwt" },
+      });
+      const e = await authErrorOf(pending.waitForApproval());
+      expect(e).toBeInstanceOf(RefusedTokenError);
+      expect(e.message).toContain("The token was revoked.");
+      expect(galaxy.requestsTo("/oauth/revoke")).toHaveLength(1);
+      expect(galaxy.isTokenValid(TOKEN)).toBe(false);
+      expectNoSecrets(e, [TOKEN, ...galaxy.deviceCodes()]);
+    });
+  });
+
+  // RFC 6749 §5.1 token responses are JSON. One that is not has no token to find, so there is
+  // nothing to revoke: the error is the protocol one, and carries none of the body.
+  it("revokes nothing from a 2xx token response that is not JSON, and shows none of it", async () => {
+    galaxy = await start();
+    const server = await discover(url());
+    const pending = await server.startDeviceLogin();
+    galaxy.setTokenOverride({ status: 200, body: `${TOKEN}&token_type=bearer` });
+    const e = await authErrorOf(pending.waitForApproval());
+    expect(e.kind).toBe("protocol");
+    expect(e).not.toBeInstanceOf(RefusedTokenError);
+    expect(galaxy.requestsTo("/oauth/revoke")).toHaveLength(0);
+    expectNoSecrets(e, [TOKEN, TOKEN.slice(0, 10), ...galaxy.deviceCodes()]);
+  });
+
   it("is not revoked when the response has no token to revoke", async () => {
     galaxy = await start();
     const server = await discover(url());

@@ -66,6 +66,14 @@ const MAX_REQUEST_TIMEOUT_MS = 2 ** 31 - 1;
  */
 const REFUSED_TOKEN_REVOKE_MS = 5000;
 /**
+ * How long reading a token response we are about to refuse may take, and the most of it we read.
+ * The body has normally arrived by then (the library read it to refuse it), so this only bounds a
+ * server that stalls or streams without end: a read that does not finish is a response with
+ * nothing to revoke, not a reason to hold up the error.
+ */
+const REFUSED_BODY_READ_MS = 2000;
+const REFUSED_BODY_MAX_BYTES = 1 << 20;
+/**
  * How many polls in a row may fail in a way that looks transient before the wait gives up. A real
  * blip is over in a few polls; a bug that throws the same `TypeError` every time is not, and
  * would otherwise be retried until the code expired and then be reported as "expired". Any answer
@@ -113,6 +121,89 @@ function guardedFetch(base: typeof fetch, signal: AbortSignal | undefined): type
         : (signal ?? init?.signal ?? undefined);
     return base(input, { ...init, signal: combined });
   };
+}
+
+/**
+ * Where one wait keeps the token endpoint's latest 2xx response, as a clone nobody has read.
+ *
+ * Why it exists: when the server answers 2xx with a token and openid-client then refuses the
+ * response (an unknown `token_type`, a bad `expires_in`, an `id_token` that fails its checks), the
+ * token is live on the server and must be revoked (RFC 7009). Looking for it in the library's
+ * error would depend on where the library keeps the body, which differs by failure and by version
+ * (an `id_token` that fails oauth4webapi's claim checks carries no body at all). The fetch layer
+ * is ours, so the response is taken there instead, whatever the library goes on to do with it.
+ * The clone is never read unless a poll fails, so it cannot delay or stall the poll, and it is
+ * never attached to an error, so the tokens in it cannot leave through one.
+ */
+interface TokenCapture {
+  response?: Response;
+}
+
+/** Cancel and forget the captured response, so no tee'd stream outlives its poll. */
+function releaseCapture(capture: TokenCapture): void {
+  const held = capture.response;
+  capture.response = undefined;
+  held?.body?.cancel().catch(() => undefined);
+}
+
+/** `base`, keeping a clone of each 2xx answer to a POST to the token endpoint in `capture`. */
+function capturingTokenResponses(
+  base: typeof fetch,
+  tokenEndpoint: string,
+  capture: TokenCapture,
+): typeof fetch {
+  const endpoint = new URL(tokenEndpoint).href;
+  return async (input, init) => {
+    const response = await base(input, init);
+    const target = new URL(
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+    );
+    target.hash = "";
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    if (response.ok && method.toUpperCase() === "POST" && target.href === endpoint) {
+      releaseCapture(capture);
+      try {
+        capture.response = response.clone();
+      } catch {
+        /* a body that cannot be cloned cannot be read later either: nothing to revoke from */
+      }
+    }
+    return response;
+  };
+}
+
+/**
+ * The tokens in a captured token response, read with a short bound. RFC 6749 §5.1 says a token
+ * response is JSON, so one that is not (or does not finish arriving) has no token we can find,
+ * and nothing is revoked. Never throws, and never returns or logs the body itself.
+ */
+async function issuedTokensIn(capture: TokenCapture): Promise<IssuedTokens | undefined> {
+  const body = capture.response?.body;
+  if (!body) return undefined;
+  const reader = body.getReader();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    reader.cancel().catch(() => undefined);
+  }, REFUSED_BODY_READ_MS);
+  try {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (timedOut) return undefined;
+      if (done) break;
+      size += value.byteLength;
+      if (size > REFUSED_BODY_MAX_BYTES) return undefined;
+      chunks.push(value);
+    }
+    return tokensOfBody(JSON.parse(await new Blob(chunks).text()));
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+    reader.cancel().catch(() => undefined);
+  }
 }
 
 /** A 5xx or a 429: the server is there but cannot serve this now. */
@@ -351,9 +442,16 @@ export async function discover(
    * openid-client's functions take no signal: the only way into a request is the `fetch` the
    * configuration holds, and sharing one would let a Ctrl-C meant for the wait reach a revocation.
    */
-  const scoped = (signal: AbortSignal | undefined): client.Configuration => {
+  const scoped = (
+    signal: AbortSignal | undefined,
+    capture?: TokenCapture,
+  ): client.Configuration => {
     const c = new client.Configuration(meta, clientId, undefined, client.None());
-    c[client.customFetch] = guardedFetch(baseFetch, signal);
+    const guarded = guardedFetch(baseFetch, signal);
+    c[client.customFetch] =
+      capture && typeof meta.token_endpoint === "string"
+        ? capturingTokenResponses(guarded, meta.token_endpoint, capture)
+        : guarded;
     c.timeout = requestTimeoutMs / 1000;
     if (loopback) client.allowInsecureRequests(c);
     return c;
@@ -490,7 +588,8 @@ export async function discover(
           // flight rather than only the wait between two. `guardedFetch` adds it to the library's
           // own per-request timeout (`requestTimeoutMs`) and does not replace it: a poll that gets
           // no answer in that time fails as `OAUTH_TIMEOUT`, which is retried.
-          const poll = scoped(combined);
+          const capture: TokenCapture = {};
+          const poll = scoped(combined, capture);
           // RFC 8628 §3.5: poll every `interval` seconds (default 5), and 5 more for this and every
           // later poll after a `slow_down`. The loop is ours, not openid-client's, because its
           // waits ignore the signal for up to 5 s and its timers keep the process alive after a
@@ -538,10 +637,12 @@ export async function discover(
                   device_code: response.device_code,
                 });
               } catch (err) {
-                // A 2xx the library refused (an unknown `token_type`, say) can still hold a token
-                // the server has issued. That comes before the cancel and deadline checks: the
-                // token exists whatever the person did next.
-                const issued = issuedTokensIn(err);
+                // A 2xx the library refused (an unknown `token_type`, an `id_token` that fails its
+                // checks) can still hold a token the server has issued, whatever the library's
+                // error holds. It is read from the response captured at the fetch (`TokenCapture`)
+                // and comes before the cancel and deadline checks: the token exists whatever the
+                // person did next. A timed-out read has no complete body to find a token in.
+                const issued = isRequestTimeout(err) ? undefined : await issuedTokensIn(capture);
                 if (issued !== undefined) throw await refuseTokens(issued, reasonOf(err));
                 if (signal?.aborted) throw signal.reason ?? err;
                 if (deadline.aborted) throw expired(err);
@@ -570,6 +671,9 @@ export async function discover(
                   Math.min(60_000, intervalMs * 2 ** failures),
                 );
                 continue;
+              } finally {
+                // On every path, success included, so no tee'd stream is held between polls.
+                releaseCapture(capture);
               }
               // Past here a token came back. If it cannot be used, it is revoked, not dropped: it
               // is a live credential the person never saw. `toGrant` is the one place that decides
@@ -635,25 +739,6 @@ function tokensOfBody(body: unknown): IssuedTokens | undefined {
 }
 
 /**
- * The tokens in a token response that openid-client rejected, if there were any. When it refuses
- * a 2xx body (an unknown `token_type`, a bad `expires_in`) the whole body is in the cause chain as
- * `{ body }`, and the tokens in it have been issued whatever the library thought of the rest.
- * Error responses (`ResponseBodyError`) are not this: no token was issued.
- */
-function issuedTokensIn(err: unknown): IssuedTokens | undefined {
-  if (!(err instanceof client.ClientError)) return undefined;
-  let e: unknown = err;
-  for (let i = 0; i < 5 && e instanceof Error; i++) {
-    const { cause } = e;
-    const issued =
-      cause instanceof Error ? undefined : tokensOfBody((cause as { body?: unknown } | null)?.body);
-    if (issued) return issued;
-    e = cause;
-  }
-  return undefined;
-}
-
-/**
  * Why openid-client rejected a token response, from its own messages. They are fixed strings that
  * name the property at fault (`"response" body "expires_in" property must be a number`) and never
  * hold the body, so nothing here can carry a token.
@@ -674,6 +759,15 @@ function toGrant(tokens: client.TokenEndpointResponse, requested: string[]): Tok
     throw new AuthError(
       "protocol",
       "The token response carried an access token with whitespace or non-ASCII characters, so it was not used.",
+    );
+  }
+  // Galaxy's token response has no `id_token` (this client is plain OAuth 2.0, with no `openid`
+  // scope), so one means a server that is broken or hostile. Even one that passed the library's
+  // claim checks is refused rather than accepted or ignored: fail closed, and revoke what came with it.
+  if ("id_token" in tokens) {
+    throw new AuthError(
+      "protocol",
+      "The token response carried an id_token, which Galaxy does not issue, so it was not used.",
     );
   }
   // RFC 6749 §5.1: `scope` is omitted when it equals what was requested.
