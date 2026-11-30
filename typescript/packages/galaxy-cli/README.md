@@ -230,6 +230,9 @@ exits non-zero.
 | `GXY_CONFIG_DIR` | Where `hosts.yml` lives (see above). A relative path is ignored, so the file does not follow the working directory |
 | `GXY_OAUTH_CLIENT_ID` | The OAuth client id presented to the Galaxy during login (default `galaxy-cli`), for a Galaxy that registers clients by name |
 | `GXY_NO_KEYRING` | `1` never touches the system keyring: tokens go to `hosts.yml`, with a warning. Use it on a box whose keyring is broken or locked, to skip the wait. A login already stored in the keyring then cannot be read (`auth token` exits 77, `auth status` shows "token unavailable"), and `auth login` and `auth logout` for it refuse (exit 64) until you rerun them without `GXY_NO_KEYRING` |
+| `GXY_NO_PROGRESS` | Set to anything but empty or `0`, `auth login` does not redraw the approval countdown in place, even on a terminal, and prints the `Still waiting for approval` reminders instead (for a screen reader, or a terminal that keeps every redraw). `CI` set to anything but empty, `0` or `false` does the same |
+| `NO_COLOR` | Set to anything but empty, the `✓`, `!` and `✗` marks are not coloured ([no-color.org](https://no-color.org)). It beats `CLICOLOR_FORCE` |
+| `CLICOLOR`, `CLICOLOR_FORCE` | `CLICOLOR=0` turns the colour off. `CLICOLOR_FORCE` set to anything but empty or `0` turns it on even when stderr is not a terminal. Without either, the marks are coloured only on a terminal whose `TERM` is not `dumb` |
 
 Behind a proxy, set `NODE_USE_ENV_PROXY=1` along with `HTTPS_PROXY` (and `NO_PROXY` for a Galaxy on
 your own network). Node's `fetch` ignores the proxy variables without it, and reads it only at
@@ -242,6 +245,35 @@ switch off certificate checks.
 ```bash
 printf %s "$KEY" | NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://proxy.example.org:3128 NO_PROXY=localhost gxy auth login --host https://galaxy.example.org --with-token
 ```
+
+### What you see while it works
+
+Every line `gxy auth` prints for a person goes to stderr, and starts with a mark you can scan for:
+`✓` for something finished (`✓ Logged in to https://galaxy.example.org as ada`, `✓ Approved.`),
+`!` for something to notice (a retry, a warning, a token kept in plain text) and `✗` for the failure
+that ends a command, whose follow-on lines are indented under it. A wait has no mark and ends with
+`…`. Only the mark is coloured (green, yellow, red), and only on a terminal; see the variables below.
+
+Whenever `gxy` is waiting, it says what for, how long it will wait at most, and what happens next,
+and it does not go quiet for more than about five seconds:
+
+- **Approval.** `Waiting for approval (code expires in 9:59)…` counts down in place on a terminal.
+  In a log, a pipe or with `GXY_NO_PROGRESS` it is printed once, with
+  `Still waiting for approval (code expires in 5:00)…` at 5:00 and 1:00 left. Approval ends it with
+  `✓ Approved.`, before the check of the token and the keyring that follow.
+- **A poll that fails** (a 5xx or 429, a timeout, no connection) gets one line before the wait for
+  the next try: `! http://127.0.0.1:41303 answered 503; trying again in 8 s (3 of 10).` After ten in a
+  row `login` gives up with the same message and exit code as before. The first answer afterwards is
+  `✓ http://127.0.0.1:41303 is answering again.`
+- **`slow_down`.** `Galaxy asked gxy to poll less often; now checking every 10 s.`
+- **A slow request.** One that has not answered after 5 seconds gets
+  `Still waiting for http://127.0.0.1:44725 to answer (gives up after 30 s)…`, with the limit that
+  request really has (30 s for the OAuth requests, 15 s for the check of a key).
+- **The keyring.** `Waiting for the system keyring; unlock it if asked (gives up after 60 s)…`
+
+A path under your home directory is shown as `~/…`. `gxy auth status` says where each login is kept
+(`Storage  plaintext file ~/.config/gxy/hosts.yml (readable only by you)`, or
+`Storage  system keyring (gxy:https://galaxy.example.org)`), and `logout` says what it removed it from.
 
 ### Keeping tokens away from agents
 
