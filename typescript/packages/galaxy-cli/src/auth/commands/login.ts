@@ -167,6 +167,8 @@ interface LoginSession {
   cancelled: boolean;
   /** True while the "Galaxy URL" prompt is on screen without its newline. */
   promptOpen: boolean;
+  /** Set when the command is over, so the Enter offer, which runs on its own, stays quiet. */
+  finished: boolean;
 }
 
 /**
@@ -330,11 +332,22 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
     err("Press Enter to open that page in your browser…");
     session.reader ??= lineReader(deps.io.stdin);
     // Polling starts at once: approving on another device must not wait for Enter.
-    void session.reader.next().then(async (line) => {
-      if (line === null || signal.aborted) return;
-      if (!(await deps.openBrowser(verificationUri)))
+    const reader = session.reader;
+    void (async () => {
+      let opened = false;
+      try {
+        const line = await reader.next();
+        if (line === null || signal.aborted) return;
+        opened = await deps.openBrowser(verificationUri);
+      } catch {
+        // A failed read of stdin or a browser that would not start only ends the offer, as it does
+        // for `gh auth login`: the code is on screen and polling goes on. Left uncaught, it would
+        // be an unhandled rejection that ends the process after approval, before the revoke.
+      }
+      // Nothing is printed once the login has ended: this can finish after it.
+      if (!opened && !signal.aborted && !session.finished)
         err("Could not open a browser. Open the page yourself.");
-    });
+    })();
   }
   err(
     `Waiting for approval (code expires in ${formatCountdown(pending.expiresAt.getTime() - deps.now().getTime())})…`,
@@ -424,7 +437,7 @@ export async function loginCommand(opts: LoginOptions, deps: AuthDeps): Promise<
   };
   // One signal for the whole command: every step below either takes it or is raced against it.
   const signal = opts.signal ?? new AbortController().signal;
-  const session: LoginSession = { cancelled: false, promptOpen: false };
+  const session: LoginSession = { cancelled: false, promptOpen: false, finished: false };
   try {
     refuseInapplicableFlags(opts, deps);
     // 1. Which Galaxy. Login never takes its host from `.env` (see pickHost); say so when it
@@ -485,6 +498,7 @@ export async function loginCommand(opts: LoginOptions, deps: AuthDeps): Promise<
     }
     return fail(deps, e);
   } finally {
+    session.finished = true;
     session.reader?.close();
   }
 }

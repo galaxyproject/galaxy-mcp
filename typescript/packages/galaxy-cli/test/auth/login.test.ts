@@ -4,7 +4,7 @@
  * says so. The real binary, a real SIGINT and real terminals are in e2e.int.test.ts.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { loginCommand } from "../../src/auth/commands/login";
 import { discover } from "../../src/auth/oauth";
 import { markAnswered } from "../../src/auth/network";
@@ -106,6 +106,90 @@ describe("login (device flow)", () => {
       });
       ac.abort();
       expect(await p).toBe(130);
+    });
+
+    // Polling goes on whatever happens to the offer, as `gh auth login` does: a browser that does
+    // not open, or a stdin that fails while waiting for Enter, is a warning, never a crash. An
+    // unhandled rejection ends the process after approval, without the revoke.
+    describe("when the offer fails", () => {
+      const rejections: unknown[] = [];
+      const onRejection = (r: unknown) => rejections.push(r);
+      beforeEach(() => {
+        rejections.length = 0;
+        process.on("unhandledRejection", onRejection);
+      });
+      afterEach(() => {
+        process.off("unhandledRejection", onRejection);
+      });
+      /** A turn of the event loop, for a rejection that is raised after the command returns. */
+      const settle = () => new Promise<void>((r) => setTimeout(r, 20));
+
+      /** The approval, held until the test says so, so it lands after the offer has failed. */
+      function approveLater(h: ReturnType<typeof harness>) {
+        let approve!: () => void;
+        const gate = new Promise<void>((r) => {
+          approve = r;
+        });
+        const grant = { accessToken: FAKE_TOKEN, scopes: [] };
+        h.server.pending.waitForApproval = async () => {
+          await gate;
+          return grant;
+        };
+        return approve;
+      }
+
+      it.each([
+        ["throws", () => Promise.reject(new Error("spawn xdg-open ENOENT"))],
+        ["returns false", () => Promise.resolve(false)],
+      ])("still logs in when opening the browser %s", async (_how, open) => {
+        const h = harness({ interactive: true });
+        h.deps.openBrowser = open;
+        const approve = approveLater(h);
+        const p = loginCommand({ host: HOST_ARG }, h.deps);
+        await vi.waitFor(() => {
+          expect(h.cap.err).toContain("Waiting for approval");
+        });
+        h.stdin.write("\n");
+        await vi.waitFor(() => {
+          expect(h.cap.err).toContain("Could not open a browser. Open the page yourself.");
+        });
+        approve();
+        expect(await p).toBe(0);
+        await settle();
+        expect(h.cap.err).toContain("Logged in to dev.galaxy.example.org");
+        expect(rejections).toEqual([]);
+      });
+
+      it("still logs in when stdin errors while waiting for Enter", async () => {
+        const h = harness({ interactive: true });
+        const approve = approveLater(h);
+        const p = loginCommand({ host: HOST_ARG }, h.deps);
+        await vi.waitFor(() => {
+          expect(h.cap.err).toContain("Waiting for approval");
+        });
+        h.stdin.destroy(new Error("EIO: read failed"));
+        await settle();
+        expect(h.opened).toEqual([]);
+        approve();
+        expect(await p).toBe(0);
+        await settle();
+        expect(h.cap.err).toContain("Logged in to dev.galaxy.example.org");
+        expect(h.server.revoked).toEqual([]);
+        expect(rejections).toEqual([]);
+      });
+
+      it("prints nothing after the command has finished", async () => {
+        const h = harness({ interactive: true });
+        h.deps.openBrowser = async () => {
+          await new Promise((r) => setTimeout(r, 30));
+          return false;
+        };
+        h.stdin.write("\n");
+        expect(await loginCommand({ host: HOST_ARG }, h.deps)).toBe(0);
+        const after = h.cap.err;
+        await new Promise((r) => setTimeout(r, 60));
+        expect(h.cap.err).toBe(after);
+      });
     });
 
     // Interactive means stdin and stderr are both terminals. Anything else (a pipe, a file) must
