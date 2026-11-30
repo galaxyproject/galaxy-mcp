@@ -70,7 +70,9 @@ combination where the Galaxy comes from `--url`, the environment or a profile, w
 `@galaxyproject/galaxy-mcp` now has a library entry beside its command: `buildServer`,
 `createHttpHandler`, `startHttpServer` and `httpConfig`, with type declarations. A program that
 serves Galaxy tools behind its own authentication can build the server per request instead of
-copying it. The `galaxy-mcp` command is unchanged.
+copying it: `createHttpHandler` passes each request to its `newServer`. The package's `exports`
+expose only that entry and `./package.json`, so other deep imports into the package no longer
+resolve. The `galaxy-mcp` command is unchanged.
 
 ### galaxy-mcp can show cards (MCP Apps)
 

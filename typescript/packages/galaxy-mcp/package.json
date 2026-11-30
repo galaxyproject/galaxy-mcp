@@ -22,7 +22,8 @@
     ".": {
       "types": "./dist/library.d.ts",
       "import": "./dist/library.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": ["dist"],
   "scripts": {

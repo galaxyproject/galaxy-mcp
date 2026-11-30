@@ -94,7 +94,9 @@ const handle = createHttpHandler({
 `buildServer` returns an MCP server for one Galaxy context, and `createHttpHandler` answers
 Streamable HTTP requests with the Host and Origin checks above. `newServer` is called once per
 request with that request, so an embedder can build the server for the caller its own
-authentication identified.
+authentication identified. The package also exports `startHttpServer`, `httpConfig`,
+`HttpStartupError`, `toolNames`, `toolAnnotations` and the `ALLOW_LOCAL_FILES_ENV` and `APPS_ENV`
+variable names, with their types.
 
 ## Cards (MCP Apps)
 

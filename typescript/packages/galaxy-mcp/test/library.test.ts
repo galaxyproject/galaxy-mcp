@@ -8,6 +8,7 @@ import pkg from "../package.json";
 describe("the library entry", () => {
   it("is what the package exports, beside the command", () => {
     expect(pkg.exports["."]).toEqual({ types: "./dist/library.d.ts", import: "./dist/library.js" });
+    expect(pkg.exports["./package.json"]).toBe("./package.json");
     expect(pkg.bin["galaxy-mcp"]).toBe("./dist/index.js");
   });
 
