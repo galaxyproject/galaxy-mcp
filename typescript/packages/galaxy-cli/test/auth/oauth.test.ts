@@ -540,11 +540,13 @@ describe("a request that gets no answer", () => {
     expect(wasAnswered(e)).toBe(false);
   });
 
+  // 1 s where the test also makes real requests (discovery here): the limit covers them too, and
+  // a busy machine can take 100 ms over one.
   it.each(rows)("is a network error, not a protocol one, for %s", async (_what, suffix, act) => {
-    const server = await discover(url(), { fetch: silentOn(suffix), requestTimeoutMs: 100 });
+    const server = await discover(url(), { fetch: silentOn(suffix), requestTimeoutMs: 1000 });
     const e = await authErrorOf(act(server));
     expect(e.kind).toBe("network");
-    expect(e.message).toContain("did not answer within 0.1 s");
+    expect(e.message).toContain("did not answer within 1 s");
     expect(wasAnswered(e)).toBe(false);
     expectNoSecrets(e, galaxy.deviceCodes());
   });
@@ -588,11 +590,11 @@ describe("a response whose body stalls after its headers", () => {
   it("is a network error, not a protocol one, at the device authorization", async () => {
     const server = await discover(url(), {
       fetch: stalledBodyOn("/oauth/device_authorization"),
-      requestTimeoutMs: 150,
+      requestTimeoutMs: 1000,
     });
     const e = await authErrorOf(server.startDeviceLogin());
     expect(e.kind).toBe("network");
-    expect(e.message).toContain("did not answer within 0.15 s");
+    expect(e.message).toContain("did not answer within 1 s");
     expect(wasAnswered(e)).toBe(false);
     expectNoSecrets(e, galaxy.deviceCodes());
   });
@@ -611,7 +613,7 @@ describe("a response whose body stalls after its headers", () => {
   it("is a network error for the revocation too", async () => {
     const server = await discover(url(), {
       fetch: stalledBodyOn("/oauth/revoke", 503),
-      requestTimeoutMs: 150,
+      requestTimeoutMs: 1000,
     });
     // A 503 head is the server being unavailable, whatever the body does.
     const e = await authErrorOf(server.revoke("fake-access-token-1"));
