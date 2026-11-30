@@ -98,9 +98,9 @@ describe("buildProgram", () => {
     const names = program.commands.map((c) => c.name());
     expect(names).toContain("get_histories");
     expect(names).toContain("create_history");
-    // `auth` and `agent-guide` are the commands that are not operations
+    // `auth` and `skill` are the commands that are not operations
     expect(names).toContain("auth");
-    expect(names).toContain("agent-guide");
+    expect(names).toContain("skill");
     expect(names.length).toBe(allOperations.length + 2);
   });
 

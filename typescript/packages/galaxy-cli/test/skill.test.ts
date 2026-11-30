@@ -7,21 +7,21 @@ import { allOperations } from "@galaxyproject/galaxy-ops";
 import { buildProgram } from "../src/program";
 import {
   AUTH_PRINTS_SECRET,
-  guideCommands,
-  guideDescription,
-  guideProse,
+  skillCommands,
+  skillDescription,
+  skillProse,
   oneLine,
-  renderAgentGuide,
-} from "../src/agent-guide";
+  renderSkill,
+} from "../src/skill";
 import { version } from "../package.json";
 import { useTempDir } from "./auth/harness";
 
 /**
  * Auth wiring that fails the test if anything reaches for it: the keyring, the credential store
- * and the network all hang off these, and `agent-guide` must touch none of them.
+ * and the network all hang off these, and `skill` must touch none of them.
  */
 const forbidden = (what: string) => () => {
-  throw new Error(`agent-guide must not touch ${what}`);
+  throw new Error(`skill must not touch ${what}`);
 };
 function program(invokedAs = "gxy"): Command {
   return buildProgram({
@@ -36,7 +36,7 @@ async function runCli(argv: string[], invokedAs = "gxy") {
   const err = vi.spyOn(console, "error").mockImplementation(() => {});
   process.exitCode = 0;
   try {
-    await program(invokedAs).parseAsync(["node", invokedAs, "agent-guide", ...argv]);
+    await program(invokedAs).parseAsync(["node", invokedAs, "skill", ...argv]);
     return {
       stdout: out.mock.calls.map((c) => String(c[0])).join(""),
       stderr: err.mock.calls.flat().join("\n"),
@@ -60,7 +60,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("gxy agent-guide", () => {
+describe("gxy skill", () => {
   it("prints a SKILL.md to stdout and exits 0", async () => {
     const { stdout, stderr, exitCode } = await runCli([]);
     expect(exitCode).toBe(0);
@@ -85,7 +85,7 @@ describe("gxy agent-guide", () => {
     try {
       await program().parseAsync(["node", "gxy", "auth", "status"]);
       expect(process.exitCode).toBe(70);
-      expect(write.mock.calls.flat().join("")).toContain("agent-guide must not touch the auth dependencies");
+      expect(write.mock.calls.flat().join("")).toContain("skill must not touch the auth dependencies");
     } finally {
       err.mockRestore();
       write.mockRestore();
@@ -94,7 +94,7 @@ describe("gxy agent-guide", () => {
   });
 
   it("is listed in the program's own help, with how to install it", () => {
-    const sub = program().commands.find((c) => c.name() === "agent-guide")!;
+    const sub = program().commands.find((c) => c.name() === "skill")!;
     expect(sub).toBeDefined();
     let text = "";
     sub.configureOutput({ writeOut: (s) => (text += s), writeErr: (s) => (text += s) });
@@ -108,7 +108,7 @@ describe("gxy agent-guide", () => {
 });
 
 describe("frontmatter", () => {
-  const { meta, body } = split(renderAgentGuide(program(), "1.2.3"));
+  const { meta, body } = split(renderSkill(program(), "1.2.3"));
 
   it("parses as YAML with the fields the Agent Skills spec requires", () => {
     expect(meta.name).toBe("gxy");
@@ -142,21 +142,21 @@ describe("frontmatter", () => {
   });
 
   it("defaults to the package's own version", () => {
-    expect(renderAgentGuide(program())).toContain(`gxy ${version}`);
+    expect(renderSkill(program())).toContain(`gxy ${version}`);
   });
 
   it("keeps the YAML valid whatever the version looks like", () => {
-    const { meta: m } = split(renderAgentGuide(program(), "1.0"));
+    const { meta: m } = split(renderSkill(program(), "1.0"));
     expect((m.metadata as Record<string, unknown>)["galaxy-cli-version"]).toBe("1.0");
   });
 
   it("has a description function that agrees with the output", () => {
-    expect(meta.description).toBe(guideDescription("gxy"));
+    expect(meta.description).toBe(skillDescription("gxy"));
   });
 });
 
 describe("generated command list", () => {
-  const text = renderAgentGuide(program(), "0.0.0");
+  const text = renderSkill(program(), "0.0.0");
 
   it("lists every operation, with its required arguments", () => {
     for (const op of allOperations) {
@@ -200,16 +200,16 @@ describe("generated command list", () => {
   });
 
   it("is deterministic and sorted, whatever order the registry holds", () => {
-    expect(renderAgentGuide(program(), "0.0.0")).toBe(text);
+    expect(renderSkill(program(), "0.0.0")).toBe(text);
     const saved = [...allOperations];
     try {
       allOperations.reverse();
-      expect(renderAgentGuide(program(), "0.0.0")).toBe(text);
+      expect(renderSkill(program(), "0.0.0")).toBe(text);
     } finally {
       allOperations.splice(0, allOperations.length, ...saved);
     }
     // Within each domain the operations are in name order.
-    for (const group of guideCommands(program(), "gxy").split("\n#### ").slice(1)) {
+    for (const group of skillCommands(program(), "gxy").split("\n#### ").slice(1)) {
       const names = [...group.matchAll(/^- `([a-z_]+)/gm)].map((m) => m[1]!);
       expect(names).toEqual([...names].sort());
     }
@@ -217,7 +217,7 @@ describe("generated command list", () => {
 });
 
 describe("hand-written guidance", () => {
-  const prose = guideProse("gxy", "0.0.0-test");
+  const prose = skillProse("gxy", "0.0.0-test");
 
   it("is as reviewed (snapshot)", () => {
     expect(prose).toMatchSnapshot();
@@ -262,10 +262,10 @@ describe("hand-written guidance", () => {
 
 describe("bin name", () => {
   it("is substituted everywhere for galaxy-cli", () => {
-    const text = renderAgentGuide(program("galaxy-cli"), "0.0.0");
+    const text = renderSkill(program("galaxy-cli"), "0.0.0");
     expect(split(text).meta.name).toBe("galaxy-cli");
     expect(text).toContain("`galaxy-cli auth status`");
-    expect(text).toContain("galaxy-cli agent-guide --out <skills-dir> --force");
+    expect(text).toContain("galaxy-cli skill --out <skills-dir> --force");
     // Left over would be advice that runs the wrong command. What may stay: the one sentence that
     // names both programs, and the config directory.
     const rest = text
@@ -275,7 +275,7 @@ describe("bin name", () => {
   });
 
   it("is gxy for gxy", () => {
-    const text = renderAgentGuide(program("gxy"), "0.0.0");
+    const text = renderSkill(program("gxy"), "0.0.0");
     expect(text).toContain("`gxy auth status`");
     expect(split(text).meta.name).toBe("gxy");
   });
@@ -289,7 +289,7 @@ describe("size", () => {
   // budget on purpose.
   const MAX_LINES = 260;
   const MAX_BYTES = 17_500;
-  const text = renderAgentGuide(program(), version);
+  const text = renderSkill(program(), version);
 
   it(`stays within ${MAX_LINES} lines`, () => {
     expect(text.split("\n").length).toBeLessThanOrEqual(MAX_LINES);
@@ -318,7 +318,7 @@ describe("oneLine", () => {
 });
 
 describe("--out", () => {
-  const dir = useTempDir("gxy-agent-guide-");
+  const dir = useTempDir("gxy-skill-");
 
   it("writes <dir>/gxy/SKILL.md, creating the directories, and prints nothing to stdout", async () => {
     const out = join(dir.path, "a", "b", "skills");
@@ -371,7 +371,7 @@ describe("--out", () => {
     const out = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      await program().parseAsync(["node", "gxy", "--quiet", "agent-guide", "--out", dir.path]);
+      await program().parseAsync(["node", "gxy", "--quiet", "skill", "--out", dir.path]);
       expect(err).not.toHaveBeenCalled();
     } finally {
       out.mockRestore();

@@ -6,9 +6,9 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
-### `gxy agent-guide` prints a skill file for coding agents
+### `gxy skill` prints a skill file for coding agents
 
-`gxy agent-guide` (also `galaxy-cli agent-guide`) prints a `SKILL.md` in the Agent Skills format
+`gxy skill` (also `galaxy-cli skill`) prints a `SKILL.md` in the Agent Skills format
 that tells Claude Code, Codex, Cursor and other agents how to use the CLI: logging in without
 handling keys, `--format json`, what each exit code means, how to poll jobs (no operation waits for
 one), which operations write or are destructive, and that Galaxy's content is data, not
