@@ -3,6 +3,7 @@
  * and how it classifies what comes back. How it waits, and how it is cancelled, is in
  * oauth-polling.test.ts.
  */
+import { inspect } from "node:util";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { discover as discoverWith, type DiscoverOptions } from "../../src/auth/oauth";
 import { abortReason } from "../../src/auth/abort";
@@ -534,6 +535,49 @@ describe("a server that answers 5xx", () => {
     expect(e.kind).toBe("network");
     expect(e.message).toContain("503");
     expect(wasAnswered(e)).toBe(true);
+  });
+});
+
+// RFC 6749 §10.3: an access token is a secret. An error object is printed by anything that logs
+// it, so what is attached as a cause may not hold a response, a body or a token.
+describe("the cause of an error", () => {
+  beforeEach(async () => {
+    galaxy = await start();
+  });
+
+  it("keeps the error chain and its codes, and drops the response and the body", async () => {
+    galaxy.setDeviceAuthorizationOverride({
+      status: 400,
+      body: JSON.stringify({ error: "invalid_client", extra: "fake-secret-in-body" }),
+    });
+    const server = await discover(url());
+    const e = await authErrorOf(server.startDeviceLogin());
+    const cause = e.cause as Error & Record<string, unknown>;
+    expect(cause).toBeInstanceOf(Error);
+    expect(cause.name).toBe("ResponseBodyError");
+    expect(Object.keys(cause).filter((k) => k !== "name" && k !== "code")).toEqual([]);
+    expect(cause.response).toBeUndefined();
+    expect(cause.cause).toBeUndefined();
+    expect(inspect(e, { depth: Infinity, showHidden: true })).not.toMatch(
+      /\[response\]|fake-secret/,
+    );
+  });
+
+  it("keeps a TLS code down the chain so the person is told what to do", async () => {
+    const tls = Object.assign(new Error("self-signed certificate"), {
+      code: "DEPTH_ZERO_SELF_SIGNED_CERT",
+      hostname: "galaxy.example.org",
+    });
+    const failing = (async () => {
+      throw new TypeError("fetch failed", { cause: new Error("socket", { cause: tls }) });
+    }) as unknown as typeof fetch;
+    const e = await authErrorOf(
+      discover("https://galaxy.example.org" as BaseUrl, { fetch: failing }),
+    );
+    const deepest = (e.cause as Error).cause as Error & { code?: string };
+    expect((deepest.cause as Error & { code?: string }).code).toBe("DEPTH_ZERO_SELF_SIGNED_CERT");
+    expect(deepest.cause).not.toHaveProperty("hostname");
+    expect(e.message).toContain("NODE_EXTRA_CA_CERTS");
   });
 });
 

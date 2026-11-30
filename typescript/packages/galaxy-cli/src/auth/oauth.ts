@@ -112,6 +112,29 @@ function responseOf(err: unknown): Response | undefined {
 }
 
 /**
+ * The cause to attach to an `AuthError`: a copy of `err`'s `Error` chain with only what helps
+ * diagnose it (class name, `code`, sanitised message, and the causes below it), and nothing else.
+ *
+ * openid-client's errors carry the server's answer: a `ResponseBodyError` has `.response` and the
+ * error body, and an `OperationProcessingError` for a token response it rejects has the whole
+ * body, access token included, as its `cause`. Anything that prints an error (`util.inspect`, a
+ * logger, a crash report) would print them. RFC 6749 §10.3 says access tokens must be kept
+ * confidential, and the device code is as good as one once the person approves, so none of that
+ * is kept: not a `Response`, not a body, not `.response` or any other property. The AWS CLI drops
+ * unmodelled error fields for the same reason ("can contain data that shouldn't be displayed"),
+ * and gh never puts a response body into an error. The causes that are `Error`s stay because
+ * `describeNetworkError` and `isTlsError` look through them for a TLS or socket `code`.
+ */
+function causeOf(err: unknown, depth = 0): { cause?: Error } {
+  if (!(err instanceof Error) || depth >= 5) return {};
+  const copy = new Error(sanitize(err.message), causeOf(err.cause, depth + 1));
+  copy.name = sanitize(err.name);
+  const { code } = err as { code?: unknown };
+  if (typeof code === "string") Object.assign(copy, { code: sanitize(code) });
+  return { cause: copy };
+}
+
+/**
  * Transient failures worth another poll: no answer, a timeout, a 5xx or a 429. Never TLS
  * trouble, which would only fail the same way until the code ran out.
  *
@@ -350,7 +373,7 @@ export async function discover(
                 (failures > 0
                   ? ` The last ${failures} poll${failures === 1 ? "" : "s"} to ${baseUrl} failed (${lastFailure}).`
                   : ""),
-              { cause },
+              causeOf(cause),
             );
           /**
            * The wait ends because the server kept failing. A 5xx or a 429 is the server telling us
@@ -486,7 +509,7 @@ function unavailable(status: number, what: string, baseUrl: string, err: unknown
     new AuthError(
       "network",
       `${baseUrl} answered ${status} ${what}. It may be restarting; try again in a moment.`,
-      { cause: err },
+      causeOf(err),
     ),
   );
 }
@@ -506,14 +529,14 @@ function mapDiscoveryResponse(err: client.ClientError, baseUrl: string, detail: 
     response?.status === 404 ||
     response?.status === 410
   ) {
-    return new AuthError("unsupported", `${baseUrl} publishes no OAuth metadata (${detail}).`, {
-      cause: err,
-    });
+    return new AuthError(
+      "unsupported",
+      `${baseUrl} publishes no OAuth metadata (${detail}).`,
+      causeOf(err),
+    );
   }
   if (!response) {
-    return new AuthError("protocol", `${baseUrl} answered unexpectedly (${detail}).`, {
-      cause: err,
-    });
+    return new AuthError("protocol", `${baseUrl} answered unexpectedly (${detail}).`, causeOf(err));
   }
   const { status } = response;
   if (retryableStatus(response)) return unavailable(status, ASKING.discovery, baseUrl, err);
@@ -528,17 +551,20 @@ function mapDiscoveryResponse(err: client.ClientError, baseUrl: string, detail: 
     return new AuthError(
       "protocol",
       `${baseUrl} redirected (${status}) its OAuth metadata to ${sanitize(where)} instead of serving it. Check the Galaxy URL (http versus https, or a missing path prefix).`,
-      { cause: err },
+      causeOf(err),
     );
   }
   return new AuthError(
     "protocol",
     `${baseUrl} answered ${status} when asked for its OAuth metadata.`,
-    { cause: err },
+    causeOf(err),
   );
 }
 
-/** Turn whatever openid-client threw into an `AuthError` of the right kind. */
+/**
+ * Turn whatever openid-client threw into an `AuthError` of the right kind. The cause it keeps is
+ * the scrubbed one from `causeOf`, never the error itself (see there).
+ */
 function mapError(
   err: unknown,
   phase: Phase,
@@ -548,7 +574,7 @@ function mapError(
   if (err instanceof AuthError) return err;
   // Server text reaches these messages (error texts, response excerpts), and they get printed.
   const detail = sanitize(err instanceof Error ? err.message : String(err));
-  const cause = { cause: err };
+  const cause = causeOf(err);
 
   if (err instanceof client.ResponseBodyError) {
     // A 503 whose body is an OAuth error (`temporarily_unavailable`, RFC 6749 §4.1.2.1) is the
