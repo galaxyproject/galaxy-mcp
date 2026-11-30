@@ -20,7 +20,7 @@ function unionMembers(schema: ZodTypeAny): ZodTypeAny[] | undefined {
   const def = (unwrap(schema) as unknown as { def?: { type?: string; options?: ZodTypeAny[] } }).def;
   return def?.type === "union" ? def.options : undefined;
 }
-function isOptional(schema: ZodTypeAny): boolean {
+export function isOptional(schema: ZodTypeAny): boolean {
   return schema.safeParse(undefined).success;
 }
 
