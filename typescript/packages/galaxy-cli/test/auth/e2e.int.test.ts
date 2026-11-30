@@ -474,6 +474,49 @@ describe("auth, end to end", () => {
     await expectTokenOnlyWhereAllowed(CANARY, { home, files: [], galaxy, transcript });
   }, 30_000);
 
+  // Galaxy issues no `id_token`, so one that fails the library's checks is a refused response whose
+  // access and refresh tokens are live. The library's error holds no body for it; the client reads
+  // the response itself, so both are still taken back.
+  test("revokes the tokens of a response with an invalid id_token, exits 76 and stores nothing", async ({
+    galaxy,
+    run,
+    deviceLogin,
+    configDir,
+    home,
+    transcript,
+  }) => {
+    const refresh = "fake-canary-refresh-5c8e1d4a7b92";
+    const idToken = "fake-canary-id-token-not-a-jwt";
+    const login = await deviceLogin(galaxy, {
+      accessToken: CANARY,
+      tokenResponse: { id_token: idToken, refresh_token: refresh },
+    });
+    expect(login.exitCode, login.stderr).toBe(76);
+    expect(login.stderr).toContain("Both tokens were revoked.");
+    expect(login.stderr).not.toContain("Logged in");
+    expect(galaxy.issuedTokens()).toEqual([CANARY]);
+    const revoked = galaxy.requestsTo("/oauth/revoke").map((r) => {
+      const form = new URLSearchParams(r.body);
+      return [form.get("token"), form.get("token_type_hint")];
+    });
+    expect(revoked).toHaveLength(2);
+    expect(revoked).toEqual(
+      expect.arrayContaining([
+        [CANARY, "access_token"],
+        [refresh, "refresh_token"],
+      ]),
+    );
+    expect(galaxy.isTokenValid(CANARY)).toBe(false);
+    const hosts = await readFile(join(configDir, "hosts.yml"), "utf8").catch(() => "");
+    expect(hosts).not.toContain(galaxy.baseUrl);
+    const status = await run(["auth", "status", "--host", galaxy.baseUrl]);
+    expect(status.exitCode).toBe(77);
+    expect(status.stderr).toContain("Not logged in");
+    for (const secret of [CANARY, refresh, idToken]) {
+      await expectTokenOnlyWhereAllowed(secret, { home, files: [], galaxy, transcript });
+    }
+  }, 30_000);
+
   // `--profile` and `--api-key` do not apply to login: refused with 64 before the key is read, so the
   // key on stdin goes nowhere, whatever GALAXY_URL names, and nothing is stored.
   test("refuses `auth login --profile` and `--api-key` before reading the key", async ({
@@ -761,7 +804,10 @@ describe("auth, end to end", () => {
       expect(other.stdout + other.stderr).not.toContain(token);
 
       // With no server named, the one stored login is not handed to whoever asked, even with --host.
-      for (const args of [["auth", "headers"], ["auth", "headers", "--host", galaxy.baseUrl]]) {
+      for (const args of [
+        ["auth", "headers"],
+        ["auth", "headers", "--host", galaxy.baseUrl],
+      ]) {
         const unnamed = await run(args);
         expect(unnamed.exitCode, unnamed.stderr).toBe(77);
         expect(unnamed.stdout).toBe("");
@@ -869,33 +915,33 @@ describe("auth, end to end", () => {
   // reaches it. 130 is 128 plus SIGINT's 2, the shell's convention for a Ctrl-C. Not on Windows:
   // there `child.kill("SIGINT")` ends the process outright, so no handler can run.
   describe("Ctrl-C", () => {
-    test.skipIf(process.platform === "win32")('aborts the wait for approval: exit 130, "Cancelled.", nothing stored, and the process is gone', async ({
-      galaxy,
-      run,
-      configDir,
-    }) => {
-      const child = run(["auth", "login", "--host", galaxy.baseUrl]);
-      try {
-        await vi.waitFor(
-          () => {
-            if (galaxy.pendingCodes().length === 0)
-              throw new Error("the CLI never asked for a device code");
-          },
-          { timeout: 15_000, interval: 20 },
-        );
-        child.kill("SIGINT");
-        const r = await child;
-        expect(r.signal).toBeUndefined(); // handled, not killed by the signal
-        expect(r.exitCode).toBe(130);
-        expect(r.stderr).toContain("Cancelled.");
-        await expect(readFile(join(configDir, "hosts.yml"), "utf8")).rejects.toMatchObject({
-          code: "ENOENT",
-        });
-      } finally {
-        child.kill();
-        await child;
-      }
-    }, 30_000);
+    test.skipIf(process.platform === "win32")(
+      'aborts the wait for approval: exit 130, "Cancelled.", nothing stored, and the process is gone',
+      async ({ galaxy, run, configDir }) => {
+        const child = run(["auth", "login", "--host", galaxy.baseUrl]);
+        try {
+          await vi.waitFor(
+            () => {
+              if (galaxy.pendingCodes().length === 0)
+                throw new Error("the CLI never asked for a device code");
+            },
+            { timeout: 15_000, interval: 20 },
+          );
+          child.kill("SIGINT");
+          const r = await child;
+          expect(r.signal).toBeUndefined(); // handled, not killed by the signal
+          expect(r.exitCode).toBe(130);
+          expect(r.stderr).toContain("Cancelled.");
+          await expect(readFile(join(configDir, "hosts.yml"), "utf8")).rejects.toMatchObject({
+            code: "ENOENT",
+          });
+        } finally {
+          child.kill();
+          await child;
+        }
+      },
+      30_000,
+    );
 
     // The key is read from stdin, where a real SIGINT is not a character in raw mode but a signal,
     // and the read must end with it: no key was ever read, so nothing is stored and nothing lingers.
@@ -936,45 +982,45 @@ describe("auth, end to end", () => {
     // A Ctrl-C after approval must still take the token back (B1): the revocation cannot share the
     // login's signal. The fake never answers `whoami`, so the cancel lands while it is out, with the
     // token already issued.
-    test.skipIf(process.platform === "win32")("after approval revokes the token it was given: exit 130, the token no longer works, nothing stored", async ({
-      galaxy,
-      run,
-      configDir,
-    }) => {
-      const child = run(["auth", "login", "--host", galaxy.baseUrl]);
-      try {
-        await vi.waitFor(
-          () => {
-            if (galaxy.pendingCodes().length === 0)
-              throw new Error("the CLI never asked for a device code");
-          },
-          { timeout: 15_000, interval: 20 },
-        );
-        galaxy.hangUsersCurrent(true);
-        galaxy.approve(galaxy.pendingCodes()[0]!, { expiresIn: 3600 });
-        await vi.waitFor(
-          () => {
-            if (galaxy.requestsTo("/api/users/current").length === 0)
-              throw new Error("whoami never started");
-          },
-          { timeout: 15_000, interval: 20 },
-        );
-        child.kill("SIGINT");
-        const r = await child;
-        expect(r.signal).toBeUndefined();
-        expect(r.exitCode).toBe(130);
-        expect(r.stderr).toContain("Cancelled; the token");
-        const [token] = galaxy.issuedTokens();
-        expect(token).toBeDefined();
-        expect(galaxy.isTokenValid(token!), "the token Galaxy issued was revoked").toBe(false);
-        await expect(readFile(join(configDir, "hosts.yml"), "utf8")).rejects.toMatchObject({
-          code: "ENOENT",
-        });
-      } finally {
-        child.kill();
-        await child;
-      }
-    }, 30_000);
+    test.skipIf(process.platform === "win32")(
+      "after approval revokes the token it was given: exit 130, the token no longer works, nothing stored",
+      async ({ galaxy, run, configDir }) => {
+        const child = run(["auth", "login", "--host", galaxy.baseUrl]);
+        try {
+          await vi.waitFor(
+            () => {
+              if (galaxy.pendingCodes().length === 0)
+                throw new Error("the CLI never asked for a device code");
+            },
+            { timeout: 15_000, interval: 20 },
+          );
+          galaxy.hangUsersCurrent(true);
+          galaxy.approve(galaxy.pendingCodes()[0]!, { expiresIn: 3600 });
+          await vi.waitFor(
+            () => {
+              if (galaxy.requestsTo("/api/users/current").length === 0)
+                throw new Error("whoami never started");
+            },
+            { timeout: 15_000, interval: 20 },
+          );
+          child.kill("SIGINT");
+          const r = await child;
+          expect(r.signal).toBeUndefined();
+          expect(r.exitCode).toBe(130);
+          expect(r.stderr).toContain("Cancelled; the token");
+          const [token] = galaxy.issuedTokens();
+          expect(token).toBeDefined();
+          expect(galaxy.isTokenValid(token!), "the token Galaxy issued was revoked").toBe(false);
+          await expect(readFile(join(configDir, "hosts.yml"), "utf8")).rejects.toMatchObject({
+            code: "ENOENT",
+          });
+        } finally {
+          child.kill();
+          await child;
+        }
+      },
+      30_000,
+    );
   });
 
   // The probe of a Galaxy that accepts the connection and never answers is the one request whose
