@@ -3,7 +3,7 @@ import { abortReason } from "./abort";
 import { debugKeyring, type Debug } from "./debug";
 import { FileStore, type HostRecord } from "./file-store";
 import { KeyringStore, nativeBackend, noKeyringBackend } from "./keyring-store";
-import { configDir, fileAccessPhrase } from "./paths";
+import { configDir, fileAccessPhrase, tildePath } from "./paths";
 import { sanitize } from "./sanitize";
 import {
   AuthError,
@@ -162,13 +162,13 @@ export class CombinedStore implements CredentialStore {
           // admin token is the one credential never left in plaintext as a side effect.
           throw new AuthError(
             "denied",
-            `${this.keyring.disabled ? "The system keyring is switched off by GXY_NO_KEYRING" : `No system keyring here (${why})`}, so nothing was stored. Rerun with --insecure-storage to keep it in ${this.file.path} (${fileAccessPhrase(this.file.dir)}), or use GALAXY_API_KEY for this session.${note ? ` ${note}.` : ""}`,
+            `${this.keyring.disabled ? "The system keyring is switched off by GXY_NO_KEYRING" : `No system keyring here (${why})`}, so nothing was stored. Rerun with --insecure-storage to keep it in ${this.file.shown(this.file.path)} (${fileAccessPhrase(this.file.dir)}), or use GALAXY_API_KEY for this session.${note ? ` ${note}.` : ""}`,
             { cause: e },
           );
         }
         // Said aloud, never silent: a fallback nobody hears about is a plaintext token that the
         // user believes is in the keyring.
-        warning = `${this.keyring.disabled ? "GXY_NO_KEYRING is set" : `No system keyring available (${why})`}; token saved in plain text at ${this.file.path} (${fileAccessPhrase(this.file.dir)})${note ? `. ${note}` : ""}`;
+        warning = `${this.keyring.disabled ? "GXY_NO_KEYRING is set" : `No system keyring available (${why})`}; token saved in plain text at ${this.file.shown(this.file.path)} (${fileAccessPhrase(this.file.dir)})${note ? `. ${note}` : ""}`;
       }
     }
     const record: HostRecord =
@@ -230,7 +230,7 @@ export class CombinedStore implements CredentialStore {
         if (!existed) {
           throw new AuthError(
             "leftover",
-            `The system keyring found no secret for ${baseUrl} (user ${sanitize(rec.username)}) to remove. It may be locked or closed, in which case the secret may remain there: unlock it and run logout again. The login record was kept for that. If the entry is really gone, delete the entry for ${baseUrl} from ${this.file.path} (or remove "gxy:${baseUrl}" for that user with your keyring's own tool)`,
+            `The system keyring found no secret for ${baseUrl} (user ${sanitize(rec.username)}) to remove. It may be locked or closed, in which case the secret may remain there: unlock it and run logout again. The login record was kept for that. If the entry is really gone, delete the entry for ${baseUrl} from ${this.file.shown(this.file.path)} (or remove "gxy:${baseUrl}" for that user with your keyring's own tool)`,
           );
         }
       } catch (e) {
@@ -271,7 +271,7 @@ export function createCredentialStore(
   // eslint-disable-next-line no-restricted-properties -- the default parameter is the real environment; callers pass `deps.env`
   env: Record<string, string | undefined> = process.env,
   home: string = homedir(),
-  warn: (message: string) => void = (m) => process.stderr.write(`warning: ${m}\n`),
+  warn: (message: string) => void = (m) => process.stderr.write(`! ${m}\n`),
   opts: { interactive?: boolean; notify?: (message: string) => void; debug?: Debug } = {},
 ): CredentialStore {
   const off =
@@ -281,7 +281,7 @@ export function createCredentialStore(
   const notify = opts.notify ?? ((m: string) => process.stderr.write(`${m}\n`));
   opts.debug?.log(
     "store",
-    `config directory ${configDir(env, home)}; ${off ? "the keyring is switched off by GXY_NO_KEYRING, so tokens go to the file" : "the system keyring is tried first, then the file"}`,
+    `config directory ${tildePath(configDir(env, home), home)}; ${off ? "the keyring is switched off by GXY_NO_KEYRING, so tokens go to the file" : "the system keyring is tried first, then the file"}`,
   );
   // The native backend is made here, and not inside `KeyringStore`, only to put the trace around it.
   const backend = off
@@ -290,7 +290,7 @@ export function createCredentialStore(
       ? debugKeyring(nativeBackend(), opts.debug)
       : undefined;
   return new CombinedStore(
-    new FileStore(configDir(env, home), undefined, warn, undefined, opts.debug),
+    new FileStore(configDir(env, home), undefined, warn, undefined, home, opts.debug),
     new KeyringStore(backend, undefined, {
       interactive: opts.interactive ?? false,
       notify,

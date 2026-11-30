@@ -6,6 +6,26 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `gxy auth` says what it is waiting for, and says it more plainly
+
+Every wait is now visible. The approval countdown redraws in place on a terminal and, in a log, is a
+line with a reminder at 5:00 and 1:00 left; `GXY_NO_PROGRESS` (or `CI`) gives a terminal the log
+behaviour. Each failed poll is a line saying what failed and when it will try again, the first answer
+after that is `✓ … is answering again.`, a `slow_down` is announced, a request that has not answered
+after 5 seconds says it is still waiting and when it gives up, and `✓ Approved.` appears as soon as
+the token arrives. The keyring notice says how long it waits. Exit codes are unchanged.
+
+The messages changed too. A line starts with `✓` (finished), `!` (notice) or `✗` (the failure that
+ends a command, with any follow-on lines indented); the mark is coloured on a terminal, and
+`NO_COLOR`, `CLICOLOR` and `CLICOLOR_FORCE` are honoured. The Galaxy is always named by its full URL.
+A token the client refuses says why in plain words (its expiry time, its type, its ID token), that
+it was revoked or must be revoked by hand, and gives the `--with-token` command to use instead. A key
+that Galaxy rejects names the Galaxy and where to get a current one. The private-CA advice appears
+only for certificate errors, `Requesting access to …` is gone, a storage warning is not repeated by
+the success line, `warning:` is now `!`, and `status` and `token` say `Not logged in. Run: …` alike.
+Paths under your home directory are shown as `~/…`; `status` names where a login is kept, and
+`logout` where it removed it from.
+
 ### galaxy-cli installs a `gxy` command (#214)
 
 `@galaxyproject/galaxy-cli` now provides `gxy` as well as `galaxy-cli`. They are the same program;

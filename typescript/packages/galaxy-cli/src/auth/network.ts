@@ -13,7 +13,7 @@ function codeOf(err: unknown): string | undefined {
 }
 
 /** Walk `cause` links: fetch hides the real error (ECONNREFUSED, a certificate failure) one or two levels down. */
-function rootCause(err: Error): Error {
+export function rootCause(err: Error): Error {
   let e: Error = err;
   for (let i = 0; i < 5 && e.cause instanceof Error; i++) e = e.cause;
   return e;
@@ -34,7 +34,8 @@ export function isTlsError(err: Error): boolean {
  * The message for a request that never got an answer, naming the fixes that exist.
  *
  * A certificate failure usually means a private CA (set `NODE_EXTRA_CA_CERTS` to its PEM
- * file; Node reads it once, at startup). The proxy advice is not here: it depends on the
+ * file; Node reads it once, at startup), and only that message says so: a refused connection or a
+ * lookup that failed has nothing to do with certificates. The proxy advice is not here: it depends on the
  * environment, so `fail` in commands/common.ts adds it. The advice never includes turning
  * certificate checking off: a login that skipped verification would hand its token to whoever
  * answered.
@@ -48,7 +49,7 @@ export function describeNetworkError(err: Error, target: string): string {
       "If it uses a certificate from a private CA, set NODE_EXTRA_CA_CERTS to the CA's PEM file and try again."
     );
   }
-  return `Could not reach ${target}: ${detail}. For a private CA, set NODE_EXTRA_CA_CERTS.`;
+  return `Could not reach ${target}: ${detail}.`;
 }
 
 const answered = new WeakMap<AuthError, number | undefined>();

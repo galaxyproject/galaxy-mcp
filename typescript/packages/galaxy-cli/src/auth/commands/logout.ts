@@ -1,7 +1,11 @@
+import { homedir } from "node:os";
 import { withDeadline } from "../abort";
 import { checkExpiry, formatExpiry } from "../expiry";
+import { colourEnabled, paintMarks } from "../marks";
+import { keyringService } from "../keyring-store";
+import { configDir, hostsFile, tildePath } from "../paths";
 import { AuthError, type AuthDeps, type StoredLogin } from "../types";
-import { fail, hostOf, sanitize } from "./common";
+import { fail, sanitize } from "./common";
 
 export interface LogoutOptions {
   host?: string;
@@ -45,12 +49,13 @@ function raceAbort(p: Promise<string | null>, signal: AbortSignal): Promise<stri
  * deleted, the token is reported as unrevoked, and the command ends with 130.
  */
 export async function logoutCommand(opts: LogoutOptions, deps: AuthDeps): Promise<number> {
+  const colour = colourEnabled(deps.io.stderr, deps.env);
   const err = (s: string) => {
-    deps.io.stderr.write(`${s}\n`);
+    deps.io.stderr.write(`${paintMarks(s, colour)}\n`);
   };
   try {
     const baseUrl = await deps.resolveHost(opts.host);
-    const host = hostOf(baseUrl);
+    const host = baseUrl;
     // The record (no secret) decides whether there is anything to remove. Reading the token is
     // only needed to revoke it, and must not stand between the person and removing the record:
     // the keyring may be down or the secret gone, which is when cleaning up matters most.
@@ -119,11 +124,18 @@ export async function logoutCommand(opts: LogoutOptions, deps: AuthDeps): Promis
       return 0;
     }
 
+    // Where it was removed from: the file always (every login has its record there), and for a
+    // login whose token was in the keyring, the keyring entry too.
+    const file = tildePath(hostsFile(configDir(deps.env, homedir())), homedir());
+    const removedFrom =
+      summary.storage === "keyring"
+        ? `the system keyring (${keyringService(baseUrl)}) and ${file}`
+        : file;
     // The removal line says what happened to the stored login: a tick only when it is gone.
     const removal = (what: string) =>
       deleteProblem
         ? `! Could not remove the stored ${what} for ${host}.`
-        : `✓ Removed the stored ${what} for ${host}`;
+        : `✓ Removed the stored ${what} for ${host} from ${removedFrom}`;
     if (summary.method === "pasted") {
       err(removal("API key"));
       err(

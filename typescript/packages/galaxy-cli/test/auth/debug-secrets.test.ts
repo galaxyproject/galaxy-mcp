@@ -11,7 +11,7 @@
  */
 import fc from "fast-check";
 import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
@@ -50,6 +50,8 @@ interface Transcript {
   secrets: string[];
   /** Where the temp config dir and the Galaxy were, to make two runs comparable. */
   places: { dir: string; baseUrl: string };
+  /** How many requests the fake Galaxy received at each path suffix we count. */
+  tokenPolls: number;
 }
 
 interface Ctx {
@@ -351,7 +353,8 @@ async function play(
   debug: string | undefined,
 ): Promise<Transcript> {
   const galaxy = await startFakeGalaxy({ interval: 0.01, ...scenario.galaxy });
-  const dir = await mkdtemp(join(process.env.GXY_TEST_ROOT ?? tmpdir(), "gxy-debug-"));
+  // Under the home directory (the tests' own, see safe-env.ts), so that paths show as `~/…`.
+  const dir = await mkdtemp(join(homedir(), "gxy-debug-"));
   const steps: Step[] = [];
   const responders: NodeJS.Timeout[] = [];
   const env = {
@@ -419,6 +422,7 @@ async function play(
       steps,
       secrets: [s.access, s.refresh, s.pasted, ...galaxy.deviceCodes(), ...galaxy.issuedTokens()],
       places: { dir, baseUrl: galaxy.baseUrl },
+      tokenPolls: galaxy.requestsTo("/oauth/token").length,
     };
   } finally {
     for (const t of responders) clearInterval(t);
@@ -436,6 +440,9 @@ function expectClean(t: Transcript): void {
   }
 }
 
+/** A path under the home directory as the trace shows it. */
+const tilde = (path: string) => `~${path.slice(homedir().length)}`;
+
 const DEBUG_LINE = /^\[debug \+\d+ms\] [a-z]+: .*$/;
 
 /** stderr without the trace's own lines, and with this run's port and directory made generic. */
@@ -448,6 +455,7 @@ function withoutTrace(text: string, places: Transcript["places"]): string {
       .replaceAll(places.baseUrl, "BASE")
       .replaceAll(new URL(places.baseUrl).host, "HOST")
       .replaceAll(places.dir, "DIR")
+      .replaceAll(tilde(places.dir), "DIR")
       // What the clock decides: the countdown, and the expiry to the minute.
       .replace(/expires in \d+:\d\d/g, "expires in M:SS")
       .replace(/expires \d{4}-\d\d-\d\d \d\d:\d\d UTC/g, "expires WHEN")
@@ -486,6 +494,9 @@ describe("with GXY_DEBUG=1, no scenario writes a secret", () => {
             const trace = step.err.split("\n").filter((l) => l.startsWith("[debug "));
             expect(trace.length, `${where} has a trace`).toBeGreaterThan(1);
             for (const line of trace) expect(line).toMatch(DEBUG_LINE);
+            expect(trace.join("\n"), `${where} trace shows no home directory`).not.toContain(
+              homedir(),
+            );
             expect(was.err, `${where} without GXY_DEBUG`).not.toContain("[debug ");
           });
         }),
@@ -555,6 +566,7 @@ describe("the trace of an approved login and of a 503 retry", () => {
           .replace(/\(\d+ ms\)/g, "(N ms)")
           .replaceAll(t.places.baseUrl, "BASE")
           .replaceAll(t.places.dir, "DIR")
+          .replaceAll(tilde(t.places.dir), "DIR")
           .replace(/node v[\d.]+, [a-z0-9]+\/[a-z0-9_]+/, "node V, OS/ARCH"),
       );
 
@@ -615,6 +627,23 @@ describe("the trace of an approved login and of a 503 retry", () => {
       "oauth: poll: token issued, expires_in 3600, refresh token present",
     );
     expectClean(t);
+  });
+
+  it("keeps the retry lines of the messages and traces every poll they watch", async () => {
+    const scenario = scenarios.find((x) => x.name.includes("503 twice"))!;
+    const t = await play(scenario, s, "1");
+    const step = t.steps.find((x) => x.name === "login")!;
+    const user = withoutTrace(step.err, t.places);
+    expect(user).toMatch(/! BASE answered 503; trying again in [\d.]+ s \(1 of 10\)\./);
+    expect(user).toMatch(/! BASE answered 503; trying again in [\d.]+ s \(2 of 10\)\./);
+    // Each retry line is the user's own and carries no trace prefix; the trace saw every poll the retries covered.
+    const polls = traceOf(t, "login").filter((l) => /^http: POST BASE\/oauth\/token -> /.test(l));
+    expect(polls).toHaveLength(t.tokenPolls);
+    expect(polls).toHaveLength(3);
+    // On stderr, the retry line and the trace line for the failed poll are whole lines of their own.
+    for (const line of step.err.split("\n")) {
+      if (line.includes("trying again in")) expect(line).not.toContain("[debug ");
+    }
   });
 
   it("shows slow_down and a refusal, and the error kind", { timeout: 30_000 }, async () => {

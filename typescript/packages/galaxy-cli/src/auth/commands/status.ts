@@ -7,8 +7,9 @@ import {
   type LoginSummary,
   type StoredLogin,
 } from "../types";
-import { fail, formatTimeLeft, hostOf, maskToken, describeStorage, sanitize } from "./common";
+import { fail, formatTimeLeft, maskToken, describeStorage, sanitize } from "./common";
 import { untilAborted } from "../abort";
+import { colourEnabled, paintMarks } from "../marks";
 import { configDir } from "../paths";
 
 export interface StatusOptions {
@@ -49,8 +50,9 @@ interface Checked {
  * (as `token` has it), except with `--json`, where an empty list is the answer.
  */
 export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promise<number> {
+  const colour = colourEnabled(deps.io.stderr, deps.env);
   const err = (s: string) => {
-    deps.io.stderr.write(`${s}\n`);
+    deps.io.stderr.write(`${paintMarks(s, colour)}\n`);
   };
   try {
     // Before anything is listed or checked: an unknown `--profile` is refused with or without `--host`.
@@ -66,13 +68,11 @@ export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promis
       // "not logged in": `get` says so, and that error ends the command, `--json` or not.
       if (summaries.length === 0) await deps.store.get(baseUrl);
       if (summaries.length === 0 && !opts.json) {
-        err(
-          `Not logged in to ${hostOf(baseUrl)}. Run: ${deps.commandName} auth login --host ${baseUrl}`,
-        );
+        err(`Not logged in to ${baseUrl}. Run: ${deps.commandName} auth login --host ${baseUrl}`);
         return 77;
       }
     } else if (summaries.length === 0 && !opts.json) {
-      err(`No stored logins. Run: ${deps.commandName} auth login --host <url>`);
+      err(`Not logged in. Run: ${deps.commandName} auth login --host <url>`);
       return 77;
     }
 
@@ -131,7 +131,7 @@ export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promis
             login,
             state: "error",
             username: login.username,
-            problem: `No answer from ${hostOf(login.baseUrl)} within ${Math.round(timeoutMs / 1000)} s.`,
+            problem: `No answer from ${login.baseUrl} within ${Math.round(timeoutMs / 1000)} s.`,
           };
         }
         // `not_logged_in` is Galaxy refusing the token. Anything else (no answer, a 5xx) says
@@ -205,14 +205,16 @@ export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promis
       err(`${outranking.join(", ")} takes precedence over stored logins for operations.\n`);
     for (const { c, key } of rows) {
       const l = c.login;
-      err(sanitize(hostOf(l.baseUrl)));
+      err(sanitize(l.baseUrl));
       if (c.state === "ok") err(`  ✓ Logged in as ${sanitize(c.username)}`);
       else if (c.state === "expired")
         err(`  ✗ Login ${c.problem}. Run: ${deps.commandName} auth login --host ${l.baseUrl}`);
       else if (c.state === "unavailable")
         err(`  ✗ ${c.problem}. Run: ${deps.commandName} auth login --host ${l.baseUrl}`);
       else err(`  ✗ ${c.problem}`);
-      err(`  Storage  ${describeStorage(l.storage, configDir(deps.env, homedir()))}`);
+      err(
+        `  Storage  ${describeStorage(l.storage, l.baseUrl, configDir(deps.env, homedir()), homedir())}`,
+      );
       err(`  Method   ${l.method === "device" ? "device login" : "pasted API key"}`);
       err(
         `  Scopes   ${l.scopes.length ? sanitize(l.scopes.join(" ")) : l.method === "pasted" ? "full access (API key)" : "server default"}`,
@@ -231,9 +233,7 @@ export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promis
       if (key.id === "dotenv")
         err("  ! The .env key is used instead, because this login cannot be used (see above).");
       if (c.isAdmin)
-        err(
-          `  ! This token carries full admin rights on ${hostOf(l.baseUrl)}. Treat it like a password.`,
-        );
+        err(`  ! This token carries full admin rights on ${l.baseUrl}. Treat it like a password.`);
       if (l.expiresAt === null && l.token !== undefined)
         err(
           "  ! This token has no expiry: it works until you revoke it in Galaxy's user preferences.",

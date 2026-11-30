@@ -22,6 +22,7 @@ import { KeyringStore } from "../../src/auth/keyring-store";
 import { FileStore } from "../../src/auth/file-store";
 import { CombinedStore } from "../../src/auth/store";
 import { AuthError } from "../../src/auth/types";
+import { canRedraw } from "../../src/auth/status-line";
 import { FakeKeyring, FakeStore, fakeLogin, useTempDir, HOST } from "./harness";
 import { join } from "node:path";
 
@@ -486,7 +487,14 @@ describe("storage lines", () => {
     const l = logger();
     const keyring = new FakeKeyring();
     keyring.mode = "throw";
-    const file = new FileStore(join(dir.path, "cfg"), undefined, undefined, undefined, l.debug);
+    const file = new FileStore(
+      join(dir.path, "cfg"),
+      undefined,
+      undefined,
+      undefined,
+      dir.path,
+      l.debug,
+    );
     const store = debugStore(
       new CombinedStore(
         file,
@@ -500,8 +508,8 @@ describe("storage lines", () => {
     expect(text).toMatch(
       /store: put .* -> stored in the file; warning: No system keyring available/,
     );
-    expect(text).toContain(`file: write ${join(dir.path, "cfg", "hosts.yml")} -> ok`);
-    expect(text).toContain(`file: read ${join(dir.path, "cfg", "hosts.yml")} -> ok`);
+    expect(text).toContain("file: write ~/cfg/hosts.yml -> ok");
+    expect(text).toContain("file: read ~/cfg/hosts.yml -> ok");
     expect(text).not.toContain(SECRET);
   });
 
@@ -539,5 +547,15 @@ describe("storage lines", () => {
     await expect(store.get(HOST, "alice")).rejects.toThrow();
     expect(l.text()).toContain("keyring: read timed out (limit 30 ms)");
     expect(l.text()).toContain("keyring: read skipped: an earlier call timed out");
+  });
+});
+
+describe("the approval countdown", () => {
+  it("is not redrawn in place while GXY_DEBUG is on, so trace lines are not overwritten", () => {
+    const tty = { isTTY: true };
+    expect(canRedraw(tty, { TERM: "xterm" })).toBe(true);
+    expect(canRedraw(tty, { TERM: "xterm", GXY_DEBUG: "1" })).toBe(false);
+    expect(canRedraw(tty, { TERM: "xterm", GXY_DEBUG: "api" })).toBe(false);
+    expect(canRedraw(tty, { TERM: "xterm", GXY_DEBUG: "0" })).toBe(true);
   });
 });
