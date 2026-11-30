@@ -8,10 +8,10 @@
 //   - add the script `"lint": "eslint --max-warnings 0"` here and `"lint": "pnpm -r --if-present lint"`
 //     in typescript/package.json;
 //   - add a "Lint (ESLint)" step (`pnpm lint`) back to .github/workflows/agent-tools-tests.yml.
-// While typescript-eslint cannot load TypeScript 7, it needed a pnpmfile giving it its own
-// TypeScript 6 and `projectService: { EXPERIMENTAL_backend: "tsgo" }`. Dependabot never fetches a
-// pnpmfile, which broke its lockfiles, so check whether the version you install loads TypeScript 7
-// itself first.
+// While typescript-eslint cannot load TypeScript 7, it needs its own TypeScript 6 and 7.1 (pinned
+// exactly: a `^7.1.0-beta` range also matches the nightlies) and
+// `projectService: { EXPERIMENTAL_backend: "tsgo" }`, so check first whether the version you install
+// loads TypeScript 7 itself.
 
 // Lint and format cover the `gxy auth` code only: src/auth, test/auth and test/support. The
 // other files here are not listed in any `files` glob, so ESLint never looks at them.
