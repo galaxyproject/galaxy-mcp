@@ -168,7 +168,10 @@ describe("login (device flow)", () => {
           expect(h.cap.err).toContain("Waiting for approval");
         });
         h.stdin.destroy(new Error("EIO: read failed"));
-        await settle();
+        await vi.waitFor(() => {
+          expect(h.cap.err).toContain("Could not read from the terminal. Open the page yourself.");
+        });
+        expect(h.cap.err).not.toContain("Could not open a browser");
         expect(h.opened).toEqual([]);
         approve();
         expect(await p).toBe(0);
@@ -180,15 +183,58 @@ describe("login (device flow)", () => {
 
       it("prints nothing after the command has finished", async () => {
         const h = harness({ interactive: true });
+        const approve = approveLater(h);
+        let release!: () => void;
+        const browserDone = new Promise<void>((r) => {
+          release = r;
+        });
+        let openCalls = 0;
         h.deps.openBrowser = async () => {
-          await new Promise((r) => setTimeout(r, 30));
+          openCalls++;
+          await browserDone;
           return false;
         };
+        const p = loginCommand({ host: HOST_ARG }, h.deps);
+        await vi.waitFor(() => {
+          expect(h.cap.err).toContain("Waiting for approval");
+        });
         h.stdin.write("\n");
-        expect(await loginCommand({ host: HOST_ARG }, h.deps)).toBe(0);
+        await vi.waitFor(() => {
+          expect(openCalls).toBe(1);
+        });
+        // The command finishes while the browser is still starting.
+        approve();
+        expect(await p).toBe(0);
         const after = h.cap.err;
-        await new Promise((r) => setTimeout(r, 60));
+        release();
+        await settle();
         expect(h.cap.err).toBe(after);
+        expect(h.cap.err).not.toContain("Could not open a browser");
+      });
+
+      it("does not open the page when Enter comes after approval, while whoami runs", async () => {
+        const h = harness({ interactive: true });
+        let release!: () => void;
+        const gate = new Promise<void>((r) => {
+          release = r;
+        });
+        h.deps.whoami = async (baseUrl, token) => {
+          h.whoamiCalls.push({ baseUrl, token });
+          await gate;
+          return { username: "aioue", email: "a@example.org" };
+        };
+        const p = loginCommand({ host: HOST_ARG }, h.deps);
+        await vi.waitFor(() => {
+          expect(h.whoamiCalls).toHaveLength(1);
+        });
+        h.stdin.write("\n");
+        await settle();
+        release();
+        expect(await p).toBe(0);
+        await settle();
+        expect(h.opened).toEqual([]);
+        expect(h.cap.err).not.toContain("Could not open a browser");
+        expect(h.cap.err).toContain("Logged in to dev.galaxy.example.org");
       });
     });
 
