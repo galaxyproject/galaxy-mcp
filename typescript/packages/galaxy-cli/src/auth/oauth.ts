@@ -781,6 +781,13 @@ function toGrant(tokens: client.TokenEndpointResponse, requested: string[]): Tok
     }
     expiresIn = Math.min(rawExpiresIn, MAX_TOKEN_LIFETIME_S);
   }
+  // A `refresh_token`, if the server sends one, is not kept. Galaxy's token endpoint issues none
+  // (galaxyproject/galaxy#24830), so a device login lasts until `expires_in`, then needs `gxy auth
+  // login` again. It is not revoked either: RFC 7009 §2.1 lets a server invalidate the access tokens
+  // of the same grant when their refresh token is revoked, which would end the login just made. If
+  // Galaxy starts issuing them, this is where to keep one (stored like the access token), refresh
+  // shortly before expiry and on a 401, and offer an opt-in like gh's `gxy auth login --expiring`.
+  // A refused token is still revoked along with its refresh token (`refuseTokens`).
   return {
     accessToken: tokens.access_token,
     ...(expiresIn !== undefined ? { expiresIn } : {}),
