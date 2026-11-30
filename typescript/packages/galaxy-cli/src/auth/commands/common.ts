@@ -21,7 +21,7 @@ const PROXY_VARS = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "A
  * process started, so with one set and the flag off a failure to reach the server is probably the
  * proxy being ignored (not one where the server answered: `markAnswered`). Names the variable, never its value: a proxy URL can carry credentials.
  */
-function proxyHint(env: AuthDeps["env"]): string | undefined {
+export function proxyHint(env: AuthDeps["env"]): string | undefined {
   if (env.NODE_USE_ENV_PROXY === "1") return undefined;
   const name = PROXY_VARS.find((v) => env[v]);
   return (

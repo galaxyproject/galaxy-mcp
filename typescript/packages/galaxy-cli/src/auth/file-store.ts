@@ -99,6 +99,8 @@ export class FileStore {
     private readonly warn: (message: string) => void = () => {},
     /** Who must own the directory and file; undefined (Windows) skips the check. Injectable for tests. */
     private readonly uid: number | undefined = process.getuid?.(),
+    /** False for a read-only look (`gxy doctor`): a loose mode is left as it is and not repaired on read. */
+    private readonly repair: boolean = true,
   ) {}
 
   async get(baseUrl: BaseUrl): Promise<HostRecord | null> {
@@ -187,7 +189,7 @@ export class FileStore {
 
   private async readAllUnguarded(): Promise<Doc> {
     await this.assertSafe();
-    await this.tightenDir(false);
+    if (this.repair) await this.tightenDir(false);
     let text: string;
     try {
       // One open, and every check below on this handle: a path-based `stat` or `chmod` would
@@ -266,7 +268,7 @@ export class FileStore {
       throw refuse(
         `is writable by others (mode ${mode.toString(8)}), so someone else may have changed it; check it, then run chmod 600 on it`,
       );
-    if (mode & 0o077) {
+    if (mode & 0o077 && this.repair) {
       try {
         await fh.chmod(0o600);
         this.warn(`${this.path} was readable by others (${mode.toString(8)}); changed it to 600.`);
