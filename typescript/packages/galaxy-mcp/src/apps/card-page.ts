@@ -110,7 +110,7 @@ export function cardPage(card: CardSpec, galaxy?: string): string {
   /* A state in the colour Galaxy's history panel gives it: done, at work, failed. Waiting stays plain. */
   .state.ok { color: var(--good); }
   .state.running, .state.setting_metadata, .state.upload { color: var(--busy); }
-  .state.error, .state.failed, .state.discarded { color: var(--bad); }
+  .state.error, .state.failed, .state.failed_metadata, .state.discarded { color: var(--bad); }
   p.error { margin-top: 10px; color: var(--bad); font-size: .82rem; line-height: 1.4; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .actions.paging { justify-content: center; }
@@ -122,13 +122,13 @@ export function cardPage(card: CardSpec, galaxy?: string): string {
   dl { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 4px 12px; margin: 10px 0 0; font-size: .86rem; }
   dt { color: var(--secondary); }
   dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-  /* In a narrow frame the header's buttons drop under the title, and a row's end keeps to its share. */
+  /* In a narrow frame the header's buttons drop under the title, and a row's end keeps each line whole. */
   @media (max-width: 520px) {
     body { padding: 4px; }
     .card { padding: 12px; border-radius: 14px; }
     header { flex-wrap: wrap; gap: 8px; }
     .row { align-items: flex-start; }
-    .side { max-width: 42%; }
+    .side span { white-space: nowrap; }
   }
 </style>
 </head>
@@ -253,7 +253,8 @@ export function cardPage(card: CardSpec, galaxy?: string): string {
   function kindOf(extension) {
     const format = String(extension || "").toLowerCase();
     if (/^fast[aq]/.test(format)) return format.slice(0, 5).toUpperCase();
-    return format === "tabular" ? "TABLE" : format.slice(0, 6).toUpperCase() || "DATA";
+    // Five letters at most: the 32px tile has room for no more.
+    return format === "tabular" ? "TABLE" : format.slice(0, 5).toUpperCase() || "DATA";
   }
 
   /**
