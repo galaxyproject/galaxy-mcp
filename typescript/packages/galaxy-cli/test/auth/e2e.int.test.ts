@@ -445,8 +445,8 @@ describe("auth, end to end", () => {
     expect(login.stderr).toMatch(/expired/);
   }, 30_000);
 
-  // The reviewer's case: a token response the client cannot use (`expires_in: 0`) while the token in it
-  // is live. The client takes it back before it refuses it, and login stores nothing.
+  // A token response the client cannot use (`expires_in: 0`) while the token in it is live. The
+  // client takes it back before it refuses it, and login stores nothing.
   test("revokes a token the client cannot use, exits 76 and stores nothing", async ({
     galaxy,
     run,
@@ -469,8 +469,8 @@ describe("auth, end to end", () => {
     const hosts = await readFile(join(configDir, "hosts.yml"), "utf8").catch(() => "");
     expect(hosts).not.toContain(galaxy.baseUrl);
     const status = await run(["auth", "status", "--host", galaxy.baseUrl]);
-    expect(status.exitCode).not.toBe(0);
-    expect(status.stderr).not.toContain("Logged in");
+    expect(status.exitCode).toBe(77);
+    expect(status.stderr).toContain("Not logged in");
     await expectTokenOnlyWhereAllowed(CANARY, { home, files: [], galaxy, transcript });
   }, 30_000);
 
