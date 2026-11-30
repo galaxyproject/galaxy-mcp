@@ -14,7 +14,7 @@ const isTty = (stream: { isTTY?: boolean }): boolean => stream.isTTY === true;
 /** The real wiring of `auth`, built once per invocation (so `--help` never touches any of it). */
 export function createAuthDeps(
   commandName: string,
-  globals: () => { url?: string; apiKey?: string; profile?: string } = () => ({}),
+  globals: () => { url?: string; apiKey?: string; profile?: string; format?: string } = () => ({}),
 ): AuthDeps {
   const env = process.env;
   const interactive = isTty(process.stdin) && isTty(process.stderr);
@@ -96,6 +96,7 @@ export function createAuthDeps(
       // terminal and this is false (stderr redirected), so the key never falls through to an echoing read (login.ts).
       interactive,
     },
+    format: globals().format,
     commandName,
   };
 }

@@ -7,7 +7,7 @@ import {
   type LoginSummary,
   type StoredLogin,
 } from "../types";
-import { fail, formatTimeLeft, maskToken, describeStorage, sanitize } from "./common";
+import { fail, wantsJson, formatTimeLeft, maskToken, describeStorage, sanitize } from "./common";
 import { untilAborted } from "../abort";
 import { colourEnabled, paintMarks } from "../marks";
 import { configDir } from "../paths";
@@ -54,6 +54,7 @@ export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promis
   const err = (s: string) => {
     deps.io.stderr.write(`${paintMarks(s, colour)}\n`);
   };
+  const json = wantsJson(deps, opts.json);
   try {
     // Before anything is listed or checked: an unknown `--profile` is refused with or without `--host`.
     deps.checkProfile?.();
@@ -67,11 +68,11 @@ export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promis
       // The list leaves out a login this version cannot read (one a newer gxy wrote), and that is not
       // "not logged in": `get` says so, and that error ends the command, `--json` or not.
       if (summaries.length === 0) await deps.store.get(baseUrl);
-      if (summaries.length === 0 && !opts.json) {
+      if (summaries.length === 0 && !json) {
         err(`Not logged in to ${baseUrl}. Run: ${deps.commandName} auth login --host ${baseUrl}`);
         return 77;
       }
-    } else if (summaries.length === 0 && !opts.json) {
+    } else if (summaries.length === 0 && !json) {
       err(`Not logged in. Run: ${deps.commandName} auth login --host <url>`);
       return 77;
     }
@@ -173,7 +174,7 @@ export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promis
       return { c, key };
     });
 
-    if (opts.json) {
+    if (wantsJson(deps, opts.json)) {
       const out = rows.map(({ c, key }) => ({
         base_url: c.login.baseUrl,
         username: sanitize(c.username),

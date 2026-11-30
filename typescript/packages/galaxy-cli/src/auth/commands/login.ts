@@ -15,7 +15,7 @@ import {
   type TokenGrant,
   type WhoAmI,
 } from "../types";
-import { fail, hostOf, sanitize } from "./common";
+import { fail, hostOf, sanitize, wantsJson } from "./common";
 import { untilAborted, withDeadline } from "../abort";
 import { formatExpiry } from "../expiry";
 import { show } from "../file-store";
@@ -255,6 +255,32 @@ function reportLogin(
   for (const w of tokenWarnings(expiresAt)) err(w);
 }
 
+/**
+ * With `--format json`, the result of a login as one object on stdout, in the field names `status
+ * --json` uses. Never the token. Everything for the person (the code, the waits, the lines above)
+ * is still on stderr: the format changes what a script can read, not what a person is told.
+ */
+function printLoginJson(
+  deps: AuthDeps,
+  baseUrl: string,
+  who: WhoAmI,
+  put: PutResult,
+  login: StoredLogin,
+): void {
+  if (!wantsJson(deps)) return;
+  deps.io.stdout.write(
+    `${JSON.stringify({
+      base_url: baseUrl,
+      username: sanitize(who.username),
+      is_admin: who.isAdmin ?? null,
+      storage: put.storage,
+      method: login.method,
+      scopes: login.scopes.map((s) => sanitize(s)),
+      expires_at: login.expiresAt,
+    })}\n`,
+  );
+}
+
 /** A key pasted on stdin, or typed at a terminal (without echo, so it stays off the screen and out of scrollback). */
 async function loginWithToken(ctx: LoginContext): Promise<number> {
   const { deps, opts, signal, baseUrl, err, hooks } = ctx;
@@ -313,6 +339,7 @@ async function loginWithToken(ctx: LoginContext): Promise<number> {
   };
   const put = await storeLogin(deps, opts, signal, baseUrl, who, login);
   reportLogin(err, baseUrl, who, put, null, configDir(deps.env, homedir()));
+  printLoginJson(deps, baseUrl, who, put, login);
   return 0;
 }
 
@@ -457,6 +484,7 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
   // it, so it would stay valid (an admin's too) until it expires: take it back.
   let who: WhoAmI;
   let put: PutResult;
+  let stored: StoredLogin;
   let expiresAt: string | null;
   try {
     who = await untilAborted(deps.whoami(baseUrl, grant.accessToken, signal, hooks), signal);
@@ -465,7 +493,7 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
       grant.expiresIn !== undefined
         ? new Date(now.getTime() + grant.expiresIn * 1000).toISOString()
         : null;
-    put = await storeLogin(deps, opts, signal, baseUrl, who, {
+    stored = {
       baseUrl,
       username: who.username,
       ...(who.email ? { email: who.email } : {}),
@@ -474,7 +502,8 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
       scopes: grant.scopes,
       expiresAt,
       obtainedAt: now.toISOString(),
-    });
+    };
+    put = await storeLogin(deps, opts, signal, baseUrl, who, stored);
   } catch (e) {
     session.cancelled = await revokeAfterFailure(
       server,
@@ -494,6 +523,7 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
     throw e;
   }
   reportLogin(err, baseUrl, who, put, expiresAt, configDir(deps.env, homedir()));
+  printLoginJson(deps, baseUrl, who, put, stored);
   return 0;
 }
 

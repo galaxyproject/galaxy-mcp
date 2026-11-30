@@ -5,7 +5,7 @@ import { colourEnabled, paintMarks } from "../marks";
 import { keyringService } from "../keyring-store";
 import { configDir, hostsFile, tildePath } from "../paths";
 import { AuthError, type AuthDeps, type StoredLogin } from "../types";
-import { fail, sanitize } from "./common";
+import { fail, sanitize, wantsJson } from "./common";
 
 export interface LogoutOptions {
   host?: string;
@@ -50,8 +50,18 @@ function raceAbort(p: Promise<string | null>, signal: AbortSignal): Promise<stri
  */
 export async function logoutCommand(opts: LogoutOptions, deps: AuthDeps): Promise<number> {
   const colour = colourEnabled(deps.io.stderr, deps.env);
+  // The notices a person is told (`! …`), kept for the JSON result as well.
+  const warnings: string[] = [];
   const err = (s: string) => {
+    if (s.startsWith("! ")) warnings.push(s.slice(2));
     deps.io.stderr.write(`${paintMarks(s, colour)}\n`);
+  };
+  /** With `--format json`, the one result object on stdout; the lines above stay on stderr. */
+  const result = (baseUrl: string, revoked: boolean | null, removed: string[]) => {
+    if (!wantsJson(deps)) return;
+    deps.io.stdout.write(
+      `${JSON.stringify({ base_url: baseUrl, revoked, removed, warnings: warnings.map((w) => sanitize(w)) })}\n`,
+    );
   };
   try {
     const baseUrl = await deps.resolveHost(opts.host);
@@ -65,6 +75,7 @@ export async function logoutCommand(opts: LogoutOptions, deps: AuthDeps): Promis
       // not "nothing to remove": `get` says so, and it ends here with its error rather than a 0.
       await deps.store.get(baseUrl);
       err(`Not logged in to ${host}; nothing to remove.`);
+      result(baseUrl, null, []);
       return 0;
     }
     let login: StoredLogin | null = null;
@@ -121,6 +132,7 @@ export async function logoutCommand(opts: LogoutOptions, deps: AuthDeps): Promis
     // to report as removed.
     if (!removed && !deleteProblem) {
       err(`Not logged in to ${host}; nothing to remove.`);
+      result(baseUrl, null, []);
       return 0;
     }
 
@@ -155,12 +167,16 @@ export async function logoutCommand(opts: LogoutOptions, deps: AuthDeps): Promis
         );
       }
     }
+    // `revoked` is null where there is nothing to revoke (a pasted key is never revoked).
+    const revokedResult = summary.method === "pasted" ? null : revoked;
     if (deleteProblem) {
       // The secret may still be in the keyring, so this is a failure (1) even though the record
       // is gone.
       err(`! ${deleteProblem}`);
+      result(baseUrl, revokedResult, []);
       return 1;
     }
+    result(baseUrl, revokedResult, summary.storage === "keyring" ? ["keyring", "file"] : ["file"]);
     return interrupted() ? EX_INTERRUPTED : 0;
   } catch (e) {
     return fail(deps, e);

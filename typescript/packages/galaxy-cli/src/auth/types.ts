@@ -316,6 +316,12 @@ export interface AuthDeps {
   now(): Date;
   env: Record<string, string | undefined>;
   io: AuthIo;
+  /**
+   * The global `--format` (table, json or text), read when the command runs. `json` makes the
+   * commands that have a result print it as one JSON object on stdout; everything for a person
+   * stays on stderr, as it is without it.
+   */
+  format?: string;
   /** The name the user typed (`gxy` or `galaxy-cli`), for messages like "run gxy auth login". */
   commandName: string;
 }
