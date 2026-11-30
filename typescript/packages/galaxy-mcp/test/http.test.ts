@@ -234,6 +234,35 @@ describe("the Streamable HTTP server", () => {
     }
   });
 
+  it("answers 500 when newServer throws, and keeps serving", async () => {
+    const ctx = createGalaxyContext({ baseUrl: "http://galaxy.invalid", apiKey: "k" });
+    const own = await startHttpServer({
+      host: "127.0.0.1",
+      port: 0,
+      path: "/mcp",
+      allowedHosts: new Set(),
+      allowedOrigins: new Set(),
+      newServer: (req) => {
+        if (req.headers.authorization !== "Bearer ok") throw new Error("unknown caller");
+        return buildServer(ctx);
+      },
+    });
+    const errors: unknown[] = [];
+    const log = console.error;
+    console.error = (...args: unknown[]) => void errors.push(args);
+    try {
+      const ownPort = (own.address() as AddressInfo).port;
+      const refused = await raw(ownPort, { headers: { ...mcpHeaders, authorization: "Bearer nope" }, body: initialize });
+      expect(refused).toMatchObject({ status: 500, body: "Internal Server Error" });
+      expect(errors).toHaveLength(1);
+      const allowed = await raw(ownPort, { headers: { ...mcpHeaders, authorization: "Bearer ok" }, body: initialize });
+      expect(allowed.status).toBe(200);
+    } finally {
+      console.error = log;
+      await new Promise<void>((done) => own.close(() => done()));
+    }
+  });
+
   it("reports a port that is already taken rather than serving on it", async () => {
     const attempt = startHttpServer({
       host: "127.0.0.1",

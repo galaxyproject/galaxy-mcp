@@ -165,13 +165,16 @@ export function createHttpHandler(options: HttpServerOptions) {
     // Stateless: no session to resume a stream on (GET) or to end (DELETE).
     if (req.method !== "POST") return plain(res, 405, "Method Not Allowed", { allow: "POST" });
 
-    const server = options.newServer(req);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    let server: McpServer | undefined;
     res.on("close", () => {
       void transport.close();
-      void server.close();
+      void server?.close();
     });
     try {
+      // Inside the try: an embedder may refuse a caller by throwing here, and that must answer
+      // this request with an error rather than end the process.
+      server = options.newServer(req);
       await server.connect(transport);
       await transport.handleRequest(req, res);
     } catch (error) {
