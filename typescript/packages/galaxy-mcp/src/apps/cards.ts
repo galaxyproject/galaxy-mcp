@@ -51,13 +51,16 @@ export const historyCard: CardSpec = {
   read: `(page, kept) => ({
     ...(${paged("page.data?.contents")})(page),
     // Said only where the list is not the ordinary one: get_history_contents leaves deleted and
-    // hidden items out unless asked for them, and the rows' numbers show an order by number.
+    // hidden items out unless asked for them, and the rows' numbers show an order by number. Every
+    // other order get_history_contents takes has a caption; a test checks the list stays complete.
     scope: [
       [kept.deleted ? "deleted" : "", kept.visible === false ? "hidden" : ""].filter(Boolean).join(" and ").replace(/^(.+)$/, "Including $1 items"),
       (([key, direction]) => ({
         name: "Sorted by name" + (direction === "dsc" ? ", Z to A" : ""),
         create_time: "Sorted by creation time, " + (direction === "dsc" ? "newest first" : "oldest first"),
         update_time: "Sorted by update time, " + (direction === "dsc" ? "newest first" : "oldest first"),
+        extension: "Sorted by format" + (direction === "dsc" ? ", Z to A" : ""),
+        size: "Sorted by size, " + (direction === "dsc" ? "largest first" : "smallest first"),
       })[key])(String(kept.order || "").split("-")),
     ].filter(Boolean).join(" \\u00b7 "),
   })`,

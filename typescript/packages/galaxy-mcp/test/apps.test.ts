@@ -170,6 +170,34 @@ describe("the history card", () => {
     expect(card.scope()).toBe("Including hidden items · Sorted by creation time, newest first · Showing 2 of 2");
   });
 
+  it("names every order get_history_contents takes, except the default order by number", async () => {
+    const client = await connect(true);
+    const tool = (await client.listTools()).tools.find((t) => t.name === "get_history_contents")!;
+    const orders = (tool.inputSchema.properties as Record<string, { enum?: string[] }>).order!.enum!;
+    const captions: Record<string, string> = {
+      "hid-asc": "",
+      "hid-dsc": "",
+      "create_time-asc": "Sorted by creation time, oldest first",
+      "create_time-dsc": "Sorted by creation time, newest first",
+      "update_time-asc": "Sorted by update time, oldest first",
+      "update_time-dsc": "Sorted by update time, newest first",
+      "name-asc": "Sorted by name",
+      "name-dsc": "Sorted by name, Z to A",
+      "extension-asc": "Sorted by format",
+      "extension-dsc": "Sorted by format, Z to A",
+      "size-asc": "Sorted by size, smallest first",
+      "size-dsc": "Sorted by size, largest first",
+    };
+    // A new order added to the tool fails here until the card says what it means.
+    expect(Object.keys(captions).sort()).toEqual([...orders].sort());
+    for (const order of orders) {
+      const card = runCard(cardPage(historyCard));
+      await card.initialize();
+      await card.open({ history_id: "h1", order }, { history_id: "h1", contents }, { total_items: 2, has_next: false, next_offset: null });
+      expect(card.scope()).toBe([captions[order], "Showing 2 of 2"].filter(Boolean).join(" · "));
+    }
+  });
+
   it("opens datasets, and names a collection's type without opening it", async () => {
     const card = runCard(cardPage(historyCard));
     await card.initialize();
