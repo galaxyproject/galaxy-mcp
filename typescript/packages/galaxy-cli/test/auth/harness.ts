@@ -8,7 +8,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { afterEach, beforeEach } from "vitest";
+import { inspect } from "node:util";
+import { afterEach, beforeEach, expect } from "vitest";
 import { normalizeBaseUrl } from "../../src/auth/base-url";
 import { FileStore } from "../../src/auth/file-store";
 import { resolveHost } from "../../src/auth/host";
@@ -371,6 +372,21 @@ export function makeTokenUnreadable(
       "The token for it is in the system keyring, which is not available: no secret service",
     );
   };
+}
+
+/**
+ * Every way an error gets printed, none of which may show a secret: `util.inspect` (what
+ * `console.error(err)` and a crash report use) with every hidden property and the whole cause
+ * chain, `JSON.stringify`, `String` and the stack.
+ */
+export function expectNoSecrets(err: unknown, secrets: string[]): void {
+  const views = [
+    inspect(err, { depth: Infinity, showHidden: true }),
+    JSON.stringify(err),
+    String(err),
+    err instanceof Error ? (err.stack ?? "") : "",
+  ];
+  for (const view of views) for (const secret of secrets) expect(view).not.toContain(secret);
 }
 
 /** The `AuthError` a promise rejects with (the test fails if it resolves or rejects with anything else). */

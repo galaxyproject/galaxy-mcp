@@ -1,6 +1,6 @@
 import * as client from "openid-client";
 import { isLoopback } from "./base-url";
-import { describeNetworkError, isTlsError } from "./network";
+import { describeNetworkError, isTlsError, markAnswered } from "./network";
 import { sanitize } from "./sanitize";
 import { isPlainToken } from "./token-shape";
 import {
@@ -32,6 +32,12 @@ export interface DiscoverOptions {
    * Tests with a fast fake Galaxy lower it.
    */
   minIntervalMs?: number;
+  /**
+   * How long one request may take before it counts as unanswered. Default 30000, which is what
+   * openid-client uses when it is not told otherwise; set here so it is ours to change. Mainly for
+   * tests, which use a few hundred milliseconds to see a request time out for real.
+   */
+  requestTimeoutMs?: number;
 }
 
 /**
@@ -48,6 +54,13 @@ const MAX_RETRY_AFTER_S = 60;
  */
 const MAX_TOKEN_LIFETIME_S = 10 * 365 * 24 * 3600;
 const DEFAULT_MIN_INTERVAL_MS = 1000;
+const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+/**
+ * How long revoking a token we refused to use may take. Its own limit, not the caller's signal:
+ * the signal that cancelled the login must not cancel the revoke, and a server that never
+ * answers must not hold up the error that tells the person the token exists.
+ */
+const REFUSED_TOKEN_REVOKE_MS = 5000;
 /**
  * How many polls in a row may fail in a way that looks transient before the wait gives up. A real
  * blip is over in a few polls; a bug that throws the same `TypeError` every time is not, and
@@ -98,6 +111,40 @@ function guardedFetch(base: typeof fetch, signal: AbortSignal | undefined): type
   };
 }
 
+/** A 5xx or a 429: the server is there but cannot serve this now. */
+const retryableStatus = (r: Response | undefined): boolean =>
+  r !== undefined && (r.status >= 500 || r.status === 429);
+
+/** The HTTP response behind a failed request, when there was one. */
+function responseOf(err: unknown): Response | undefined {
+  if (err instanceof client.ResponseBodyError) return err.response;
+  if (err instanceof client.ClientError && err.cause instanceof Response) return err.cause;
+  return undefined;
+}
+
+/**
+ * The cause to attach to an `AuthError`: a copy of `err`'s `Error` chain with only what helps
+ * diagnose it (class name, `code`, sanitised message, and the causes below it), and nothing else.
+ *
+ * openid-client's errors carry the server's answer: a `ResponseBodyError` has `.response` and the
+ * error body, and an `OperationProcessingError` for a token response it rejects has the whole
+ * body, access token included, as its `cause`. Anything that prints an error (`util.inspect`, a
+ * logger, a crash report) would print them. RFC 6749 §10.3 says access tokens must be kept
+ * confidential, and the device code is as good as one once the person approves, so none of that
+ * is kept: not a `Response`, not a body, not `.response` or any other property. The AWS CLI drops
+ * unmodelled error fields for the same reason ("can contain data that shouldn't be displayed"),
+ * and gh never puts a response body into an error. The causes that are `Error`s stay because
+ * `describeNetworkError` and `isTlsError` look through them for a TLS or socket `code`.
+ */
+function causeOf(err: unknown, depth = 0): { cause?: Error } {
+  if (!(err instanceof Error) || depth >= 5) return {};
+  const copy = new Error(sanitize(err.message), causeOf(err.cause, depth + 1));
+  copy.name = sanitize(err.name);
+  const { code } = err as { code?: unknown };
+  if (typeof code === "string") Object.assign(copy, { code: sanitize(code) });
+  return { cause: copy };
+}
+
 /**
  * Transient failures worth another poll: no answer, a timeout, a 5xx or a 429. Never TLS
  * trouble, which would only fail the same way until the code ran out.
@@ -116,11 +163,13 @@ function transientDelayMs(err: unknown): number | undefined {
       ? Math.min(seconds, MAX_RETRY_AFTER_S) * 1000
       : 0;
   };
-  const retryableStatus = (r: Response | undefined) =>
-    r !== undefined && (r.status >= 500 || r.status === 429);
   if (err instanceof client.ResponseBodyError)
     return retryableStatus(err.response) ? retryAfter(err.response) : undefined;
   if (err instanceof client.ClientError) {
+    // openid-client's own per-request timeout arrives as this, not as a `TimeoutError`. RFC 8628
+    // §3.5: after a connection timeout the client MUST reduce its polling frequency, and
+    // doubling the interval is RECOMMENDED; the backoff below already does that.
+    if (err.code === "OAUTH_TIMEOUT") return 0;
     const response = err.cause instanceof Response ? err.cause : undefined;
     return retryableStatus(response) ? retryAfter(response) : undefined;
   }
@@ -190,17 +239,21 @@ export async function discover(
   const clientId = options.clientId || CLIENT_ID;
 
   const baseFetch = options.fetch ?? withUserAgent();
+  const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   let config: client.Configuration;
   try {
     config = await client.discovery(url, clientId, undefined, client.None(), {
       algorithm: "oauth2",
+      // openid-client counts in seconds. Set on every request we make, so the limit is ours and
+      // a poll that gets no answer is a failure we can retry (see `transientDelayMs`).
+      timeout: requestTimeoutMs / 1000,
       [client.customFetch]: guardedFetch(baseFetch, options.signal),
       // The library applies this to every request; `guardedFetch` narrows it to loopback URLs.
       ...(loopback ? { execute: [client.allowInsecureRequests] } : {}),
     });
   } catch (err) {
     if (options.signal?.aborted) throw options.signal.reason ?? err;
-    throw mapError(err, "discovery", baseUrl);
+    throw mapError(err, "discovery", baseUrl, requestTimeoutMs);
   }
 
   const meta = config.serverMetadata();
@@ -243,8 +296,56 @@ export async function discover(
   const scoped = (signal: AbortSignal | undefined): client.Configuration => {
     const c = new client.Configuration(meta, clientId, undefined, client.None());
     c[client.customFetch] = guardedFetch(baseFetch, signal);
+    c.timeout = requestTimeoutMs / 1000;
     if (loopback) client.allowInsecureRequests(c);
     return c;
+  };
+
+  const revoke: AuthServer["revoke"] = async (token, signal) => {
+    if (!supportsRevocation) {
+      throw new AuthError("unsupported", `${baseUrl} does not publish a revocation endpoint.`);
+    }
+    try {
+      // RFC 7009 §2.1: the hint saves the server working out which kind of token this is. A
+      // token that is already dead still gets a 200 (§2.2), so a late logout is not an error.
+      await client.tokenRevocation(scoped(signal), token, { token_type_hint: "access_token" });
+    } catch (err) {
+      if (signal?.aborted) throw signal.reason ?? err;
+      throw mapError(err, "revoke", baseUrl, requestTimeoutMs);
+    }
+  };
+
+  /**
+   * A token the server issued and this client will not use: revoke it (RFC 7009), then say so.
+   * The person never sees it, so unless it is revoked it stays valid in their Galaxy account.
+   *
+   * The revoke has a deadline of its own and takes no signal from the caller: if a Ctrl-C ended
+   * the login, the token must still be taken back (see `AuthServer.revoke`). The error carries no
+   * cause and never the token itself.
+   */
+  const refuseToken = async (token: string, reason: string): Promise<AuthError> => {
+    const byHand = "revoke it in Galaxy's user preferences";
+    let outcome: string;
+    if (!supportsRevocation) {
+      outcome = `${baseUrl} publishes no revocation endpoint, so ${byHand}.`;
+    } else {
+      const control = new AbortController();
+      const timer = setTimeout(() => {
+        control.abort();
+      }, REFUSED_TOKEN_REVOKE_MS);
+      try {
+        await revoke(token, control.signal);
+        outcome = "The token was revoked.";
+      } catch {
+        outcome = `Revoking it failed, so ${byHand}.`;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    return new AuthError(
+      "protocol",
+      `${baseUrl} issued an access token that this client cannot use. ${sanitize(reason).split(token).join("[token]")} ${outcome}`,
+    );
   };
 
   return {
@@ -267,7 +368,7 @@ export async function discover(
         );
       } catch (err) {
         if (startSignal?.aborted) throw startSignal.reason ?? err;
-        throw mapError(err, "device", baseUrl);
+        throw mapError(err, "device", baseUrl, requestTimeoutMs);
       }
       // The page must be where the person can safely be sent, whoever receives this. The code
       // already exists on the server, so this ends the login rather than hiding the page.
@@ -306,8 +407,9 @@ export async function discover(
           const deadline = deadlineControl.signal;
           const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
           // Each poll is made with `combined`, so a Ctrl-C or the code's expiry ends a request in
-          // flight rather than only the wait between two (the library's own 30 s timeout would
-          // otherwise be the limit).
+          // flight rather than only the wait between two. `guardedFetch` adds it to the library's
+          // own per-request timeout (`requestTimeoutMs`) and does not replace it: a poll that gets
+          // no answer in that time fails as `OAUTH_TIMEOUT`, which is retried.
           const poll = scoped(combined);
           // RFC 8628 §3.5: poll every `interval` seconds (default 5), and 5 more for this and every
           // later poll after a `slow_down`. The loop is ours, not openid-client's, because its
@@ -329,8 +431,19 @@ export async function discover(
                 (failures > 0
                   ? ` The last ${failures} poll${failures === 1 ? "" : "s"} to ${baseUrl} failed (${lastFailure}).`
                   : ""),
-              { cause },
+              causeOf(cause),
             );
+          /**
+           * The wait ends because the server kept failing. A 5xx or a 429 is the server telling us
+           * it is not ready, so it is named, as at discovery; anything else (no answer, a timeout)
+           * is mapped like any other network failure.
+           */
+          const giveUp = (err: unknown): AuthError => {
+            const answer = responseOf(err);
+            return answer && retryableStatus(answer)
+              ? unavailable(answer.status, `to ${failures} polls in a row`, baseUrl, err)
+              : mapError(err, "poll", baseUrl, requestTimeoutMs);
+          };
           try {
             for (;;) {
               try {
@@ -339,12 +452,17 @@ export async function discover(
                 if (signal?.aborted) throw signal.reason ?? e;
                 throw expired(e);
               }
+              let tokens: client.TokenEndpointResponse;
               try {
-                const tokens = await client.genericGrantRequest(poll, DEVICE_GRANT, {
+                tokens = await client.genericGrantRequest(poll, DEVICE_GRANT, {
                   device_code: response.device_code,
                 });
-                return toGrant(tokens, requested);
               } catch (err) {
+                // A 2xx the library refused (an unknown `token_type`, say) can still hold a token
+                // the server has issued. That comes before the cancel and deadline checks: the
+                // token exists whatever the person did next.
+                const issued = issuedTokenIn(err);
+                if (issued !== undefined) throw await refuseToken(issued, reasonOf(err, issued));
                 if (signal?.aborted) throw signal.reason ?? err;
                 if (deadline.aborted) throw expired(err);
                 if (
@@ -359,17 +477,31 @@ export async function discover(
                 // Anything else ends the wait. RFC 8628 §3.5 says `access_denied` and `expired_token`
                 // do, and an error we do not recognise is not one to keep asking the server about.
                 const transient = transientDelayMs(err);
-                if (transient === undefined) throw mapError(err, "poll", baseUrl);
+                if (transient === undefined) {
+                  throw mapError(err, "poll", baseUrl, requestTimeoutMs);
+                }
                 failures += 1;
                 lastFailure = briefReason(err);
-                if (failures >= MAX_CONSECUTIVE_TRANSIENT_FAILURES) {
-                  throw mapError(err, "poll", baseUrl);
-                }
+                if (failures >= MAX_CONSECUTIVE_TRANSIENT_FAILURES) throw giveUp(err);
                 // Modest exponential backoff, and never sooner than the server asked.
                 delayMs = Math.max(
                   intervalMs,
                   transient,
                   Math.min(60_000, intervalMs * 2 ** failures),
+                );
+                continue;
+              }
+              // Past here a token came back. If it cannot be used, it is revoked, not dropped: it
+              // is a live credential the person never saw. `toGrant` is the one place that decides
+              // whether a token is usable, so any check added there goes through this too.
+              try {
+                return toGrant(tokens, requested);
+              } catch (err) {
+                const issued = tokens.access_token;
+                if (typeof issued !== "string" || !issued) throw err;
+                throw await refuseToken(
+                  issued,
+                  err instanceof AuthError ? err.message : "The token response could not be read.",
                 );
               }
             }
@@ -381,19 +513,7 @@ export async function discover(
       return pending;
     },
 
-    async revoke(token, signal) {
-      if (!supportsRevocation) {
-        throw new AuthError("unsupported", `${baseUrl} does not publish a revocation endpoint.`);
-      }
-      try {
-        // RFC 7009 §2.1: the hint saves the server working out which kind of token this is. A
-        // token that is already dead still gets a 200 (§2.2), so a late logout is not an error.
-        await client.tokenRevocation(scoped(signal), token, { token_type_hint: "access_token" });
-      } catch (err) {
-        if (signal?.aborted) throw signal.reason ?? err;
-        throw mapError(err, "revoke", baseUrl);
-      }
-    },
+    revoke,
   };
 }
 
@@ -409,6 +529,32 @@ function briefReason(err: unknown): string {
   if (err instanceof Error)
     return sanitize(err.cause instanceof Error ? err.cause.message : err.message);
   return "unknown error";
+}
+
+/**
+ * The access token in a token response that openid-client rejected, if there was one. When it
+ * refuses a 2xx body (an unknown `token_type`, a bad `expires_in`) the whole body is in the
+ * cause chain as `{ body }`, and the token in it has been issued whatever the library thought of
+ * the rest. Error responses (`ResponseBodyError`) are not this: no token was issued.
+ */
+function issuedTokenIn(err: unknown): string | undefined {
+  if (!(err instanceof client.ClientError)) return undefined;
+  let e: unknown = err;
+  for (let i = 0; i < 5 && e instanceof Error; i++) {
+    const { cause } = e;
+    const body = cause instanceof Error ? undefined : (cause as { body?: unknown } | null)?.body;
+    const token = (body as { access_token?: unknown } | null | undefined)?.access_token;
+    if (typeof token === "string" && token) return token;
+    e = cause;
+  }
+  return undefined;
+}
+
+/** Why openid-client rejected a token response, from its own messages, which hold no body. */
+function reasonOf(err: unknown, token: string): string {
+  const inner = err instanceof Error && err.cause instanceof Error ? err.cause.message : undefined;
+  const text = err instanceof Error ? `${err.message}${inner ? `: ${inner}` : ""}` : "";
+  return `The token response was refused (${text.split(token).join("[token]") || "no reason given"}).`;
 }
 
 function toGrant(tokens: client.TokenEndpointResponse, requested: string[]): TokenGrant {
@@ -444,6 +590,29 @@ function toGrant(tokens: client.TokenEndpointResponse, requested: string[]): Tok
 
 type Phase = "discovery" | "device" | "poll" | "revoke";
 
+/** What was being asked, for the sentence that names a 5xx. */
+const ASKING: Record<Phase, string> = {
+  discovery: "when asked for its OAuth metadata",
+  device: "when asked for a login code",
+  poll: "when polled for the login",
+  revoke: "when asked to revoke the token",
+};
+
+/**
+ * The server answered 5xx or 429: it is there but not ready. That is the network failing, not a
+ * server that breaks the protocol, so it is exit 69 and worth retrying, and it is marked as
+ * answered so the CLI does not suggest a proxy that was ignored.
+ */
+function unavailable(status: number, what: string, baseUrl: string, err: unknown): AuthError {
+  return markAnswered(
+    new AuthError(
+      "network",
+      `${baseUrl} answered ${status} ${what}. It may be restarting; try again in a moment.`,
+      causeOf(err),
+    ),
+  );
+}
+
 /**
  * What a bad answer to the well-known URL means. Only "there is no such document" is
  * `unsupported`, which a caller can turn into the hint to paste a key: a 404 (what Galaxy 26.1 sends)
@@ -453,28 +622,23 @@ type Phase = "discovery" | "device" | "poll" | "revoke";
  * matter and names where it pointed.
  */
 function mapDiscoveryResponse(err: client.ClientError, baseUrl: string, detail: string): AuthError {
-  const response = err.cause instanceof Response ? err.cause : undefined;
+  const response = responseOf(err);
   if (
     err.code === "OAUTH_RESPONSE_IS_NOT_JSON" ||
     response?.status === 404 ||
     response?.status === 410
   ) {
-    return new AuthError("unsupported", `${baseUrl} publishes no OAuth metadata (${detail}).`, {
-      cause: err,
-    });
-  }
-  if (!response)
-    return new AuthError("protocol", `${baseUrl} answered unexpectedly (${detail}).`, {
-      cause: err,
-    });
-  const { status } = response;
-  if (status >= 500 || status === 429) {
     return new AuthError(
-      "network",
-      `${baseUrl} answered ${status} when asked for its OAuth metadata. It may be restarting; try again in a moment.`,
-      { cause: err },
+      "unsupported",
+      `${baseUrl} publishes no OAuth metadata (${detail}).`,
+      causeOf(err),
     );
   }
+  if (!response) {
+    return new AuthError("protocol", `${baseUrl} answered unexpectedly (${detail}).`, causeOf(err));
+  }
+  const { status } = response;
+  if (retryableStatus(response)) return unavailable(status, ASKING.discovery, baseUrl, err);
   if (status >= 300 && status < 400) {
     const location = response.headers.get("location");
     let where = "somewhere else";
@@ -486,65 +650,82 @@ function mapDiscoveryResponse(err: client.ClientError, baseUrl: string, detail: 
     return new AuthError(
       "protocol",
       `${baseUrl} redirected (${status}) its OAuth metadata to ${sanitize(where)} instead of serving it. Check the Galaxy URL (http versus https, or a missing path prefix).`,
-      { cause: err },
+      causeOf(err),
     );
   }
   return new AuthError(
     "protocol",
     `${baseUrl} answered ${status} when asked for its OAuth metadata.`,
-    {
-      cause: err,
-    },
+    causeOf(err),
   );
 }
 
-/** Turn whatever openid-client threw into an `AuthError` of the right kind. */
-function mapError(err: unknown, phase: Phase, baseUrl: string): AuthError {
+/**
+ * Turn whatever openid-client threw into an `AuthError` of the right kind. The cause it keeps is
+ * the scrubbed one from `causeOf`, never the error itself (see there).
+ */
+function mapError(
+  err: unknown,
+  phase: Phase,
+  baseUrl: string,
+  requestTimeoutMs: number,
+): AuthError {
   if (err instanceof AuthError) return err;
   // Server text reaches these messages (error texts, response excerpts), and they get printed.
   const detail = sanitize(err instanceof Error ? err.message : String(err));
+  const cause = causeOf(err);
 
   if (err instanceof client.ResponseBodyError) {
+    // A 503 whose body is an OAuth error (`temporarily_unavailable`, RFC 6749 §4.1.2.1) is the
+    // server being unavailable, not a refusal.
+    if (retryableStatus(err.response)) {
+      return unavailable(err.response.status, ASKING[phase], baseUrl, err);
+    }
     switch (err.error) {
       case "access_denied":
-        return new AuthError("denied", "The login was denied on the approval page.", {
-          cause: err,
-        });
+        return new AuthError("denied", "The login was denied on the approval page.", cause);
       case "expired_token":
-        return new AuthError("expired", "The login code expired before it was approved.", {
-          cause: err,
-        });
+        return new AuthError("expired", "The login code expired before it was approved.", cause);
       default:
         return new AuthError(
           "protocol",
           `${baseUrl} refused the request: ${sanitize(err.error)}${err.error_description ? ` (${sanitize(err.error_description)})` : ""}.`,
-          { cause: err },
+          cause,
         );
     }
   }
 
   if (err instanceof client.ClientError) {
     switch (err.code) {
+      case "OAUTH_TIMEOUT":
+        // openid-client's own per-request limit (`requestTimeoutMs`): no answer, in any phase.
+        return new AuthError(
+          "network",
+          `${baseUrl} did not answer within ${requestTimeoutMs / 1000} s. Check the connection and try again.`,
+          cause,
+        );
       case "OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED":
         return new AuthError(
           "insecure",
           `${baseUrl} publishes OAuth metadata for a different issuer, so it cannot be trusted.`,
-          { cause: err },
+          cause,
         );
       case "OAUTH_HTTP_REQUEST_FORBIDDEN":
       case "OAUTH_REQUEST_PROTOCOL_FORBIDDEN":
-        return new AuthError("insecure", `Refusing plain http to ${baseUrl}.`, { cause: err });
+        return new AuthError("insecure", `Refusing plain http to ${baseUrl}.`, cause);
       case "OAUTH_RESPONSE_IS_NOT_CONFORM":
-      case "OAUTH_RESPONSE_IS_NOT_JSON":
+      case "OAUTH_RESPONSE_IS_NOT_JSON": {
         if (phase === "discovery") return mapDiscoveryResponse(err, baseUrl, detail);
-        return new AuthError("protocol", `${baseUrl} answered unexpectedly (${detail}).`, {
-          cause: err,
-        });
+        const answer = responseOf(err);
+        if (answer && retryableStatus(answer))
+          return unavailable(answer.status, ASKING[phase], baseUrl, err);
+        return new AuthError("protocol", `${baseUrl} answered unexpectedly (${detail}).`, cause);
+      }
       default:
         return new AuthError(
           "protocol",
           `${baseUrl} sent a response that does not follow the OAuth specs (${detail}).`,
-          { cause: err },
+          cause,
         );
     }
   }
@@ -554,9 +735,7 @@ function mapError(err: unknown, phase: Phase, baseUrl: string): AuthError {
     err instanceof TypeError ||
     (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError"))
   ) {
-    return new AuthError("network", describeNetworkError(err, baseUrl), { cause: err });
+    return new AuthError("network", describeNetworkError(err, baseUrl), cause);
   }
-  return new AuthError("protocol", `Unexpected failure talking to ${baseUrl}: ${detail}.`, {
-    cause: err,
-  });
+  return new AuthError("protocol", `Unexpected failure talking to ${baseUrl}: ${detail}.`, cause);
 }
