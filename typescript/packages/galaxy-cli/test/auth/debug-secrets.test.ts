@@ -42,6 +42,8 @@ interface Step {
   err: string;
   /** The command's job is to print the access token on stdout (`token`). */
   handsOutToken: boolean;
+  /** Run with the global `--format json`: stdout must parse. */
+  json: boolean;
 }
 
 interface Transcript {
@@ -61,14 +63,14 @@ interface Ctx {
   command(
     name: string,
     run: (deps: AuthDeps) => Promise<number>,
-    opts?: { stdin?: string; handsOutToken?: boolean },
+    opts?: { stdin?: string; handsOutToken?: boolean; json?: boolean },
   ): Promise<void>;
   /** Answer the next device login the way a person would: approve, deny, or let it expire. */
   answer(how: Approval | "deny" | "expire", afterMs?: number): void;
-  login(opts?: { withToken?: boolean; stdin?: string }): Promise<void>;
+  login(opts?: { withToken?: boolean; stdin?: string; json?: boolean }): Promise<void>;
   status(opts?: { timeoutMs?: number }): Promise<void>;
   token(): Promise<void>;
-  logout(): Promise<void>;
+  logout(opts?: { json?: boolean }): Promise<void>;
 }
 
 interface Scenario {
@@ -105,6 +107,31 @@ const scenarios: Scenario[] = [
     async run(c) {
       c.answer(issuing(c.s), 80);
       await c.login();
+    },
+  },
+  {
+    name: "--format json: an approved login, then logout (which revokes)",
+    async run(c) {
+      c.answer(issuing(c.s));
+      await c.login({ json: true });
+      await c.logout({ json: true });
+    },
+  },
+  {
+    name: "--format json: a denied login, --with-token with a refused key, and logout with nothing stored",
+    async run(c) {
+      c.answer("deny");
+      await c.login({ json: true });
+      await c.login({ withToken: true, stdin: `${c.s.pasted}\n`, json: true });
+      await c.logout({ json: true });
+    },
+  },
+  {
+    name: "--format json: --with-token with a good key, then logout",
+    async run(c) {
+      c.galaxy.issueToken({ accessToken: c.s.pasted });
+      await c.login({ withToken: true, stdin: `${c.s.pasted}\n`, json: true });
+      await c.logout({ json: true });
     },
   },
   {
@@ -383,6 +410,7 @@ async function play(
         out: cap.out,
         err: cap.err,
         handsOutToken: opts.handsOutToken ?? false,
+        json: opts.json ?? false,
       });
     },
     answer(how, afterMs = 0) {
@@ -404,7 +432,7 @@ async function play(
         o.withToken ? "login --with-token" : "login",
         (deps) =>
           loginCommand({ host: galaxy.baseUrl, browser: false, withToken: o.withToken }, deps),
-        { stdin: o.stdin },
+        { stdin: o.stdin, json: o.json },
       ),
     status: (o = {}) =>
       ctx.command("status", (deps) =>
@@ -414,7 +442,10 @@ async function play(
       ctx.command("token", (deps) => tokenCommand({ host: galaxy.baseUrl }, deps), {
         handsOutToken: true,
       }),
-    logout: () => ctx.command("logout", (deps) => logoutCommand({ host: galaxy.baseUrl }, deps)),
+    logout: (o = {}) =>
+      ctx.command("logout", (deps) => logoutCommand({ host: galaxy.baseUrl }, deps), {
+        json: o.json,
+      }),
   };
   try {
     await scenario.run(ctx);
@@ -437,6 +468,19 @@ function expectClean(t: Transcript): void {
     expect(leaksIn(step.err, t.secrets), `${step.name} stderr`).toEqual([]);
     if (!step.handsOutToken)
       expect(leaksIn(step.out, t.secrets), `${step.name} stdout`).toEqual([]);
+  }
+}
+
+/** Every non-empty line of stdout is a JSON value (a whole-document value is one line too). */
+function expectJson(out: string, what: string): void {
+  expect(out.trim(), `${what} is not empty`).not.toBe("");
+  expect(out, `${what} has no trace`).not.toContain("[debug ");
+  try {
+    JSON.parse(out);
+  } catch {
+    for (const line of out.split("\n").filter(Boolean)) {
+      expect(() => JSON.parse(line), `${what}: ${line}`).not.toThrow();
+    }
   }
 }
 
@@ -483,6 +527,8 @@ describe("with GXY_DEBUG=1, no scenario writes a secret", () => {
             if (!step.handsOutToken) {
               expect(leaksIn(step.out, on.secrets), `${where} stdout`).toEqual([]);
             }
+            // `--format json` stdout is JSON and nothing else, trace or no trace.
+            if (step.json) expectJson(step.out, `${where} stdout`);
             // The trace is on stderr and only there: stdout and the exit code are what they are without it,
             // and so is the rest of stderr.
             expect(step.out, `${where} stdout`).toBe(was.out);

@@ -6,6 +6,13 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `gxy auth` honours `--format json`
+
+`status` and `token` treat the global `--format json` as their `--json`, `env` prints its two
+variables as an object, and `login` and `logout` print one result object on stdout (never the token)
+while everything for a person stays on stderr, exit codes unchanged. A failure is still the `✗` line
+on stderr. An unknown `--format` is refused with exit 64 for every `auth` command.
+
 ### `gxy auth` says what it is waiting for, and says it more plainly
 
 Every wait is now visible. The approval countdown redraws in place on a terminal and, in a log, is a

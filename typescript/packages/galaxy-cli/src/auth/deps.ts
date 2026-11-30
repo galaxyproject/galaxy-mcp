@@ -29,7 +29,7 @@ export interface AuthRuntime {
 /** The real wiring of `auth`, built once per invocation (so `--help` never touches any of it). */
 export function createAuthDeps(
   commandName: string,
-  globals: () => { url?: string; apiKey?: string; profile?: string } = () => ({}),
+  globals: () => { url?: string; apiKey?: string; profile?: string; format?: string } = () => ({}),
   runtime: AuthRuntime = {},
 ): AuthDeps {
   const env = runtime.env ?? process.env;
@@ -124,6 +124,7 @@ export function createAuthDeps(
       // terminal and this is false (stderr redirected), so the key never falls through to an echoing read (login.ts).
       interactive,
     },
+    format: globals().format,
     commandName,
   };
 }

@@ -16,6 +16,14 @@ import {
 
 export { sanitize };
 
+/** What `--format` may be, as the operations list it. */
+export const FORMATS = ["table", "json", "text"] as const;
+
+/** Whether a command should print its result as JSON: its own `--json`, or the global `--format json`. */
+export function wantsJson(deps: AuthDeps, flag?: boolean): boolean {
+  return flag === true || deps.format === "json";
+}
+
 const PROXY_VARS = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY"] as const;
 
 /**

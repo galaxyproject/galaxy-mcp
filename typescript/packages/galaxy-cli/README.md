@@ -300,6 +300,24 @@ A path under your home directory is shown as `~/…`. `gxy auth status` says whe
 (`Storage  plaintext file ~/.config/gxy/hosts.yml (readable only by you)`, or
 `Storage  system keyring (gxy:https://galaxy.example.org)`), and `logout` says what it removed it from.
 
+### `--format json` for `gxy auth`
+
+The global `--format` (`table`, `json` or `text`) applies to `gxy auth` where a command has a result.
+Anything else is refused with exit 64 before the command runs. With `--format json`, stdout carries
+one JSON object (or list) and stderr is unchanged: a login still shows its code and its waits, and
+a failure is still the `✗` line on stderr with the same exit code, with nothing on stdout.
+
+| Command | `--format json` |
+| --- | --- |
+| `status` | the same as `--json` (a list; exits 0 once it is printed) |
+| `token` | the same as `--json`: `{"version":1,"base_url":…,"token":…,"token_type":"x-api-key","expires_at":…}` |
+| `env` | `{"GALAXY_URL":…,"GALAXY_API_KEY":…}` instead of shell syntax (`--shell` is then unused) |
+| `headers` | no change: it is always JSON |
+| `login` | on success, `{"base_url":…,"username":…,"is_admin":…,"storage":"keyring"\|"file","method":"device"\|"pasted","scopes":[…],"expires_at":…}`. Never the token |
+| `logout` | `{"base_url":…,"revoked":true\|false\|null,"removed":["keyring","file"],"warnings":[…]}`; `revoked` is null for a pasted key, which is never revoked |
+
+`table` and `text` are today's human output.
+
 ### Keeping tokens away from agents
 
 `gxy auth env` puts the token in the environment of every process started from that shell,
