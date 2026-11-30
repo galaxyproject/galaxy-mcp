@@ -396,7 +396,7 @@ async function play(
       const cap = new Capture();
       const stdin = new PassThrough();
       if (opts.stdin !== undefined) stdin.end(opts.stdin);
-      const deps = createAuthDeps("gxy", () => ({}), {
+      const deps = createAuthDeps("gxy", () => ({ format: opts.json ? "json" : undefined }), {
         env,
         stdin: stdin as unknown as NodeJS.ReadStream,
         stdout: cap.stdout,
@@ -472,8 +472,9 @@ function expectClean(t: Transcript): void {
 }
 
 /** Every non-empty line of stdout is a JSON value (a whole-document value is one line too). */
-function expectJson(out: string, what: string): void {
-  expect(out.trim(), `${what} is not empty`).not.toBe("");
+function expectJson(out: string, what: string, succeeded: boolean): void {
+  // A failure prints its error on stderr and leaves stdout empty.
+  if (succeeded) expect(out.trim(), `${what} is not empty`).not.toBe("");
   expect(out, `${what} has no trace`).not.toContain("[debug ");
   try {
     JSON.parse(out);
@@ -502,6 +503,7 @@ function withoutTrace(text: string, places: Transcript["places"]): string {
       .replaceAll(tilde(places.dir), "DIR")
       // What the clock decides: the countdown, and the expiry to the minute.
       .replace(/expires in \d+:\d\d/g, "expires in M:SS")
+      .replace(/"expires_at":"[^"]+"/g, '"expires_at":"WHEN"')
       .replace(/expires \d{4}-\d\d-\d\d \d\d:\d\d UTC/g, "expires WHEN")
   );
 }
@@ -528,10 +530,12 @@ describe("with GXY_DEBUG=1, no scenario writes a secret", () => {
               expect(leaksIn(step.out, on.secrets), `${where} stdout`).toEqual([]);
             }
             // `--format json` stdout is JSON and nothing else, trace or no trace.
-            if (step.json) expectJson(step.out, `${where} stdout`);
+            if (step.json) expectJson(step.out, `${where} stdout`, step.code === 0);
             // The trace is on stderr and only there: stdout and the exit code are what they are without it,
             // and so is the rest of stderr.
-            expect(step.out, `${where} stdout`).toBe(was.out);
+            expect(withoutTrace(step.out, on.places), `${where} stdout`).toBe(
+              withoutTrace(was.out, off.places),
+            );
             expect(step.code, `${where} exit code`).toBe(was.code);
             expect(withoutTrace(step.err, on.places), `${where} stderr minus the trace`).toBe(
               withoutTrace(was.err, off.places),
@@ -583,7 +587,10 @@ describe("with GXY_DEBUG unset, empty, 0 or false", () => {
         const run = await play(scenario, s, value);
         for (const [i, step] of run.steps.entries()) {
           const was = baseline.steps[i]!;
-          expect(step.out, `${step.name} stdout, GXY_DEBUG=${JSON.stringify(value)}`).toBe(was.out);
+          expect(
+            withoutTrace(step.out, run.places),
+            `${step.name} stdout, GXY_DEBUG=${JSON.stringify(value)}`,
+          ).toBe(withoutTrace(was.out, baseline.places));
           expect(step.code).toBe(was.code);
           expect(step.err).not.toContain("[debug ");
           expect(withoutTrace(step.err, run.places)).toBe(withoutTrace(was.err, baseline.places));
