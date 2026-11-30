@@ -539,6 +539,38 @@ describe("login against a Galaxy with no device login", () => {
   });
 });
 
+// A Galaxy whose proxy answers 5xx for the metadata path (usegalaxy.eu) is unreachable and exits 69,
+// but a person can still paste a key, so that failure gets the hint `unsupported` gets. A failure to
+// reach the server at all does not: `--with-token` would fail the same way.
+describe("login when discovery fails with a network error", () => {
+  const PROXY = { HTTPS_PROXY: "http://proxy.example.org:3128" };
+  const hint = `gxy auth login --host ${HOST} --with-token`;
+
+  it("adds the paste-a-key line when the server answered, and no proxy hint", async () => {
+    const h = harness({ env: PROXY });
+    h.knobs.discoverError = markAnswered(
+      new AuthError(
+        "network",
+        "https://dev.galaxy.example.org answered HTTP 502 for its metadata.",
+      ),
+    );
+    expect(await loginCommand({ host: HOST_ARG }, h.deps)).toBe(69);
+    expect(h.cap.err).toContain("answered HTTP 502 for its metadata.");
+    expect(h.cap.err).toContain(`paste an API key instead: ${hint}`);
+    expect(h.cap.err).not.toContain("NODE_USE_ENV_PROXY");
+    expect(h.server.startedWith).toEqual([]);
+  });
+
+  it("adds nothing when the server could not be reached, and keeps the proxy hint", async () => {
+    const h = harness({ env: PROXY });
+    h.knobs.discoverError = new AuthError("network", "Could not reach it: ECONNREFUSED.");
+    expect(await loginCommand({ host: HOST_ARG }, h.deps)).toBe(69);
+    expect(h.cap.err).toContain("Could not reach it: ECONNREFUSED.");
+    expect(h.cap.err).not.toContain("--with-token");
+    expect(h.cap.err).toContain("NODE_USE_ENV_PROXY");
+  });
+});
+
 // The server picks the approval URL and the CLI prints and opens it, so a Galaxy behind a
 // misconfigured proxy must not be able to point people at another host (login.ts). The origin must
 // match exactly: host, port and scheme, and plain http only to loopback. 76 is EX_PROTOCOL.

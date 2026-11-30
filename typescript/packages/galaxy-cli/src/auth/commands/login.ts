@@ -16,6 +16,7 @@ import { fail, formatCountdown, hostOf, sanitize } from "./common";
 import { untilAborted, withDeadline } from "../abort";
 import { formatExpiry } from "../expiry";
 import { show } from "../file-store";
+import { markAnswered, wasAnswered } from "../network";
 import { configDir, fileAccessPhrase } from "../paths";
 import { NoLoginHostError } from "../host";
 import { trustedVerificationUri } from "../verification-uri";
@@ -275,6 +276,18 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
     // is what Galaxy 26.1 gives; `noDeviceLogin` points at `--with-token`.
     if (e instanceof AuthError && e.kind === "unsupported")
       throw noDeviceLogin(deps, host, baseUrl, "it publishes no OAuth metadata");
+    // A Galaxy whose proxy answers 5xx for the metadata path (usegalaxy.eu) is unreachable and
+    // stays 69, but a person who cannot get past it can still paste a key, as for `unsupported`.
+    // Only when the server answered: after a DNS failure or a refused connection `--with-token`
+    // would fail the same way. `markAnswered` carries over, so no proxy hint is added.
+    if (e instanceof AuthError && e.kind === "network" && wasAnswered(e))
+      throw markAnswered(
+        new AuthError(
+          "network",
+          `${e.message}\nIf ${host} does not offer device login yet, paste an API key instead: ${deps.commandName} auth login --host ${baseUrl} --with-token`,
+          { cause: e },
+        ),
+      );
     throw e;
   }
   if (!server.supportsDeviceFlow)
