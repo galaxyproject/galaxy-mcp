@@ -364,8 +364,7 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
         // Reported below, as for a browser that says it did not open.
       }
       // Nothing is printed once the offer is over: this can finish after the login has.
-      if (!opened && !offerOver())
-        err("Could not open a browser. Open the page yourself.");
+      if (!opened && !offerOver()) err("Could not open a browser. Open the page yourself.");
     })();
   }
   err(
