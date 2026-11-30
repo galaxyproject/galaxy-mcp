@@ -43,7 +43,12 @@ commands and their arguments.
 `gxy auth` stores a login so you don't have to put an API key in a shell variable or a
 command line. `gxy` and `galaxy-cli` are the same program.
 
+No released Galaxy offers device login yet; it is being added in
+[galaxyproject/galaxy#23645](https://github.com/galaxyproject/galaxy/issues/23645). Until a Galaxy
+has it, paste an API key with `--with-token`, which works on every Galaxy today.
+
 ```bash
+printf %s "$KEY" | gxy auth login --host https://usegalaxy.org --with-token   # paste an API key (works on every Galaxy today)
 gxy auth login --host https://usegalaxy.org   # device flow: approve a one-time code in your browser
 gxy auth status                               # stored logins, checked against Galaxy
 gxy get_user                                  # operations use the stored login, no flags
@@ -60,15 +65,15 @@ gxy auth logout                               # revoke the token and delete it
 | `auth headers` | print `{"x-api-key": ...}` as JSON, for an MCP `headersHelper` |
 | `auth logout` | revoke the token where the server allows it (waiting at most 5 seconds), and delete the stored login |
 
-If the Galaxy has the device flow switched off (`gxy` says it "does not offer device login yet"
-and prints the command to use), or you already have a key, pipe it in:
-`printf %s "$KEY" | gxy auth login --host <url> --with-token`. At a terminal, `--with-token` asks
-for the key without echoing it. If stdin is a terminal but stderr is redirected, where the prompt
-would go unseen, it refuses (exit 64) and asks you to pipe the key in. `--scopes` and `--no-browser`
-belong to the device flow, so with `--with-token` they are a usage error (exit 64), as is an empty
-`--scopes`. `auth logout` does not revoke
-a pasted API key, because it may be in use elsewhere: it keeps working until you revoke it in
-Galaxy's user preferences, and `auth logout` says so.
+On a Galaxy that doesn't offer device login, `gxy auth login --host <url>` says it "does not offer
+device login yet" (exit 76) and prints the `--with-token` command to use instead. If you already
+have a key, pipe it in the same way: `printf %s "$KEY" | gxy auth login --host <url> --with-token`.
+At a terminal, `--with-token` asks for the key without echoing it. If stdin is a terminal but stderr
+is redirected, where the prompt would go unseen, it refuses (exit 64) and asks you to pipe the key
+in. `--scopes` and `--no-browser` belong to the device flow, so with `--with-token` they are a usage
+error (exit 64), as is an empty `--scopes`. `auth logout` does not revoke a pasted API key, because
+it may be in use elsewhere: it keeps working until you revoke it in Galaxy's user preferences, and
+`auth logout` says so.
 
 Ctrl-C while `gxy auth login` waits for approval cancels it (exit 130); SIGTERM and SIGHUP do the
 same, ending with 143 and 129. `gxy auth logout` stops waiting for the revocation on any of them,

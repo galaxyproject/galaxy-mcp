@@ -3,11 +3,19 @@
  * and how it classifies what comes back. How it waits, and how it is cancelled, is in
  * oauth-polling.test.ts.
  */
+import { inspect } from "node:util";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { discover as discoverWith, type DiscoverOptions } from "../../src/auth/oauth";
+import { abortReason } from "../../src/auth/abort";
+import { wasAnswered } from "../../src/auth/network";
 import { CLIENT_ID, type AuthServer, type BaseUrl } from "../../src/auth/types";
-import { startFakeGalaxy, useFakeGalaxies, type FakeGalaxy } from "../support/fake-galaxy";
-import { authErrorOf } from "./harness";
+import {
+  startFakeGalaxy,
+  useFakeGalaxies,
+  type Approval,
+  type FakeGalaxy,
+} from "../support/fake-galaxy";
+import { authErrorOf, expectNoSecrets } from "./harness";
 
 /** Discovery with no floor on the poll interval: the fake asks for 10 ms, and the real floor is 1 s. */
 const discover = (baseUrl: BaseUrl, options: DiscoverOptions = {}) =>
@@ -65,6 +73,16 @@ describe("discover", () => {
     const e = await authErrorOf(discover(url()));
     expect(e.kind).toBe("network");
     expect(e.message).toContain("503");
+    // The proxy hint would be wrong for an answer.
+    expect(wasAnswered(e)).toBe(true);
+  });
+
+  it("is a network error that was answered, naming the status, when the metadata answers 502", async () => {
+    galaxy.setRedirect("/.well-known/oauth-authorization-server", "/x", 502);
+    const e = await authErrorOf(discover(url()));
+    expect(e.kind).toBe("network");
+    expect(e.message).toContain("502");
+    expect(wasAnswered(e)).toBe(true);
   });
 
   // `setRedirect` answers with any status, which is all these two need.
@@ -106,6 +124,8 @@ describe("discover", () => {
     expect(e.kind).toBe("network");
     expect(e.message).not.toContain("NODE_USE_ENV_PROXY");
     expect(e.message).toContain("NODE_EXTRA_CA_CERTS");
+    // Nothing answered, so the proxy hint fits.
+    expect(wasAnswered(e)).toBe(false);
   });
 });
 
@@ -464,6 +484,233 @@ describe("no request reaches another origin through a redirect", () => {
     );
     // No device code, token or key was sent to the other origin.
     expect(other.requests).toEqual([]);
+  });
+});
+
+/** The URL a `fetch` was given, whichever way it was given. */
+const urlOf = (input: Parameters<typeof fetch>[0]): string =>
+  input instanceof Request ? input.url : input.toString();
+
+/** A `fetch` that never answers a request whose URL ends with `suffix`, until the library's own timeout ends it. */
+const silentOn =
+  (suffix: string): typeof fetch =>
+  (input, init) => {
+    if (!urlOf(input).endsWith(suffix)) return fetch(input, init);
+    return new Promise((_resolve, reject) => {
+      const signal = init?.signal;
+      if (signal?.aborted) reject(abortReason(signal));
+      signal?.addEventListener(
+        "abort",
+        () => {
+          reject(abortReason(signal));
+        },
+        { once: true },
+      );
+    });
+  };
+
+// openid-client gives every request 30 s by default and reports a request that gets no answer as
+// `OAUTH_TIMEOUT`. That is the network not answering, in any phase, and not the server breaking the
+// protocol. These use a real timeout, a short one, because `AbortSignal.timeout` is not faked.
+describe("a request that gets no answer", () => {
+  beforeEach(async () => {
+    galaxy = await start();
+  });
+
+  const rows: [what: string, suffix: string, act: (server: AuthServer) => Promise<unknown>][] = [
+    ["the device authorization", "/oauth/device_authorization", (s) => s.startDeviceLogin()],
+    ["the revocation", "/oauth/revoke", (s) => s.revoke("fake-access-token-1")],
+  ];
+
+  it("is a network error, not a protocol one, at discovery", async () => {
+    const e = await authErrorOf(
+      discover(url(), {
+        fetch: silentOn("/.well-known/oauth-authorization-server"),
+        requestTimeoutMs: 100,
+      }),
+    );
+    expect(e.kind).toBe("network");
+    expect(e.message).toContain("did not answer within 0.1 s");
+    expect(wasAnswered(e)).toBe(false);
+  });
+
+  it.each(rows)("is a network error, not a protocol one, for %s", async (_what, suffix, act) => {
+    const server = await discover(url(), { fetch: silentOn(suffix), requestTimeoutMs: 100 });
+    const e = await authErrorOf(act(server));
+    expect(e.kind).toBe("network");
+    expect(e.message).toContain("did not answer within 0.1 s");
+    expect(wasAnswered(e)).toBe(false);
+    expectNoSecrets(e, galaxy.deviceCodes());
+  });
+});
+
+// A 5xx or 429 at any step is the server being unavailable: the network, and an answered one.
+describe("a server that answers 5xx", () => {
+  beforeEach(async () => {
+    galaxy = await start();
+  });
+
+  const bodies = [
+    ["an HTML page", "<html>Bad Gateway</html>"],
+    ["an OAuth error", JSON.stringify({ error: "temporarily_unavailable" })],
+  ] as const;
+
+  it.each(bodies)(
+    "is the network when the device authorization answers 503 with %s",
+    async (_w, body) => {
+      galaxy.setDeviceAuthorizationOverride({ status: 503, body });
+      const server = await discover(url());
+      const e = await authErrorOf(server.startDeviceLogin());
+      expect(e.kind).toBe("network");
+      expect(e.message).toContain("503");
+      expect(wasAnswered(e)).toBe(true);
+    },
+  );
+
+  it("is the network when the revocation answers 503", async () => {
+    const server = await discover(url());
+    galaxy.setRedirect("/oauth/revoke", "/x", 503);
+    const e = await authErrorOf(server.revoke("fake-access-token-1"));
+    expect(e.kind).toBe("network");
+    expect(e.message).toContain("503");
+    expect(wasAnswered(e)).toBe(true);
+  });
+});
+
+// RFC 6749 §10.3: an access token is a secret. An error object is printed by anything that logs
+// it, so what is attached as a cause may not hold a response, a body or a token.
+describe("the cause of an error", () => {
+  beforeEach(async () => {
+    galaxy = await start();
+  });
+
+  it("keeps the error chain and its codes, and drops the response and the body", async () => {
+    galaxy.setDeviceAuthorizationOverride({
+      status: 400,
+      body: JSON.stringify({ error: "invalid_client", extra: "fake-secret-in-body" }),
+    });
+    const server = await discover(url());
+    const e = await authErrorOf(server.startDeviceLogin());
+    const cause = e.cause as Error & Record<string, unknown>;
+    expect(cause).toBeInstanceOf(Error);
+    expect(cause.name).toBe("ResponseBodyError");
+    expect(Object.keys(cause).filter((k) => k !== "name" && k !== "code")).toEqual([]);
+    expect(cause.response).toBeUndefined();
+    expect(cause.cause).toBeUndefined();
+    expect(inspect(e, { depth: Infinity, showHidden: true })).not.toMatch(
+      /\[response\]|fake-secret/,
+    );
+  });
+
+  it("keeps a TLS code down the chain so the person is told what to do", async () => {
+    const tls = Object.assign(new Error("self-signed certificate"), {
+      code: "DEPTH_ZERO_SELF_SIGNED_CERT",
+      hostname: "galaxy.example.org",
+    });
+    const failing = (async () => {
+      throw new TypeError("fetch failed", { cause: new Error("socket", { cause: tls }) });
+    }) as unknown as typeof fetch;
+    const e = await authErrorOf(
+      discover("https://galaxy.example.org" as BaseUrl, { fetch: failing }),
+    );
+    const deepest = (e.cause as Error).cause as Error & { code?: string };
+    expect((deepest.cause as Error & { code?: string }).code).toBe("DEPTH_ZERO_SELF_SIGNED_CERT");
+    expect(deepest.cause).not.toHaveProperty("hostname");
+    expect(e.message).toContain("NODE_EXTRA_CA_CERTS");
+  });
+});
+
+// A token the server issued and this client cannot use is still live in the person's account,
+// and they never see it: it is revoked (RFC 7009) before the login fails.
+describe("a token that is issued but cannot be used", () => {
+  const TOKEN = "fake-canary-token-9";
+
+  async function refused(
+    options: { galaxy?: FakeGalaxy; approval?: Approval; revokeStatus?: number } = {},
+  ) {
+    if (options.galaxy) galaxy = options.galaxy;
+    else galaxy = await start();
+    const server = await discover(url());
+    const pending = await server.startDeviceLogin();
+    if (options.revokeStatus) galaxy.setRedirect("/oauth/revoke", "/x", options.revokeStatus);
+    galaxy.approve(pending.userCode, { accessToken: TOKEN, ...options.approval });
+    const e = await authErrorOf(pending.waitForApproval());
+    return { e, revocations: galaxy.requestsTo("/oauth/revoke") };
+  }
+
+  const bad: [what: string, approval: Approval][] = [
+    ["an unknown token_type", { tokenResponse: { token_type: "mac" } }],
+    ["a non-numeric expires_in", { tokenResponse: { expires_in: "abc" } }],
+    ["whitespace in the token", { accessToken: "tok en" }],
+  ];
+
+  it.each(bad)("with %s is revoked, then refused as a protocol error", async (_what, approval) => {
+    const { e, revocations } = await refused({ approval });
+    const token = approval.accessToken ?? TOKEN;
+    expect(e.kind).toBe("protocol");
+    expect(e.message).toContain("The token was revoked.");
+    expect(revocations).toHaveLength(1);
+    expect(revocations[0]!.form.token).toBe(token);
+    expect(galaxy.isTokenValid(token)).toBe(false);
+    expect(e.cause).toBeUndefined();
+    expectNoSecrets(e, [token, ...galaxy.deviceCodes()]);
+  });
+
+  it("says to revoke it by hand when Galaxy publishes no revocation endpoint", async () => {
+    const { e, revocations } = await refused({
+      galaxy: await start({ revocationEndpoint: false }),
+      approval: { tokenResponse: { token_type: "mac" } },
+    });
+    expect(e.kind).toBe("protocol");
+    expect(e.message).toContain("no revocation endpoint");
+    expect(e.message).toContain("user preferences");
+    expect(revocations).toHaveLength(0);
+    expect(galaxy.isTokenValid(TOKEN)).toBe(true);
+    expectNoSecrets(e, [TOKEN, ...galaxy.deviceCodes()]);
+  });
+
+  it("says to revoke it by hand when revoking fails", async () => {
+    const { e, revocations } = await refused({
+      approval: { tokenResponse: { token_type: "mac" } },
+      revokeStatus: 500,
+    });
+    expect(e.kind).toBe("protocol");
+    expect(e.message).toContain("Revoking it failed");
+    expect(e.message).toContain("user preferences");
+    expect(revocations).toHaveLength(1);
+    expect(revocations[0]!.form.token).toBe(TOKEN);
+    expectNoSecrets(e, [TOKEN, ...galaxy.deviceCodes()]);
+  });
+
+  it("is still revoked when the login was cancelled with Ctrl-C a moment before", async () => {
+    galaxy = await start();
+    const ctrlC = new AbortController();
+    // The Ctrl-C lands as the token response arrives, before the client has read it.
+    const cancelling: typeof fetch = async (input, init) => {
+      const res = await fetch(input, init);
+      if (!urlOf(input).endsWith("/oauth/token") || res.status !== 200) return res;
+      const text = await res.text();
+      ctrlC.abort(new Error("ctrl-c"));
+      return new Response(text, { status: res.status, headers: res.headers });
+    };
+    const server = await discover(url(), { fetch: cancelling });
+    const pending = await server.startDeviceLogin();
+    galaxy.approve(pending.userCode, { accessToken: TOKEN, tokenResponse: { token_type: "mac" } });
+    const e = await authErrorOf(pending.waitForApproval(ctrlC.signal));
+    expect(ctrlC.signal.aborted).toBe(true);
+    expect(e.kind).toBe("protocol");
+    expect(e.message).toContain("The token was revoked.");
+    expect(galaxy.isTokenValid(TOKEN)).toBe(false);
+  });
+
+  it("is not revoked when the response has no token to revoke", async () => {
+    galaxy = await start();
+    const server = await discover(url());
+    const pending = await server.startDeviceLogin();
+    galaxy.approve(pending.userCode, { tokenResponse: { access_token: "" } });
+    const e = await authErrorOf(pending.waitForApproval());
+    expect(e.kind).toBe("protocol");
+    expect(galaxy.requestsTo("/oauth/revoke")).toHaveLength(0);
   });
 });
 

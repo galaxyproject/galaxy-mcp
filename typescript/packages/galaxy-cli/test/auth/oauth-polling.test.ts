@@ -15,8 +15,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { discover as discoverWith, type DiscoverOptions } from "../../src/auth/oauth";
 import type { BaseUrl, PendingDeviceLogin } from "../../src/auth/types";
 import { abortReason } from "../../src/auth/abort";
+import { wasAnswered } from "../../src/auth/network";
 import { useFakeGalaxies, type FakeGalaxy } from "../support/fake-galaxy";
-import { authErrorOf } from "./harness";
+import { authErrorOf, expectNoSecrets } from "./harness";
 
 /** Discovery with no floor on the poll interval: the fake asks for 10 ms, and the real floor is 1 s. */
 const discover = (baseUrl: BaseUrl, options: DiscoverOptions = {}) =>
@@ -313,6 +314,18 @@ describe("transient failures", () => {
     expect(galaxy.issuedTokens()).toContain(grant.accessToken);
   });
 
+  // openid-client's own 30 s limit on a request arrives as `OAUTH_TIMEOUT`, not as a `TimeoutError`.
+  // RFC 8628 §3.5: after a connection timeout the client reduces its polling frequency, then retries.
+  // A real timeout, a short one: `AbortSignal.timeout` is not faked.
+  it("retries a poll that times out, then succeeds", async () => {
+    const server = await discover(url(), { requestTimeoutMs: 150 });
+    const pending = await server.startDeviceLogin();
+    galaxy.failTokenPolls(1, { hang: true });
+    galaxy.approve(pending.userCode, { scopes: ["read"] });
+    await expect(pending.waitForApproval()).resolves.toMatchObject({ scopes: ["read"] });
+    expect(tokenRequests()).toBeGreaterThanOrEqual(2);
+  });
+
   it("keeps polling through a 500 with an OAuth error body", async () => {
     const server = await discover(url());
     const pending = await server.startDeviceLogin();
@@ -401,6 +414,46 @@ describe("transient failures", () => {
       const e = await outcome;
       expect(e.kind).toBe("network");
       expect(net.calls()).toBe(10);
+    });
+
+    // The same limit for a server that never answers: a network failure that was not answered.
+    it("is the network, not answered, after 10 polls that timed out", async () => {
+      let calls = 0;
+      const silent: typeof fetch = (input, init) => {
+        if (!urlOf(input).endsWith("/oauth/token")) return fetch(input, init);
+        calls += 1;
+        return Promise.reject(new DOMException("The operation timed out.", "TimeoutError"));
+      };
+      const server = await discover(url(), { fetch: silent, requestTimeoutMs: 1500 });
+      const w = startWaiting(await server.startDeviceLogin(), idle);
+      const outcome = authErrorOf(w.done);
+      for (let i = 0; i < 20 && calls < 10; i++) await w.tick(60_000);
+      const e = await outcome;
+      expect(e.kind).toBe("network");
+      expect(e.message).toContain("did not answer within 1.5 s");
+      expect(wasAnswered(e)).toBe(false);
+      expect(calls).toBe(10);
+      expectNoSecrets(e, galaxy.deviceCodes());
+    });
+
+    // A 5xx on every poll is the server being unavailable, as it is at discovery.
+    it.each([
+      ["an HTML page", undefined],
+      ["an OAuth error", JSON.stringify({ error: "temporarily_unavailable" })],
+    ] as const)("is the network, naming the 503, after 10 polls that got %s", async (_w, body) => {
+      const { server, net } = await connect();
+      const w = startWaiting(await server.startDeviceLogin(), net);
+      galaxy.failTokenPolls(100, { status: 503, body });
+      const outcome = authErrorOf(w.done);
+      // The backoff is 10 ms doubled per failure, at most 5.12 s: steps of 6 s fire one poll each.
+      for (let i = 0; i < 30 && tokenRequests() < 10; i++) await w.tick(6000);
+      const e = await outcome;
+      expect(e.kind).toBe("network");
+      expect(e.message).toContain("503");
+      expect(e.message).toContain("10 polls");
+      expect(wasAnswered(e)).toBe(true);
+      expect(tokenRequests()).toBe(10);
+      expectNoSecrets(e, galaxy.deviceCodes());
     });
 
     it("counts only consecutive failures: an answer from the server starts again", async () => {
@@ -575,5 +628,43 @@ describe("cancelling", () => {
     });
     controller.abort(new Error("gave up"));
     await expect(p).rejects.toThrow();
+  });
+
+  // A token the client refused is revoked on its own 5 s limit, so a server that never answers the
+  // revocation cannot hold up the error that says the token exists.
+  it("gives up on revoking a refused token after 5 s and says to revoke it by hand", async () => {
+    const net = tracked();
+    const hangingRevoke: typeof fetch = (input, init) => {
+      if (!urlOf(input).endsWith("/oauth/revoke")) return net.fetch(input, init);
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          "abort",
+          () => {
+            reject(abortReason(init.signal!));
+          },
+          { once: true },
+        );
+      });
+    };
+    const server = await discover(url(), { fetch: hangingRevoke });
+    const w = startWaiting(await server.startDeviceLogin(), net);
+    const outcome = authErrorOf(w.done);
+    galaxy.approve(galaxy.pendingCodes()[0]!, {
+      accessToken: "fake-canary-token-9",
+      tokenResponse: { token_type: "mac" },
+    });
+    await w.tick(1000);
+    await until(() => galaxy.requestsTo("/oauth/token").length > 0, "the poll");
+    await w.tick(4000);
+    const settled = vi.fn();
+    outcome.then(settled, settled);
+    await turn();
+    expect(settled).not.toHaveBeenCalled();
+    await w.tick(1500);
+    const e = await outcome;
+    expect(e.kind).toBe("protocol");
+    expect(e.message).toContain("Revoking it failed");
+    expect(e.message).toContain("user preferences");
+    expectNoSecrets(e, ["fake-canary-token-9", ...galaxy.deviceCodes()]);
   });
 });

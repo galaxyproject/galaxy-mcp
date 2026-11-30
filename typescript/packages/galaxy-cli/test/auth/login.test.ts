@@ -4,7 +4,7 @@
  * says so. The real binary, a real SIGINT and real terminals are in e2e.int.test.ts.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { loginCommand } from "../../src/auth/commands/login";
 import { discover } from "../../src/auth/oauth";
 import { markAnswered } from "../../src/auth/network";
@@ -108,6 +108,90 @@ describe("login (device flow)", () => {
       expect(await p).toBe(130);
     });
 
+    // Polling goes on whatever happens to the offer, as `gh auth login` does: a browser that does
+    // not open, or a stdin that fails while waiting for Enter, is a warning, never a crash. An
+    // unhandled rejection ends the process after approval, without the revoke.
+    describe("when the offer fails", () => {
+      const rejections: unknown[] = [];
+      const onRejection = (r: unknown) => rejections.push(r);
+      beforeEach(() => {
+        rejections.length = 0;
+        process.on("unhandledRejection", onRejection);
+      });
+      afterEach(() => {
+        process.off("unhandledRejection", onRejection);
+      });
+      /** A turn of the event loop, for a rejection that is raised after the command returns. */
+      const settle = () => new Promise<void>((r) => setTimeout(r, 20));
+
+      /** The approval, held until the test says so, so it lands after the offer has failed. */
+      function approveLater(h: ReturnType<typeof harness>) {
+        let approve!: () => void;
+        const gate = new Promise<void>((r) => {
+          approve = r;
+        });
+        const grant = { accessToken: FAKE_TOKEN, scopes: [] };
+        h.server.pending.waitForApproval = async () => {
+          await gate;
+          return grant;
+        };
+        return approve;
+      }
+
+      it.each([
+        ["throws", () => Promise.reject(new Error("spawn xdg-open ENOENT"))],
+        ["returns false", () => Promise.resolve(false)],
+      ])("still logs in when opening the browser %s", async (_how, open) => {
+        const h = harness({ interactive: true });
+        h.deps.openBrowser = open;
+        const approve = approveLater(h);
+        const p = loginCommand({ host: HOST_ARG }, h.deps);
+        await vi.waitFor(() => {
+          expect(h.cap.err).toContain("Waiting for approval");
+        });
+        h.stdin.write("\n");
+        await vi.waitFor(() => {
+          expect(h.cap.err).toContain("Could not open a browser. Open the page yourself.");
+        });
+        approve();
+        expect(await p).toBe(0);
+        await settle();
+        expect(h.cap.err).toContain("Logged in to dev.galaxy.example.org");
+        expect(rejections).toEqual([]);
+      });
+
+      it("still logs in when stdin errors while waiting for Enter", async () => {
+        const h = harness({ interactive: true });
+        const approve = approveLater(h);
+        const p = loginCommand({ host: HOST_ARG }, h.deps);
+        await vi.waitFor(() => {
+          expect(h.cap.err).toContain("Waiting for approval");
+        });
+        h.stdin.destroy(new Error("EIO: read failed"));
+        await settle();
+        expect(h.opened).toEqual([]);
+        approve();
+        expect(await p).toBe(0);
+        await settle();
+        expect(h.cap.err).toContain("Logged in to dev.galaxy.example.org");
+        expect(h.server.revoked).toEqual([]);
+        expect(rejections).toEqual([]);
+      });
+
+      it("prints nothing after the command has finished", async () => {
+        const h = harness({ interactive: true });
+        h.deps.openBrowser = async () => {
+          await new Promise((r) => setTimeout(r, 30));
+          return false;
+        };
+        h.stdin.write("\n");
+        expect(await loginCommand({ host: HOST_ARG }, h.deps)).toBe(0);
+        const after = h.cap.err;
+        await new Promise((r) => setTimeout(r, 60));
+        expect(h.cap.err).toBe(after);
+      });
+    });
+
     // Interactive means stdin and stderr are both terminals. Anything else (a pipe, a file) must
     // not wait for Enter, and e2e.int.test.ts shows that on real streams.
     it.each([
@@ -152,6 +236,21 @@ describe("login (device flow)", () => {
       h.server.pending.outcome = new AuthError(kind, `it was ${kind}`);
       expect(await loginCommand({ host: HOST_ARG }, h.deps)).toBe(exit);
       expect(h.cap.err).toContain(`it was ${kind}`);
+      expect(h.store.putCalls).toEqual([]);
+    });
+
+    // The client layer revokes a token it cannot use before it refuses it, and says what became of
+    // it. Login must not revoke again, or hide that message.
+    it("exits 76 with the refused-token message, and leaves the revoking to the client layer", async () => {
+      const h = harness();
+      const message =
+        "https://dev.galaxy.example.org issued an access token that this client cannot use. " +
+        "The token response had an unusable expires_in. The token was revoked.";
+      h.server.pending.outcome = new AuthError("protocol", message);
+      expect(await loginCommand({ host: HOST_ARG }, h.deps)).toBe(76);
+      expect(h.cap.err).toContain(message);
+      expect(h.cap.err).not.toContain("Cancelled");
+      expect(h.server.revoked).toEqual([]);
       expect(h.store.putCalls).toEqual([]);
     });
 
@@ -539,6 +638,38 @@ describe("login against a Galaxy with no device login", () => {
   });
 });
 
+// A Galaxy whose proxy answers 5xx for the metadata path (usegalaxy.eu) is unreachable and exits 69,
+// but a person can still paste a key, so that failure gets the hint `unsupported` gets. A failure to
+// reach the server at all does not: `--with-token` would fail the same way.
+describe("login when discovery fails with a network error", () => {
+  const PROXY = { HTTPS_PROXY: "http://proxy.example.org:3128" };
+  const hint = `gxy auth login --host ${HOST} --with-token`;
+
+  it("adds the paste-a-key line when the server answered, and no proxy hint", async () => {
+    const h = harness({ env: PROXY });
+    h.knobs.discoverError = markAnswered(
+      new AuthError(
+        "network",
+        "https://dev.galaxy.example.org answered HTTP 502 for its metadata.",
+      ),
+    );
+    expect(await loginCommand({ host: HOST_ARG }, h.deps)).toBe(69);
+    expect(h.cap.err).toContain("answered HTTP 502 for its metadata.");
+    expect(h.cap.err).toContain(`paste an API key instead: ${hint}`);
+    expect(h.cap.err).not.toContain("NODE_USE_ENV_PROXY");
+    expect(h.server.startedWith).toEqual([]);
+  });
+
+  it("adds nothing when the server could not be reached, and keeps the proxy hint", async () => {
+    const h = harness({ env: PROXY });
+    h.knobs.discoverError = new AuthError("network", "Could not reach it: ECONNREFUSED.");
+    expect(await loginCommand({ host: HOST_ARG }, h.deps)).toBe(69);
+    expect(h.cap.err).toContain("Could not reach it: ECONNREFUSED.");
+    expect(h.cap.err).not.toContain("--with-token");
+    expect(h.cap.err).toContain("NODE_USE_ENV_PROXY");
+  });
+});
+
 // The server picks the approval URL and the CLI prints and opens it, so a Galaxy behind a
 // misconfigured proxy must not be able to point people at another host (login.ts). The origin must
 // match exactly: host, port and scheme, and plain http only to loopback. 76 is EX_PROTOCOL.
@@ -613,6 +744,25 @@ describe("cancelling with Ctrl-C", () => {
     });
     ac.abort();
     expectCancelled(h, await p);
+  });
+
+  // Ctrl-C can land as the token arrives. The client layer then revokes the token it cannot use
+  // and rejects with an `AuthError` saying what became of it, not with the abort reason. If that
+  // says the token is still valid, "Cancelled." alone would lose it.
+  it("still shows what became of a token the client refused as the cancel landed", async () => {
+    const h = harness();
+    const ac = new AbortController();
+    const message =
+      "https://dev.galaxy.example.org issued an access token that this client cannot use. " +
+      "The token response had an unusable expires_in. " +
+      "Revoking it failed, so revoke it in Galaxy's user preferences.";
+    h.server.pending.waitForApproval = async () => {
+      ac.abort();
+      throw new AuthError("protocol", message);
+    };
+    expectCancelled(h, await loginCommand({ host: HOST_ARG, signal: ac.signal }, h.deps));
+    expect(h.cap.err).toContain(`${message}\nCancelled.`);
+    expect(h.server.revoked).toEqual([]);
   });
 
   it("does nothing when the signal is already aborted", async () => {

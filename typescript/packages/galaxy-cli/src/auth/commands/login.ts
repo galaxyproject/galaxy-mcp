@@ -16,6 +16,7 @@ import { fail, formatCountdown, hostOf, sanitize } from "./common";
 import { untilAborted, withDeadline } from "../abort";
 import { formatExpiry } from "../expiry";
 import { show } from "../file-store";
+import { markAnswered, wasAnswered } from "../network";
 import { configDir, fileAccessPhrase } from "../paths";
 import { NoLoginHostError } from "../host";
 import { trustedVerificationUri } from "../verification-uri";
@@ -166,6 +167,8 @@ interface LoginSession {
   cancelled: boolean;
   /** True while the "Galaxy URL" prompt is on screen without its newline. */
   promptOpen: boolean;
+  /** Set when the command is over, so the Enter offer, which runs on its own, stays quiet. */
+  finished: boolean;
 }
 
 /**
@@ -275,6 +278,18 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
     // is what Galaxy 26.1 gives; `noDeviceLogin` points at `--with-token`.
     if (e instanceof AuthError && e.kind === "unsupported")
       throw noDeviceLogin(deps, host, baseUrl, "it publishes no OAuth metadata");
+    // A Galaxy whose proxy answers 5xx for the metadata path (usegalaxy.eu) is unreachable and
+    // stays 69, but a person who cannot get past it can still paste a key, as for `unsupported`.
+    // Only when the server answered: after a DNS failure or a refused connection `--with-token`
+    // would fail the same way. `markAnswered` carries over, so no proxy hint is added.
+    if (e instanceof AuthError && e.kind === "network" && wasAnswered(e))
+      throw markAnswered(
+        new AuthError(
+          "network",
+          `${e.message}\nIf ${host} does not offer device login yet, paste an API key instead: ${deps.commandName} auth login --host ${baseUrl} --with-token`,
+          { cause: e },
+        ),
+      );
     throw e;
   }
   if (!server.supportsDeviceFlow)
@@ -317,16 +332,37 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
     err("Press Enter to open that page in your browser…");
     session.reader ??= lineReader(deps.io.stdin);
     // Polling starts at once: approving on another device must not wait for Enter.
-    void session.reader.next().then(async (line) => {
-      if (line === null || signal.aborted) return;
-      if (!(await deps.openBrowser(verificationUri)))
+    const reader = session.reader;
+    void (async () => {
+      let opened = false;
+      try {
+        const line = await reader.next();
+        if (line === null || signal.aborted) return;
+        opened = await deps.openBrowser(verificationUri);
+      } catch {
+        // A failed read of stdin or a browser that would not start only ends the offer, as it does
+        // for `gh auth login`: the code is on screen and polling goes on. Left uncaught, it would
+        // be an unhandled rejection that ends the process after approval, before the revoke.
+      }
+      // Nothing is printed once the login has ended: this can finish after it.
+      if (!opened && !signal.aborted && !session.finished)
         err("Could not open a browser. Open the page yourself.");
-    });
+    })();
   }
   err(
     `Waiting for approval (code expires in ${formatCountdown(pending.expiresAt.getTime() - deps.now().getTime())})…`,
   );
-  const grant: TokenGrant = await pending.waitForApproval(signal);
+  let grant: TokenGrant;
+  try {
+    grant = await pending.waitForApproval(signal);
+  } catch (e) {
+    // A cancel is otherwise only "Cancelled." (the caller's catch). But an `AuthError` from the
+    // wait while the signal is aborted means the server issued a token that was refused, and what
+    // became of it (revoked, or still valid and to be revoked by hand) is something the person
+    // must see even though they cancelled.
+    if (e instanceof AuthError && signal.aborted) err(sanitize(e.message, { keepNewlines: true }));
+    throw e;
+  }
 
   // The server has issued a token. If it cannot be checked or kept, nothing local points at
   // it, so it would stay valid (an admin's too) until it expires: take it back.
@@ -411,7 +447,7 @@ export async function loginCommand(opts: LoginOptions, deps: AuthDeps): Promise<
   };
   // One signal for the whole command: every step below either takes it or is raced against it.
   const signal = opts.signal ?? new AbortController().signal;
-  const session: LoginSession = { cancelled: false, promptOpen: false };
+  const session: LoginSession = { cancelled: false, promptOpen: false, finished: false };
   try {
     refuseInapplicableFlags(opts, deps);
     // 1. Which Galaxy. Login never takes its host from `.env` (see pickHost); say so when it
@@ -472,6 +508,7 @@ export async function loginCommand(opts: LoginOptions, deps: AuthDeps): Promise<
     }
     return fail(deps, e);
   } finally {
+    session.finished = true;
     session.reader?.close();
   }
 }

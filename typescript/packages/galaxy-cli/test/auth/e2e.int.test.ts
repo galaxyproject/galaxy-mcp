@@ -445,6 +445,35 @@ describe("auth, end to end", () => {
     expect(login.stderr).toMatch(/expired/);
   }, 30_000);
 
+  // The reviewer's case: a token response the client cannot use (`expires_in: 0`) while the token in it
+  // is live. The client takes it back before it refuses it, and login stores nothing.
+  test("revokes a token the client cannot use, exits 76 and stores nothing", async ({
+    galaxy,
+    run,
+    deviceLogin,
+    configDir,
+    home,
+    transcript,
+  }) => {
+    const login = await deviceLogin(galaxy, { accessToken: CANARY, expiresIn: 0 });
+    expect(login.exitCode, login.stderr).toBe(76);
+    expect(login.stderr).toContain("The token response had an unusable expires_in.");
+    expect(login.stderr).toContain("The token was revoked.");
+    expect(login.stderr).not.toContain("Logged in");
+    expect(galaxy.issuedTokens()).toEqual([CANARY]);
+    const revokes = galaxy.requestsTo("/oauth/revoke");
+    expect(revokes).toHaveLength(1);
+    expect(new URLSearchParams(revokes[0]!.body).get("token")).toBe(CANARY);
+    expect(galaxy.isTokenValid(CANARY)).toBe(false);
+    // Nothing was stored: no login in the hosts file, and `status` finds none.
+    const hosts = await readFile(join(configDir, "hosts.yml"), "utf8").catch(() => "");
+    expect(hosts).not.toContain(galaxy.baseUrl);
+    const status = await run(["auth", "status", "--host", galaxy.baseUrl]);
+    expect(status.exitCode).not.toBe(0);
+    expect(status.stderr).not.toContain("Logged in");
+    await expectTokenOnlyWhereAllowed(CANARY, { home, files: [], galaxy, transcript });
+  }, 30_000);
+
   // `--profile` and `--api-key` do not apply to login: refused with 64 before the key is read, so the
   // key on stdin goes nowhere, whatever GALAXY_URL names, and nothing is stored.
   test("refuses `auth login --profile` and `--api-key` before reading the key", async ({
