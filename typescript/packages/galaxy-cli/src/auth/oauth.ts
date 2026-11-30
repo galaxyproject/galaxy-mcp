@@ -1,6 +1,6 @@
 import * as client from "openid-client";
 import { isLoopback } from "./base-url";
-import { describeNetworkError, isTlsError } from "./network";
+import { describeNetworkError, isTlsError, markAnswered } from "./network";
 import { sanitize } from "./sanitize";
 import { isPlainToken } from "./token-shape";
 import {
@@ -32,6 +32,12 @@ export interface DiscoverOptions {
    * Tests with a fast fake Galaxy lower it.
    */
   minIntervalMs?: number;
+  /**
+   * How long one request may take before it counts as unanswered. Default 30000, which is what
+   * openid-client uses when it is not told otherwise; set here so it is ours to change. Mainly for
+   * tests, which use a few hundred milliseconds to see a request time out for real.
+   */
+  requestTimeoutMs?: number;
 }
 
 /**
@@ -43,6 +49,7 @@ const MAX_EXPIRES_IN_S = 3600;
 const MAX_INTERVAL_S = 60;
 const MAX_RETRY_AFTER_S = 60;
 const DEFAULT_MIN_INTERVAL_MS = 1000;
+const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 /**
  * How many polls in a row may fail in a way that looks transient before the wait gives up. A real
  * blip is over in a few polls; a bug that throws the same `TypeError` every time is not, and
@@ -93,6 +100,17 @@ function guardedFetch(base: typeof fetch, signal: AbortSignal | undefined): type
   };
 }
 
+/** A 5xx or a 429: the server is there but cannot serve this now. */
+const retryableStatus = (r: Response | undefined): boolean =>
+  r !== undefined && (r.status >= 500 || r.status === 429);
+
+/** The HTTP response behind a failed request, when there was one. */
+function responseOf(err: unknown): Response | undefined {
+  if (err instanceof client.ResponseBodyError) return err.response;
+  if (err instanceof client.ClientError && err.cause instanceof Response) return err.cause;
+  return undefined;
+}
+
 /**
  * Transient failures worth another poll: no answer, a timeout, a 5xx or a 429. Never TLS
  * trouble, which would only fail the same way until the code ran out.
@@ -111,11 +129,13 @@ function transientDelayMs(err: unknown): number | undefined {
       ? Math.min(seconds, MAX_RETRY_AFTER_S) * 1000
       : 0;
   };
-  const retryableStatus = (r: Response | undefined) =>
-    r !== undefined && (r.status >= 500 || r.status === 429);
   if (err instanceof client.ResponseBodyError)
     return retryableStatus(err.response) ? retryAfter(err.response) : undefined;
   if (err instanceof client.ClientError) {
+    // openid-client's own per-request timeout arrives as this, not as a `TimeoutError`. RFC 8628
+    // §3.5: after a connection timeout the client MUST reduce its polling frequency, and
+    // doubling the interval is RECOMMENDED; the backoff below already does that.
+    if (err.code === "OAUTH_TIMEOUT") return 0;
     const response = err.cause instanceof Response ? err.cause : undefined;
     return retryableStatus(response) ? retryAfter(response) : undefined;
   }
@@ -185,17 +205,21 @@ export async function discover(
   const clientId = options.clientId || CLIENT_ID;
 
   const baseFetch = options.fetch ?? withUserAgent();
+  const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   let config: client.Configuration;
   try {
     config = await client.discovery(url, clientId, undefined, client.None(), {
       algorithm: "oauth2",
+      // openid-client counts in seconds. Set on every request we make, so the limit is ours and
+      // a poll that gets no answer is a failure we can retry (see `transientDelayMs`).
+      timeout: requestTimeoutMs / 1000,
       [client.customFetch]: guardedFetch(baseFetch, options.signal),
       // The library applies this to every request; `guardedFetch` narrows it to loopback URLs.
       ...(loopback ? { execute: [client.allowInsecureRequests] } : {}),
     });
   } catch (err) {
     if (options.signal?.aborted) throw options.signal.reason ?? err;
-    throw mapError(err, "discovery", baseUrl);
+    throw mapError(err, "discovery", baseUrl, requestTimeoutMs);
   }
 
   const meta = config.serverMetadata();
@@ -238,6 +262,7 @@ export async function discover(
   const scoped = (signal: AbortSignal | undefined): client.Configuration => {
     const c = new client.Configuration(meta, clientId, undefined, client.None());
     c[client.customFetch] = guardedFetch(baseFetch, signal);
+    c.timeout = requestTimeoutMs / 1000;
     if (loopback) client.allowInsecureRequests(c);
     return c;
   };
@@ -262,7 +287,7 @@ export async function discover(
         );
       } catch (err) {
         if (startSignal?.aborted) throw startSignal.reason ?? err;
-        throw mapError(err, "device", baseUrl);
+        throw mapError(err, "device", baseUrl, requestTimeoutMs);
       }
       // The page must be where the person can safely be sent, whoever receives this. The code
       // already exists on the server, so this ends the login rather than hiding the page.
@@ -301,8 +326,9 @@ export async function discover(
           const deadline = deadlineControl.signal;
           const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
           // Each poll is made with `combined`, so a Ctrl-C or the code's expiry ends a request in
-          // flight rather than only the wait between two (the library's own 30 s timeout would
-          // otherwise be the limit).
+          // flight rather than only the wait between two. `guardedFetch` adds it to the library's
+          // own per-request timeout (`requestTimeoutMs`) and does not replace it: a poll that gets
+          // no answer in that time fails as `OAUTH_TIMEOUT`, which is retried.
           const poll = scoped(combined);
           // RFC 8628 §3.5: poll every `interval` seconds (default 5), and 5 more for this and every
           // later poll after a `slow_down`. The loop is ours, not openid-client's, because its
@@ -326,6 +352,17 @@ export async function discover(
                   : ""),
               { cause },
             );
+          /**
+           * The wait ends because the server kept failing. A 5xx or a 429 is the server telling us
+           * it is not ready, so it is named, as at discovery; anything else (no answer, a timeout)
+           * is mapped like any other network failure.
+           */
+          const giveUp = (err: unknown): AuthError => {
+            const answer = responseOf(err);
+            return answer && retryableStatus(answer)
+              ? unavailable(answer.status, `to ${failures} polls in a row`, baseUrl, err)
+              : mapError(err, "poll", baseUrl, requestTimeoutMs);
+          };
           try {
             for (;;) {
               try {
@@ -334,11 +371,11 @@ export async function discover(
                 if (signal?.aborted) throw signal.reason ?? e;
                 throw expired(e);
               }
+              let tokens: client.TokenEndpointResponse;
               try {
-                const tokens = await client.genericGrantRequest(poll, DEVICE_GRANT, {
+                tokens = await client.genericGrantRequest(poll, DEVICE_GRANT, {
                   device_code: response.device_code,
                 });
-                return toGrant(tokens, requested);
               } catch (err) {
                 if (signal?.aborted) throw signal.reason ?? err;
                 if (deadline.aborted) throw expired(err);
@@ -354,19 +391,21 @@ export async function discover(
                 // Anything else ends the wait. RFC 8628 §3.5 says `access_denied` and `expired_token`
                 // do, and an error we do not recognise is not one to keep asking the server about.
                 const transient = transientDelayMs(err);
-                if (transient === undefined) throw mapError(err, "poll", baseUrl);
+                if (transient === undefined) {
+                  throw mapError(err, "poll", baseUrl, requestTimeoutMs);
+                }
                 failures += 1;
                 lastFailure = briefReason(err);
-                if (failures >= MAX_CONSECUTIVE_TRANSIENT_FAILURES) {
-                  throw mapError(err, "poll", baseUrl);
-                }
+                if (failures >= MAX_CONSECUTIVE_TRANSIENT_FAILURES) throw giveUp(err);
                 // Modest exponential backoff, and never sooner than the server asked.
                 delayMs = Math.max(
                   intervalMs,
                   transient,
                   Math.min(60_000, intervalMs * 2 ** failures),
                 );
+                continue;
               }
+              return toGrant(tokens, requested);
             }
           } finally {
             clearTimeout(deadlineTimer);
@@ -386,7 +425,7 @@ export async function discover(
         await client.tokenRevocation(scoped(signal), token, { token_type_hint: "access_token" });
       } catch (err) {
         if (signal?.aborted) throw signal.reason ?? err;
-        throw mapError(err, "revoke", baseUrl);
+        throw mapError(err, "revoke", baseUrl, requestTimeoutMs);
       }
     },
   };
@@ -429,6 +468,29 @@ function toGrant(tokens: client.TokenEndpointResponse, requested: string[]): Tok
 
 type Phase = "discovery" | "device" | "poll" | "revoke";
 
+/** What was being asked, for the sentence that names a 5xx. */
+const ASKING: Record<Phase, string> = {
+  discovery: "when asked for its OAuth metadata",
+  device: "when asked for a login code",
+  poll: "when polled for the login",
+  revoke: "when asked to revoke the token",
+};
+
+/**
+ * The server answered 5xx or 429: it is there but not ready. That is the network failing, not a
+ * server that breaks the protocol, so it is exit 69 and worth retrying, and it is marked as
+ * answered so the CLI does not suggest a proxy that was ignored.
+ */
+function unavailable(status: number, what: string, baseUrl: string, err: unknown): AuthError {
+  return markAnswered(
+    new AuthError(
+      "network",
+      `${baseUrl} answered ${status} ${what}. It may be restarting; try again in a moment.`,
+      { cause: err },
+    ),
+  );
+}
+
 /**
  * What a bad answer to the well-known URL means. Only "there is no such document" is
  * `unsupported`, which a caller can turn into the hint to paste a key: a 404 (what Galaxy 26.1 sends)
@@ -438,7 +500,7 @@ type Phase = "discovery" | "device" | "poll" | "revoke";
  * matter and names where it pointed.
  */
 function mapDiscoveryResponse(err: client.ClientError, baseUrl: string, detail: string): AuthError {
-  const response = err.cause instanceof Response ? err.cause : undefined;
+  const response = responseOf(err);
   if (
     err.code === "OAUTH_RESPONSE_IS_NOT_JSON" ||
     response?.status === 404 ||
@@ -448,18 +510,13 @@ function mapDiscoveryResponse(err: client.ClientError, baseUrl: string, detail: 
       cause: err,
     });
   }
-  if (!response)
+  if (!response) {
     return new AuthError("protocol", `${baseUrl} answered unexpectedly (${detail}).`, {
       cause: err,
     });
-  const { status } = response;
-  if (status >= 500 || status === 429) {
-    return new AuthError(
-      "network",
-      `${baseUrl} answered ${status} when asked for its OAuth metadata. It may be restarting; try again in a moment.`,
-      { cause: err },
-    );
   }
+  const { status } = response;
+  if (retryableStatus(response)) return unavailable(status, ASKING.discovery, baseUrl, err);
   if (status >= 300 && status < 400) {
     const location = response.headers.get("location");
     let where = "somewhere else";
@@ -477,59 +534,73 @@ function mapDiscoveryResponse(err: client.ClientError, baseUrl: string, detail: 
   return new AuthError(
     "protocol",
     `${baseUrl} answered ${status} when asked for its OAuth metadata.`,
-    {
-      cause: err,
-    },
+    { cause: err },
   );
 }
 
 /** Turn whatever openid-client threw into an `AuthError` of the right kind. */
-function mapError(err: unknown, phase: Phase, baseUrl: string): AuthError {
+function mapError(
+  err: unknown,
+  phase: Phase,
+  baseUrl: string,
+  requestTimeoutMs: number,
+): AuthError {
   if (err instanceof AuthError) return err;
   // Server text reaches these messages (error texts, response excerpts), and they get printed.
   const detail = sanitize(err instanceof Error ? err.message : String(err));
+  const cause = { cause: err };
 
   if (err instanceof client.ResponseBodyError) {
+    // A 503 whose body is an OAuth error (`temporarily_unavailable`, RFC 6749 §4.1.2.1) is the
+    // server being unavailable, not a refusal.
+    if (retryableStatus(err.response)) {
+      return unavailable(err.response.status, ASKING[phase], baseUrl, err);
+    }
     switch (err.error) {
       case "access_denied":
-        return new AuthError("denied", "The login was denied on the approval page.", {
-          cause: err,
-        });
+        return new AuthError("denied", "The login was denied on the approval page.", cause);
       case "expired_token":
-        return new AuthError("expired", "The login code expired before it was approved.", {
-          cause: err,
-        });
+        return new AuthError("expired", "The login code expired before it was approved.", cause);
       default:
         return new AuthError(
           "protocol",
           `${baseUrl} refused the request: ${sanitize(err.error)}${err.error_description ? ` (${sanitize(err.error_description)})` : ""}.`,
-          { cause: err },
+          cause,
         );
     }
   }
 
   if (err instanceof client.ClientError) {
     switch (err.code) {
+      case "OAUTH_TIMEOUT":
+        // openid-client's own per-request limit (`requestTimeoutMs`): no answer, in any phase.
+        return new AuthError(
+          "network",
+          `${baseUrl} did not answer within ${requestTimeoutMs / 1000} s. Check the connection and try again.`,
+          cause,
+        );
       case "OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED":
         return new AuthError(
           "insecure",
           `${baseUrl} publishes OAuth metadata for a different issuer, so it cannot be trusted.`,
-          { cause: err },
+          cause,
         );
       case "OAUTH_HTTP_REQUEST_FORBIDDEN":
       case "OAUTH_REQUEST_PROTOCOL_FORBIDDEN":
-        return new AuthError("insecure", `Refusing plain http to ${baseUrl}.`, { cause: err });
+        return new AuthError("insecure", `Refusing plain http to ${baseUrl}.`, cause);
       case "OAUTH_RESPONSE_IS_NOT_CONFORM":
-      case "OAUTH_RESPONSE_IS_NOT_JSON":
+      case "OAUTH_RESPONSE_IS_NOT_JSON": {
         if (phase === "discovery") return mapDiscoveryResponse(err, baseUrl, detail);
-        return new AuthError("protocol", `${baseUrl} answered unexpectedly (${detail}).`, {
-          cause: err,
-        });
+        const answer = responseOf(err);
+        if (answer && retryableStatus(answer))
+          return unavailable(answer.status, ASKING[phase], baseUrl, err);
+        return new AuthError("protocol", `${baseUrl} answered unexpectedly (${detail}).`, cause);
+      }
       default:
         return new AuthError(
           "protocol",
           `${baseUrl} sent a response that does not follow the OAuth specs (${detail}).`,
-          { cause: err },
+          cause,
         );
     }
   }
@@ -539,9 +610,7 @@ function mapError(err: unknown, phase: Phase, baseUrl: string): AuthError {
     err instanceof TypeError ||
     (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError"))
   ) {
-    return new AuthError("network", describeNetworkError(err, baseUrl), { cause: err });
+    return new AuthError("network", describeNetworkError(err, baseUrl), cause);
   }
-  return new AuthError("protocol", `Unexpected failure talking to ${baseUrl}: ${detail}.`, {
-    cause: err,
-  });
+  return new AuthError("protocol", `Unexpected failure talking to ${baseUrl}: ${detail}.`, cause);
 }

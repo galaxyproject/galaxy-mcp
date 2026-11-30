@@ -5,9 +5,11 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { discover as discoverWith, type DiscoverOptions } from "../../src/auth/oauth";
+import { abortReason } from "../../src/auth/abort";
+import { wasAnswered } from "../../src/auth/network";
 import { CLIENT_ID, type AuthServer, type BaseUrl } from "../../src/auth/types";
 import { startFakeGalaxy, useFakeGalaxies, type FakeGalaxy } from "../support/fake-galaxy";
-import { authErrorOf } from "./harness";
+import { authErrorOf, expectNoSecrets } from "./harness";
 
 /** Discovery with no floor on the poll interval: the fake asks for 10 ms, and the real floor is 1 s. */
 const discover = (baseUrl: BaseUrl, options: DiscoverOptions = {}) =>
@@ -65,6 +67,16 @@ describe("discover", () => {
     const e = await authErrorOf(discover(url()));
     expect(e.kind).toBe("network");
     expect(e.message).toContain("503");
+    // The proxy hint would be wrong for an answer.
+    expect(wasAnswered(e)).toBe(true);
+  });
+
+  it("is a network error that was answered, naming the status, when the metadata answers 502", async () => {
+    galaxy.setRedirect("/.well-known/oauth-authorization-server", "/x", 502);
+    const e = await authErrorOf(discover(url()));
+    expect(e.kind).toBe("network");
+    expect(e.message).toContain("502");
+    expect(wasAnswered(e)).toBe(true);
   });
 
   // `setRedirect` answers with any status, which is all these two need.
@@ -106,6 +118,8 @@ describe("discover", () => {
     expect(e.kind).toBe("network");
     expect(e.message).not.toContain("NODE_USE_ENV_PROXY");
     expect(e.message).toContain("NODE_EXTRA_CA_CERTS");
+    // Nothing answered, so the proxy hint fits.
+    expect(wasAnswered(e)).toBe(false);
   });
 });
 
@@ -430,6 +444,96 @@ describe("no request reaches another origin through a redirect", () => {
     );
     // No device code, token or key was sent to the other origin.
     expect(other.requests).toEqual([]);
+  });
+});
+
+/** The URL a `fetch` was given, whichever way it was given. */
+const urlOf = (input: Parameters<typeof fetch>[0]): string =>
+  input instanceof Request ? input.url : input.toString();
+
+/** A `fetch` that never answers a request whose URL ends with `suffix`, until the library's own timeout ends it. */
+const silentOn =
+  (suffix: string): typeof fetch =>
+  (input, init) => {
+    if (!urlOf(input).endsWith(suffix)) return fetch(input, init);
+    return new Promise((_resolve, reject) => {
+      const signal = init?.signal;
+      if (signal?.aborted) reject(abortReason(signal));
+      signal?.addEventListener(
+        "abort",
+        () => {
+          reject(abortReason(signal));
+        },
+        { once: true },
+      );
+    });
+  };
+
+// openid-client gives every request 30 s by default and reports a request that gets no answer as
+// `OAUTH_TIMEOUT`. That is the network not answering, in any phase, and not the server breaking the
+// protocol. These use a real timeout, a short one, because `AbortSignal.timeout` is not faked.
+describe("a request that gets no answer", () => {
+  beforeEach(async () => {
+    galaxy = await start();
+  });
+
+  const rows: [what: string, suffix: string, act: (server: AuthServer) => Promise<unknown>][] = [
+    ["the device authorization", "/oauth/device_authorization", (s) => s.startDeviceLogin()],
+    ["the revocation", "/oauth/revoke", (s) => s.revoke("fake-access-token-1")],
+  ];
+
+  it("is a network error, not a protocol one, at discovery", async () => {
+    const e = await authErrorOf(
+      discover(url(), {
+        fetch: silentOn("/.well-known/oauth-authorization-server"),
+        requestTimeoutMs: 100,
+      }),
+    );
+    expect(e.kind).toBe("network");
+    expect(e.message).toContain("did not answer within 0.1 s");
+    expect(wasAnswered(e)).toBe(false);
+  });
+
+  it.each(rows)("is a network error, not a protocol one, for %s", async (_what, suffix, act) => {
+    const server = await discover(url(), { fetch: silentOn(suffix), requestTimeoutMs: 100 });
+    const e = await authErrorOf(act(server));
+    expect(e.kind).toBe("network");
+    expect(e.message).toContain("did not answer within 0.1 s");
+    expect(wasAnswered(e)).toBe(false);
+    expectNoSecrets(e, galaxy.deviceCodes());
+  });
+});
+
+// A 5xx or 429 at any step is the server being unavailable: the network, and an answered one.
+describe("a server that answers 5xx", () => {
+  beforeEach(async () => {
+    galaxy = await start();
+  });
+
+  const bodies = [
+    ["an HTML page", "<html>Bad Gateway</html>"],
+    ["an OAuth error", JSON.stringify({ error: "temporarily_unavailable" })],
+  ] as const;
+
+  it.each(bodies)(
+    "is the network when the device authorization answers 503 with %s",
+    async (_w, body) => {
+      galaxy.setDeviceAuthorizationOverride({ status: 503, body });
+      const server = await discover(url());
+      const e = await authErrorOf(server.startDeviceLogin());
+      expect(e.kind).toBe("network");
+      expect(e.message).toContain("503");
+      expect(wasAnswered(e)).toBe(true);
+    },
+  );
+
+  it("is the network when the revocation answers 503", async () => {
+    const server = await discover(url());
+    galaxy.setRedirect("/oauth/revoke", "/x", 503);
+    const e = await authErrorOf(server.revoke("fake-access-token-1"));
+    expect(e.kind).toBe("network");
+    expect(e.message).toContain("503");
+    expect(wasAnswered(e)).toBe(true);
   });
 });
 
