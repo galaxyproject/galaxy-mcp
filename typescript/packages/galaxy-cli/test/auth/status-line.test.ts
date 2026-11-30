@@ -110,6 +110,35 @@ describe("approvalWait", () => {
     expect(screenOf(raw())).toEqual([""]);
   });
 
+  it("shows every second even when the code does not expire on a whole second", async () => {
+    // 10.4 s to live: the shown second changes 0.4 s in and every second after, so none is skipped.
+    const { wait, raw } = run(true, 10.4);
+    await vi.advanceTimersByTimeAsync(6000);
+    const shown = raw().match(/expires in 0:(\d\d)/g);
+    expect(shown).toEqual([
+      "expires in 0:10",
+      "expires in 0:09",
+      "expires in 0:08",
+      "expires in 0:07",
+      "expires in 0:06",
+      "expires in 0:05",
+      "expires in 0:04",
+    ]);
+    wait.stop();
+  });
+
+  it("shows the second after a whole number of seconds, with no gap", async () => {
+    const { wait, raw } = run(true, 10);
+    await vi.advanceTimersByTimeAsync(2600);
+    expect(raw().match(/expires in 0:(\d\d)/g)).toEqual([
+      "expires in 0:10",
+      "expires in 0:09",
+      "expires in 0:08",
+      "expires in 0:07",
+    ]);
+    wait.stop();
+  });
+
   it("leaves no timer behind once stopped, and stopping twice is harmless", async () => {
     const live = run(true, 600);
     live.wait.stop();

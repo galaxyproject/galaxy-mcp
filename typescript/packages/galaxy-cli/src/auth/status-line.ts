@@ -113,9 +113,14 @@ export function approvalWait(
     timers.add(timer);
   };
   if (status.live) {
+    // The next tick is aimed at a millisecond after the shown second changes, not a second after
+    // the last tick, so a timer that runs a little late never lets a second go by unshown. A code
+    // with a whole number of seconds left has no change to aim at, so its first wait is half a second.
     const tick = () => {
       status.show(text());
-      if (expiresAt.getTime() - now().getTime() > 0) later(TICK_MS, tick);
+      const left = expiresAt.getTime() - now().getTime();
+      const into = left % TICK_MS;
+      if (left > 0) later(into === 0 ? TICK_MS / 2 : into + 1, tick);
     };
     tick();
   } else {
