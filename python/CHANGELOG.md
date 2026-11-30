@@ -50,8 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in was `import_workflow_from_iwc`, so a workflow an agent wrote could not be run through
   the server (#228).
 - `invoke_workflow` takes `allow_tool_state_corrections`, Galaxy's own flag for running a
-  workflow whose steps carry upgrade messages, such as a parameter left unset that Galaxy
-  fills with its default. It defaults to false, as before (#228).
+  workflow whose steps carry upgrade messages, such as a step whose tool version changed.
+  Galaxy 26.2 and later no longer need it for a parameter that is only left unset
+  (galaxyproject/galaxy#24825); an older Galaxy does. It defaults to false, as before (#228).
 - `extract_workflow_from_history` turns jobs already run in a history into a stored
   workflow (`POST /api/workflows` with `from_history_id`), so a chain of tools can be invoked
   on other inputs with `invoke_workflow` instead of being re-run sample by sample. `job_ids`

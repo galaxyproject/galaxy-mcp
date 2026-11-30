@@ -156,7 +156,7 @@ const input = {
     .boolean()
     .default(DEFAULT_ALLOW_TOOL_STATE_CORRECTIONS)
     .describe(
-      "Let Galaxy fill in or correct tool state it would otherwise refuse with 'Workflow step has upgrade messages', e.g. a parameter a workflow written outside the editor leaves unset",
+      "Let Galaxy fill in or correct tool state it would otherwise refuse with 'Workflow step has upgrade messages'. Galaxy 26.2 and later give a parameter that is only left unset its default without this flag; it is still needed on an older Galaxy, and for a step whose tool version changed or whose stored value Galaxy has to replace",
   ),
   version: z
     .number()

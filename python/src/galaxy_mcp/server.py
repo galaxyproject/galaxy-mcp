@@ -5008,9 +5008,9 @@ def import_workflow(definition: dict[str, Any] | str, fill_defaults: bool = Fals
             same as a JSON object string, or Format2 YAML text (class: GalaxyWorkflow).
             Embedded user-defined tools are created if the user is allowed to.
         fill_defaults: Have Galaxy fill each tool parameter the definition leaves unset with
-            its default while storing it, so the stored workflow carries complete tool state;
-            without it, running the workflow may need allow_tool_state_corrections on
-            invoke_workflow for those parameters.
+            its default while storing it, so the stored workflow carries complete tool state.
+            Galaxy 26.2 and later fill them at run time anyway; an older Galaxy runs the
+            workflow without it only with allow_tool_state_corrections on invoke_workflow.
 
     Returns:
         GalaxyResult with Galaxy's record of the imported workflow in data, plus missing_tools:
@@ -5477,8 +5477,10 @@ def invoke_workflow(
                   'step_index|step_uuid' (recommended; matches get_workflow_input_template)
         parameters_normalized: Whether parameters are already in normalized format
         allow_tool_state_corrections: Let Galaxy fill in or correct tool state it would
-            otherwise refuse with "Workflow step has upgrade messages", e.g. a parameter a
-            workflow written outside the editor leaves unset
+            otherwise refuse with "Workflow step has upgrade messages". Galaxy 26.2 and later
+            give a parameter that is only left unset its default without this flag; it is
+            still needed on an older Galaxy, and for a step whose tool version changed or
+            whose stored value Galaxy has to replace
         version: Which stored version of the workflow to run (optional; the latest when
                 omitted). Versions are numbered from 0, oldest first -- the number
                 get_workflow_details reports as `version` and accepts back. Galaxy

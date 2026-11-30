@@ -15,7 +15,13 @@ carries `missing_tools`: the tools the stored workflow uses that this Galaxy doe
 back from its export. `json-object.ts` now holds `coerceJsonObject` and the object-or-string
 schema both workflow ops use.
 `invoke_workflow` takes `allowToolStateCorrections` (`allow_tool_state_corrections` on the wire)
-and now always sends it, false by default, as bioblend does for the Python server.
+and now always sends it, false by default, as bioblend does for the Python server. Galaxy 26.2 and
+later no longer need it for a parameter that is only left unset (galaxyproject/galaxy#24825); an
+older Galaxy does, and any Galaxy does for a step whose tool version changed.
+galaxy-cli hands a JSON flag that also takes a string over as text when it is not JSON, so
+`import_workflow --definition @wf.gxwf.yml` (or the YAML inline) imports Format2 YAML; a non-JSON
+`invoke_workflow --inputs` or `--params` is now refused with the field named (exit 64) instead of
+crashing with a `SyntaxError`.
 
 ### galaxy-cli installs a `gxy` command (#214)
 

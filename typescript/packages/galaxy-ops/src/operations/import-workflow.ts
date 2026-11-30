@@ -17,7 +17,7 @@ const input = {
     .boolean()
     .default(DEFAULT_FILL_DEFAULTS)
     .describe(
-      "Have Galaxy fill each tool parameter the definition leaves unset with its default while storing it, so the stored workflow carries complete tool state; without it, running the workflow may need allow_tool_state_corrections on invoke_workflow for those parameters.",
+      "Have Galaxy fill each tool parameter the definition leaves unset with its default while storing it, so the stored workflow carries complete tool state. Galaxy 26.2 and later fill them at run time anyway; an older Galaxy runs the workflow without it only with allow_tool_state_corrections on invoke_workflow.",
     ),
 };
 type In = { definition: JsonObjectArg; fillDefaults?: boolean };
