@@ -340,12 +340,12 @@ describe("transient failures", () => {
         start(controller) {
           controller.enqueue(new TextEncoder().encode("{"));
           signal.addEventListener(
-          "abort",
-          () => {
-            controller.error(signal.reason);
-          },
-          { once: true },
-        );
+            "abort",
+            () => {
+              controller.error(signal.reason);
+            },
+            { once: true },
+          );
         },
       });
       return Promise.resolve(
