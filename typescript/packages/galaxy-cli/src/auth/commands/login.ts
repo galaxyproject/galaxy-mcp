@@ -352,7 +352,17 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
   err(
     `Waiting for approval (code expires in ${formatCountdown(pending.expiresAt.getTime() - deps.now().getTime())})…`,
   );
-  const grant: TokenGrant = await pending.waitForApproval(signal);
+  let grant: TokenGrant;
+  try {
+    grant = await pending.waitForApproval(signal);
+  } catch (e) {
+    // A cancel is otherwise only "Cancelled." (the caller's catch). But an `AuthError` from the
+    // wait while the signal is aborted means the server issued a token that was refused, and what
+    // became of it (revoked, or still valid and to be revoked by hand) is something the person
+    // must see even though they cancelled.
+    if (e instanceof AuthError && signal.aborted) err(sanitize(e.message, { keepNewlines: true }));
+    throw e;
+  }
 
   // The server has issued a token. If it cannot be checked or kept, nothing local points at
   // it, so it would stay valid (an admin's too) until it expires: take it back.

@@ -239,6 +239,21 @@ describe("login (device flow)", () => {
       expect(h.store.putCalls).toEqual([]);
     });
 
+    // The client layer revokes a token it cannot use before it refuses it, and says what became of
+    // it. Login must not revoke again, or hide that message.
+    it("exits 76 with the refused-token message, and leaves the revoking to the client layer", async () => {
+      const h = harness();
+      const message =
+        "https://dev.galaxy.example.org issued an access token that this client cannot use. " +
+        "The token response had an unusable expires_in. The token was revoked.";
+      h.server.pending.outcome = new AuthError("protocol", message);
+      expect(await loginCommand({ host: HOST_ARG }, h.deps)).toBe(76);
+      expect(h.cap.err).toContain(message);
+      expect(h.cap.err).not.toContain("Cancelled");
+      expect(h.server.revoked).toEqual([]);
+      expect(h.store.putCalls).toEqual([]);
+    });
+
     // The same for what whoami or the store say once the token exists: the exit code follows the
     // kind, and the token is taken back whichever it was.
     it.each([
@@ -729,6 +744,25 @@ describe("cancelling with Ctrl-C", () => {
     });
     ac.abort();
     expectCancelled(h, await p);
+  });
+
+  // Ctrl-C can land as the token arrives. The client layer then revokes the token it cannot use
+  // and rejects with an `AuthError` saying what became of it, not with the abort reason. If that
+  // says the token is still valid, "Cancelled." alone would lose it.
+  it("still shows what became of a token the client refused as the cancel landed", async () => {
+    const h = harness();
+    const ac = new AbortController();
+    const message =
+      "https://dev.galaxy.example.org issued an access token that this client cannot use. " +
+      "The token response had an unusable expires_in. " +
+      "Revoking it failed, so revoke it in Galaxy's user preferences.";
+    h.server.pending.waitForApproval = async () => {
+      ac.abort();
+      throw new AuthError("protocol", message);
+    };
+    expectCancelled(h, await loginCommand({ host: HOST_ARG, signal: ac.signal }, h.deps));
+    expect(h.cap.err).toContain(`${message}\nCancelled.`);
+    expect(h.server.revoked).toEqual([]);
   });
 
   it("does nothing when the signal is already aborted", async () => {
