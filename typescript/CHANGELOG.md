@@ -78,7 +78,9 @@ approve it on, and stores the token it is given. `--with-token` still reads a pa
 
 No released Galaxy offers device login yet (it is being added in galaxyproject/galaxy#23645), so
 today `gxy auth login --host <url>` says "does not offer device login yet", exits 76 and prints the
-`--with-token` command to use instead. `--with-token` works on every Galaxy.
+`--with-token` command to use instead. A Galaxy whose proxy answers 5xx for the metadata path
+(usegalaxy.eu today) exits 69, with the same `--with-token` line. `--with-token` works on every
+Galaxy.
 
 Like `--with-token`, it takes its Galaxy only from `--host`, `--url` or `GALAXY_URL` in the
 environment, never from a stored login, `.env` or a profile: the token it gets is a new one, and goes
