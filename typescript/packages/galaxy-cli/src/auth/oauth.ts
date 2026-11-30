@@ -9,6 +9,7 @@ import {
   type AuthServer,
   type BaseUrl,
   type PendingDeviceLogin,
+  RefusedTokenError,
   type TokenGrant,
 } from "./types";
 import { abortReason } from "./abort";
@@ -35,7 +36,8 @@ export interface DiscoverOptions {
   /**
    * How long one request may take before it counts as unanswered. Default 30000, which is what
    * openid-client uses when it is not told otherwise; set here so it is ours to change. Mainly for
-   * tests, which use a few hundred milliseconds to see a request time out for real.
+   * tests, which use a few hundred milliseconds to see a request time out for real. A value that
+   * is not a positive finite number means the default, and see `requestTimeoutOf` for the rest.
    */
   requestTimeoutMs?: number;
 }
@@ -55,12 +57,22 @@ const MAX_RETRY_AFTER_S = 60;
 const MAX_TOKEN_LIFETIME_S = 10 * 365 * 24 * 3600;
 const DEFAULT_MIN_INTERVAL_MS = 1000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+/** The longest request limit we pass on: 2^31 - 1 ms, well inside what `AbortSignal.timeout` takes. */
+const MAX_REQUEST_TIMEOUT_MS = 2 ** 31 - 1;
 /**
  * How long revoking a token we refused to use may take. Its own limit, not the caller's signal:
  * the signal that cancelled the login must not cancel the revoke, and a server that never
  * answers must not hold up the error that tells the person the token exists.
  */
 const REFUSED_TOKEN_REVOKE_MS = 5000;
+/**
+ * How long reading a token response we are about to refuse may take, and the most of it we read.
+ * The body has normally arrived by then (the library read it to refuse it), so this only bounds a
+ * server that stalls or streams without end: a read that does not finish is a response with
+ * nothing to revoke, not a reason to hold up the error.
+ */
+const REFUSED_BODY_READ_MS = 2000;
+const REFUSED_BODY_MAX_BYTES = 1 << 20;
 /**
  * How many polls in a row may fail in a way that looks transient before the wait gives up. A real
  * blip is over in a few polls; a bug that throws the same `TypeError` every time is not, and
@@ -111,6 +123,89 @@ function guardedFetch(base: typeof fetch, signal: AbortSignal | undefined): type
   };
 }
 
+/**
+ * Where one wait keeps the token endpoint's latest 2xx response, as a clone nobody has read.
+ *
+ * Why it exists: when the server answers 2xx with a token and openid-client then refuses the
+ * response (an unknown `token_type`, a bad `expires_in`, an `id_token` that fails its checks), the
+ * token is live on the server and must be revoked (RFC 7009). Looking for it in the library's
+ * error would depend on where the library keeps the body, which differs by failure and by version
+ * (an `id_token` that fails oauth4webapi's claim checks carries no body at all). The fetch layer
+ * is ours, so the response is taken there instead, whatever the library goes on to do with it.
+ * The clone is never read unless a poll fails, so it cannot delay or stall the poll, and it is
+ * never attached to an error, so the tokens in it cannot leave through one.
+ */
+interface TokenCapture {
+  response?: Response;
+}
+
+/** Cancel and forget the captured response, so no tee'd stream outlives its poll. */
+function releaseCapture(capture: TokenCapture): void {
+  const held = capture.response;
+  capture.response = undefined;
+  held?.body?.cancel().catch(() => undefined);
+}
+
+/** `base`, keeping a clone of each 2xx answer to a POST to the token endpoint in `capture`. */
+function capturingTokenResponses(
+  base: typeof fetch,
+  tokenEndpoint: string,
+  capture: TokenCapture,
+): typeof fetch {
+  const endpoint = new URL(tokenEndpoint).href;
+  return async (input, init) => {
+    const response = await base(input, init);
+    const target = new URL(
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+    );
+    target.hash = "";
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    if (response.ok && method.toUpperCase() === "POST" && target.href === endpoint) {
+      releaseCapture(capture);
+      try {
+        capture.response = response.clone();
+      } catch {
+        /* a body that cannot be cloned cannot be read later either: nothing to revoke from */
+      }
+    }
+    return response;
+  };
+}
+
+/**
+ * The tokens in a captured token response, read with a short bound. RFC 6749 §5.1 says a token
+ * response is JSON, so one that is not (or does not finish arriving) has no token we can find,
+ * and nothing is revoked. Never throws, and never returns or logs the body itself.
+ */
+async function issuedTokensIn(capture: TokenCapture): Promise<IssuedTokens | undefined> {
+  const body = capture.response?.body;
+  if (!body) return undefined;
+  const reader = body.getReader();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    reader.cancel().catch(() => undefined);
+  }, REFUSED_BODY_READ_MS);
+  try {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (timedOut) return undefined;
+      if (done) break;
+      size += value.byteLength;
+      if (size > REFUSED_BODY_MAX_BYTES) return undefined;
+      chunks.push(value);
+    }
+    return tokensOfBody(JSON.parse(await new Blob(chunks).text()));
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+    reader.cancel().catch(() => undefined);
+  }
+}
+
 /** A 5xx or a 429: the server is there but cannot serve this now. */
 const retryableStatus = (r: Response | undefined): boolean =>
   r !== undefined && (r.status >= 500 || r.status === 429);
@@ -120,6 +215,60 @@ function responseOf(err: unknown): Response | undefined {
   if (err instanceof client.ResponseBodyError) return err.response;
   if (err instanceof client.ClientError && err.cause instanceof Response) return err.cause;
   return undefined;
+}
+
+/**
+ * The per-request limit to use, in whole milliseconds, from `DiscoverOptions.requestTimeoutMs`.
+ *
+ * openid-client takes seconds and turns them back into milliseconds for `AbortSignal.timeout`,
+ * which throws "delay is out of range" for anything that is not an integer: `1001 / 1000 * 1000` is
+ * `1000.9999999999999`, and 0.4, NaN and negatives fail the same way, while 0 would abort
+ * discovery at once and give every later request no limit at all. So:
+ *
+ * - not finite, or zero or less: the 30 s default;
+ * - otherwise whole milliseconds, at most 2^31 - 1, rounded up (never shorter than asked) to the
+ *   first value whose round trip through seconds is exact. It is within a few ms of the request
+ *   and always found, since every multiple of 1000 round-trips.
+ */
+function requestTimeoutOf(requested: number | undefined): number {
+  if (requested === undefined || !Number.isFinite(requested) || requested <= 0) {
+    return DEFAULT_REQUEST_TIMEOUT_MS;
+  }
+  let ms = Math.min(Math.ceil(requested), MAX_REQUEST_TIMEOUT_MS);
+  while (!Number.isInteger((ms / 1000) * 1000)) ms += 1;
+  return ms;
+}
+
+/**
+ * Whether a library error is the per-request time limit running out. That is `OAUTH_TIMEOUT` when
+ * the limit hit while waiting for the response head, but when it hits while the body is being read
+ * (a server that sends headers and then stalls) `response.json()` rejects with the `TimeoutError`
+ * and oauth4webapi wraps it as `OAUTH_PARSE_ERROR`, so the `TimeoutError` is looked for further
+ * down the cause chain. Our own aborts (the caller's signal, the code's deadline) are an
+ * `AbortError` and are dealt with before this is asked.
+ */
+function isRequestTimeout(err: unknown): boolean {
+  if (!(err instanceof client.ClientError)) return false;
+  if (err.code === "OAUTH_TIMEOUT") return true;
+  let e: unknown = err.cause;
+  for (let i = 0; i < 5 && e instanceof Error; i++) {
+    if (e instanceof DOMException && e.name === "TimeoutError") return true;
+    e = e.cause;
+  }
+  return false;
+}
+
+/**
+ * An error's message, safe to print and to keep. V8's `JSON.parse` errors quote the first bytes of
+ * the input (`Unexpected token 'd', "device_cod"... is not valid JSON`), and when a response body
+ * that is not JSON starts with a device code or a token, so would the message. Those are replaced
+ * by a fixed text; every other message we meet here is a fixed string of the library's or ours.
+ */
+function messageOf(err: Error): string {
+  if (err instanceof SyntaxError || /is not valid JSON/.test(err.message)) {
+    return "the response body is not valid JSON";
+  }
+  return sanitize(err.message);
 }
 
 /**
@@ -138,7 +287,7 @@ function responseOf(err: unknown): Response | undefined {
  */
 function causeOf(err: unknown, depth = 0): { cause?: Error } {
   if (!(err instanceof Error) || depth >= 5) return {};
-  const copy = new Error(sanitize(err.message), causeOf(err.cause, depth + 1));
+  const copy = new Error(messageOf(err), causeOf(err.cause, depth + 1));
   copy.name = sanitize(err.name);
   const { code } = err as { code?: unknown };
   if (typeof code === "string") Object.assign(copy, { code: sanitize(code) });
@@ -166,10 +315,11 @@ function transientDelayMs(err: unknown): number | undefined {
   if (err instanceof client.ResponseBodyError)
     return retryableStatus(err.response) ? retryAfter(err.response) : undefined;
   if (err instanceof client.ClientError) {
-    // openid-client's own per-request timeout arrives as this, not as a `TimeoutError`. RFC 8628
-    // §3.5: after a connection timeout the client MUST reduce its polling frequency, and
+    // openid-client's own per-request timeout, whether the head or the body was awaited (see
+    // `isRequestTimeout`); the library wraps it, so it never arrives as a bare `TimeoutError`. RFC
+    // 8628 §3.5: after a connection timeout the client MUST reduce its polling frequency, and
     // doubling the interval is RECOMMENDED; the backoff below already does that.
-    if (err.code === "OAUTH_TIMEOUT") return 0;
+    if (isRequestTimeout(err)) return 0;
     const response = err.cause instanceof Response ? err.cause : undefined;
     return retryableStatus(response) ? retryAfter(response) : undefined;
   }
@@ -180,7 +330,6 @@ function transientDelayMs(err: unknown): number | undefined {
     if (typeof code === "string" && /^(?:ERR_|OAUTH_)/.test(code)) return undefined;
     return isTlsError(err) ? undefined : 0;
   }
-  if (err instanceof Error && err.name === "TimeoutError") return 0;
   return undefined;
 }
 
@@ -239,7 +388,7 @@ export async function discover(
   const clientId = options.clientId || CLIENT_ID;
 
   const baseFetch = options.fetch ?? withUserAgent();
-  const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+  const requestTimeoutMs = requestTimeoutOf(options.requestTimeoutMs);
   let config: client.Configuration;
   try {
     config = await client.discovery(url, clientId, undefined, client.None(), {
@@ -294,39 +443,56 @@ export async function discover(
    * openid-client's functions take no signal: the only way into a request is the `fetch` the
    * configuration holds, and sharing one would let a Ctrl-C meant for the wait reach a revocation.
    */
-  const scoped = (signal: AbortSignal | undefined): client.Configuration => {
+  const scoped = (
+    signal: AbortSignal | undefined,
+    capture?: TokenCapture,
+  ): client.Configuration => {
     const c = new client.Configuration(meta, clientId, undefined, client.None());
-    c[client.customFetch] = guardedFetch(baseFetch, signal);
+    const guarded = guardedFetch(baseFetch, signal);
+    c[client.customFetch] =
+      capture && typeof meta.token_endpoint === "string"
+        ? capturingTokenResponses(guarded, meta.token_endpoint, capture)
+        : guarded;
     c.timeout = requestTimeoutMs / 1000;
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- as above: gated on loopback, and `guardedFetch` narrows it
     if (loopback) client.allowInsecureRequests(c);
     return c;
   };
 
-  const revoke: AuthServer["revoke"] = async (token, signal) => {
+  const revokeToken = async (
+    token: string,
+    hint: "access_token" | "refresh_token",
+    signal: AbortSignal | undefined,
+  ): Promise<void> => {
     if (!supportsRevocation) {
       throw new AuthError("unsupported", `${baseUrl} does not publish a revocation endpoint.`);
     }
     try {
       // RFC 7009 §2.1: the hint saves the server working out which kind of token this is. A
       // token that is already dead still gets a 200 (§2.2), so a late logout is not an error.
-      await client.tokenRevocation(scoped(signal), token, { token_type_hint: "access_token" });
+      await client.tokenRevocation(scoped(signal), token, { token_type_hint: hint });
     } catch (err) {
       if (signal?.aborted) throw signal.reason ?? err;
       throw mapError(err, "revoke", baseUrl, requestTimeoutMs);
     }
   };
+  const revoke: AuthServer["revoke"] = (token, signal) =>
+    revokeToken(token, "access_token", signal);
 
   /**
-   * A token the server issued and this client will not use: revoke it (RFC 7009), then say so.
-   * The person never sees it, so unless it is revoked it stays valid in their Galaxy account.
+   * Tokens the server issued and this client will not use: revoke them (RFC 7009), then say so.
+   * The person never sees them, so unless they are revoked they stay valid in their Galaxy account.
+   * The refresh token is revoked too: RFC 7009 §2 says servers MUST support revoking one, and it
+   * could mint a new access token.
    *
-   * The revoke has a deadline of its own and takes no signal from the caller: if a Ctrl-C ended
-   * the login, the token must still be taken back (see `AuthServer.revoke`). The error carries no
-   * cause and never the token itself.
+   * The revokes have a deadline of their own, shared, and take no signal from the caller: if a
+   * Ctrl-C ended the login, the tokens must still be taken back (see `AuthServer.revoke`). The
+   * error carries no cause and never a token: `reason` is one of our messages or the library's
+   * fixed strings (see `reasonOf`), never the response body, so it is not scrubbed for the tokens.
    */
-  const refuseToken = async (token: string, reason: string): Promise<AuthError> => {
-    const byHand = "revoke it in Galaxy's user preferences";
+  const refuseTokens = async (issued: IssuedTokens, reason: string): Promise<RefusedTokenError> => {
+    const several = issued.refreshToken !== undefined;
+    const byHand = `revoke ${several ? "them" : "it"} in Galaxy's user preferences`;
     let outcome: string;
     if (!supportsRevocation) {
       outcome = `${baseUrl} publishes no revocation endpoint, so ${byHand}.`;
@@ -335,18 +501,30 @@ export async function discover(
       const timer = setTimeout(() => {
         control.abort();
       }, REFUSED_TOKEN_REVOKE_MS);
-      try {
-        await revoke(token, control.signal);
-        outcome = "The token was revoked.";
-      } catch {
-        outcome = `Revoking it failed, so ${byHand}.`;
-      } finally {
-        clearTimeout(timer);
+      const targets: [name: string, token: string, hint: "access_token" | "refresh_token"][] = [
+        ["access token", issued.accessToken, "access_token"],
+      ];
+      if (issued.refreshToken !== undefined) {
+        targets.push(["refresh token", issued.refreshToken, "refresh_token"]);
       }
+      const settled = await Promise.allSettled(
+        targets.map(([, token, hint]) => revokeToken(token, hint, control.signal)),
+      );
+      clearTimeout(timer);
+      const failed = targets
+        .filter((_, i) => settled[i]!.status === "rejected")
+        .map(([name]) => name);
+      outcome =
+        failed.length === 0
+          ? several
+            ? "Both tokens were revoked."
+            : "The token was revoked."
+          : several
+            ? `Revoking the ${failed.join(" and the ")} failed, so ${byHand}.`
+            : `Revoking it failed, so ${byHand}.`;
     }
-    return new AuthError(
-      "protocol",
-      `${baseUrl} issued an access token that this client cannot use. ${sanitize(reason).split(token).join("[token]")} ${outcome}`,
+    return new RefusedTokenError(
+      `${baseUrl} issued ${several ? "tokens" : "an access token"} that this client cannot use. ${sanitize(reason)} ${outcome}`,
     );
   };
 
@@ -412,7 +590,8 @@ export async function discover(
           // flight rather than only the wait between two. `guardedFetch` adds it to the library's
           // own per-request timeout (`requestTimeoutMs`) and does not replace it: a poll that gets
           // no answer in that time fails as `OAUTH_TIMEOUT`, which is retried.
-          const poll = scoped(combined);
+          const capture: TokenCapture = {};
+          const poll = scoped(combined, capture);
           // RFC 8628 §3.5: poll every `interval` seconds (default 5), and 5 more for this and every
           // later poll after a `slow_down`. The loop is ours, not openid-client's, because its
           // waits ignore the signal for up to 5 s and its timers keep the process alive after a
@@ -460,11 +639,13 @@ export async function discover(
                   device_code: response.device_code,
                 });
               } catch (err) {
-                // A 2xx the library refused (an unknown `token_type`, say) can still hold a token
-                // the server has issued. That comes before the cancel and deadline checks: the
-                // token exists whatever the person did next.
-                const issued = issuedTokenIn(err);
-                if (issued !== undefined) throw await refuseToken(issued, reasonOf(err, issued));
+                // A 2xx the library refused (an unknown `token_type`, an `id_token` that fails its
+                // checks) can still hold a token the server has issued, whatever the library's
+                // error holds. It is read from the response captured at the fetch (`TokenCapture`)
+                // and comes before the cancel and deadline checks: the token exists whatever the
+                // person did next. A timed-out read has no complete body to find a token in.
+                const issued = isRequestTimeout(err) ? undefined : await issuedTokensIn(capture);
+                if (issued !== undefined) throw await refuseTokens(issued, reasonOf(err));
                 if (signal?.aborted) throw signal.reason ?? err;
                 if (deadline.aborted) throw expired(err);
                 if (
@@ -492,6 +673,9 @@ export async function discover(
                   Math.min(60_000, intervalMs * 2 ** failures),
                 );
                 continue;
+              } finally {
+                // On every path, success included, so no tee'd stream is held between polls.
+                releaseCapture(capture);
               }
               // Past here a token came back. If it cannot be used, it is revoked, not dropped: it
               // is a live credential the person never saw. `toGrant` is the one place that decides
@@ -499,9 +683,9 @@ export async function discover(
               try {
                 return toGrant(tokens, requested);
               } catch (err) {
-                const issued = tokens.access_token;
-                if (typeof issued !== "string" || !issued) throw err;
-                throw await refuseToken(
+                const issued = tokensOfBody(tokens);
+                if (issued === undefined) throw err;
+                throw await refuseTokens(
                   issued,
                   err instanceof AuthError ? err.message : "The token response could not be read.",
                 );
@@ -528,35 +712,44 @@ function briefReason(err: unknown): string {
         ? err.cause
         : undefined;
   if (response) return `HTTP ${response.status}`;
-  if (err instanceof Error)
-    return sanitize(err.cause instanceof Error ? err.cause.message : err.message);
+  // A body that stalled would otherwise be reported as the parse failure it caused.
+  if (isRequestTimeout(err)) return "no answer in time";
+  if (err instanceof Error) return messageOf(err.cause instanceof Error ? err.cause : err);
   return "unknown error";
 }
 
-/**
- * The access token in a token response that openid-client rejected, if there was one. When it
- * refuses a 2xx body (an unknown `token_type`, a bad `expires_in`) the whole body is in the
- * cause chain as `{ body }`, and the token in it has been issued whatever the library thought of
- * the rest. Error responses (`ResponseBodyError`) are not this: no token was issued.
- */
-function issuedTokenIn(err: unknown): string | undefined {
-  if (!(err instanceof client.ClientError)) return undefined;
-  let e: unknown = err;
-  for (let i = 0; i < 5 && e instanceof Error; i++) {
-    const { cause } = e;
-    const body = cause instanceof Error ? undefined : (cause as { body?: unknown } | null)?.body;
-    const token = (body as { access_token?: unknown } | null | undefined)?.access_token;
-    if (typeof token === "string" && token) return token;
-    e = cause;
-  }
-  return undefined;
+/** The tokens in a token response we are not going to use, which the server has issued all the same. */
+interface IssuedTokens {
+  accessToken: string;
+  /** RFC 6749 §5.1: the response may carry one too. */
+  refreshToken?: string;
 }
 
-/** Why openid-client rejected a token response, from its own messages, which hold no body. */
-function reasonOf(err: unknown, token: string): string {
-  const inner = err instanceof Error && err.cause instanceof Error ? err.cause.message : undefined;
-  const text = err instanceof Error ? `${err.message}${inner ? `: ${inner}` : ""}` : "";
-  return `The token response was refused (${text.split(token).join("[token]") || "no reason given"}).`;
+/** The tokens of a token response body: the access token (if any) and a non-empty refresh token. */
+function tokensOfBody(body: unknown): IssuedTokens | undefined {
+  const { access_token: access, refresh_token: refresh } = (body ?? {}) as {
+    access_token?: unknown;
+    refresh_token?: unknown;
+  };
+  if (typeof access !== "string" || !access) return undefined;
+  return {
+    accessToken: access,
+    ...(typeof refresh === "string" && refresh && refresh !== access
+      ? { refreshToken: refresh }
+      : {}),
+  };
+}
+
+/**
+ * Why openid-client rejected a token response, from its own messages. They are fixed strings that
+ * name the property at fault (`"response" body "expires_in" property must be a number`) and never
+ * hold the body, so nothing here can carry a token.
+ */
+function reasonOf(err: unknown): string {
+  const inner =
+    err instanceof Error && err.cause instanceof Error ? messageOf(err.cause) : undefined;
+  const text = err instanceof Error ? `${messageOf(err)}${inner ? `: ${inner}` : ""}` : "";
+  return `The token response was refused (${text || "no reason given"}).`;
 }
 
 function toGrant(tokens: client.TokenEndpointResponse, requested: string[]): TokenGrant {
@@ -612,6 +805,7 @@ function unavailable(status: number, what: string, baseUrl: string, err: unknown
       `${baseUrl} answered ${status} ${what}. It may be restarting; try again in a moment.`,
       causeOf(err),
     ),
+    status,
   );
 }
 
@@ -674,12 +868,14 @@ function mapError(
 ): AuthError {
   if (err instanceof AuthError) return err;
   // Server text reaches these messages (error texts, response excerpts), and they get printed.
-  const detail = sanitize(err instanceof Error ? err.message : String(err));
+  const detail = err instanceof Error ? messageOf(err) : sanitize(String(err));
   const cause = causeOf(err);
 
   if (err instanceof client.ResponseBodyError) {
-    // A 503 whose body is an OAuth error (`temporarily_unavailable`, RFC 6749 §4.1.2.1) is the
-    // server being unavailable, not a refusal.
+    // oauth4webapi reads an OAuth error body only for a 4xx, so the one retryable status that
+    // arrives here is 429. A 503 with an OAuth error body is `OAUTH_RESPONSE_IS_NOT_CONFORM` with
+    // the `Response` as its cause, and is handled below. Either way it is the server being
+    // unavailable, not a refusal.
     if (retryableStatus(err.response)) {
       return unavailable(err.response.status, ASKING[phase], baseUrl, err);
     }
@@ -698,14 +894,15 @@ function mapError(
   }
 
   if (err instanceof client.ClientError) {
+    // openid-client's own per-request limit (`requestTimeoutMs`): no complete answer, in any phase.
+    if (isRequestTimeout(err)) {
+      return new AuthError(
+        "network",
+        `${baseUrl} did not answer within ${requestTimeoutMs / 1000} s. Check the connection and try again.`,
+        cause,
+      );
+    }
     switch (err.code) {
-      case "OAUTH_TIMEOUT":
-        // openid-client's own per-request limit (`requestTimeoutMs`): no answer, in any phase.
-        return new AuthError(
-          "network",
-          `${baseUrl} did not answer within ${requestTimeoutMs / 1000} s. Check the connection and try again.`,
-          cause,
-        );
       case "OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED":
         return new AuthError(
           "insecure",

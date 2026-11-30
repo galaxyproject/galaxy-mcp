@@ -190,6 +190,19 @@ export class AuthError extends Error {
   }
 }
 
+/**
+ * What `waitForApproval` throws when the server issued a token this client refused (a response it
+ * cannot use). The tokens were revoked, or the message says to revoke them by hand, so a caller
+ * that is cancelled still has to show it: the person is told something they must act on. The kind
+ * is always `protocol`. It never carries the token, and never a cause.
+ */
+export class RefusedTokenError extends AuthError {
+  constructor(message: string) {
+    super("protocol", message);
+    this.name = "RefusedTokenError";
+  }
+}
+
 /** The user Galaxy says a token belongs to. */
 export interface WhoAmI {
   username: string;

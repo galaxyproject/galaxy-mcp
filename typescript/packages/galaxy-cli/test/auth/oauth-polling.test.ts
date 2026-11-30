@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { discover as discoverWith, type DiscoverOptions } from "../../src/auth/oauth";
 import type { BaseUrl, PendingDeviceLogin } from "../../src/auth/types";
 import { abortReason } from "../../src/auth/abort";
-import { wasAnswered } from "../../src/auth/network";
+import { answeredStatus, wasAnswered } from "../../src/auth/network";
 import { useFakeGalaxies, type FakeGalaxy } from "../support/fake-galaxy";
 import { authErrorOf, expectNoSecrets } from "./harness";
 
@@ -326,6 +326,33 @@ describe("transient failures", () => {
     expect(tokenRequests()).toBeGreaterThanOrEqual(2);
   });
 
+  // The same limit when the headers arrive and the body then stalls: `response.json()` rejects with
+  // the `TimeoutError`, which oauth4webapi wraps as a parse error (`OAUTH_PARSE_ERROR`). That is the
+  // network not answering, so it is retried like any other timeout and not a protocol failure.
+  it("retries a poll whose body stalls after the headers, then succeeds", async () => {
+    let stalled = 0;
+    const stalling: typeof fetch = (input, init) => {
+      if (!urlOf(input).endsWith("/oauth/token") || stalled > 0) return fetch(input, init);
+      stalled += 1;
+      const signal = init!.signal!;
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("{"));
+          signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+        },
+      });
+      return Promise.resolve(
+        new Response(body, { status: 200, headers: { "content-type": "application/json" } }),
+      );
+    };
+    const server = await discover(url(), { fetch: stalling, requestTimeoutMs: 150 });
+    const pending = await server.startDeviceLogin();
+    galaxy.approve(pending.userCode, { scopes: ["read"] });
+    await expect(pending.waitForApproval()).resolves.toMatchObject({ scopes: ["read"] });
+    expect(stalled).toBe(1);
+    expect(tokenRequests()).toBeGreaterThanOrEqual(1);
+  });
+
   it("keeps polling through a 500 with an OAuth error body", async () => {
     const server = await discover(url());
     const pending = await server.startDeviceLogin();
@@ -432,6 +459,7 @@ describe("transient failures", () => {
       expect(e.kind).toBe("network");
       expect(e.message).toContain("did not answer within 1.5 s");
       expect(wasAnswered(e)).toBe(false);
+      expect(answeredStatus(e)).toBeUndefined();
       expect(calls).toBe(10);
       expectNoSecrets(e, galaxy.deviceCodes());
     });
@@ -452,6 +480,7 @@ describe("transient failures", () => {
       expect(e.message).toContain("503");
       expect(e.message).toContain("10 polls");
       expect(wasAnswered(e)).toBe(true);
+      expect(answeredStatus(e)).toBe(503);
       expect(tokenRequests()).toBe(10);
       expectNoSecrets(e, galaxy.deviceCodes());
     });

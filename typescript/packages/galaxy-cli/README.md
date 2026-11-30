@@ -49,7 +49,7 @@ has it, paste an API key with `--with-token`, which works on every Galaxy today.
 
 ```bash
 printf %s "$KEY" | gxy auth login --host https://usegalaxy.org --with-token   # paste an API key (works on every Galaxy today)
-gxy auth login --host https://usegalaxy.org   # device flow: approve a one-time code in your browser
+gxy auth login --host https://usegalaxy.org   # device flow, once your Galaxy offers it: approve a one-time code in your browser
 gxy auth status                               # stored logins, checked against Galaxy
 gxy get_user                                  # operations use the stored login, no flags
 gxy auth token                                # print the stored token
@@ -66,8 +66,10 @@ gxy auth logout                               # revoke the token and delete it
 | `auth logout` | revoke the token where the server allows it (waiting at most 5 seconds), and delete the stored login |
 
 On a Galaxy that doesn't offer device login, `gxy auth login --host <url>` says it "does not offer
-device login yet" (exit 76) and prints the `--with-token` command to use instead. If you already
-have a key, pipe it in the same way: `printf %s "$KEY" | gxy auth login --host <url> --with-token`.
+device login yet" (exit 76) and prints the `--with-token` command to use instead. A Galaxy whose
+proxy answers 5xx for the metadata path (usegalaxy.eu today) exits 69, with the same `--with-token`
+line. If you already have a key, pipe it in the same way:
+`printf %s "$KEY" | gxy auth login --host <url> --with-token`.
 At a terminal, `--with-token` asks for the key without echoing it. If stdin is a terminal but stderr
 is redirected, where the prompt would go unseen, it refuses (exit 64) and asks you to pipe the key
 in. `--scopes` and `--no-browser` belong to the device flow, so with `--with-token` they are a usage

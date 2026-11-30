@@ -445,8 +445,8 @@ describe("auth, end to end", () => {
     expect(login.stderr).toMatch(/expired/);
   }, 30_000);
 
-  // The reviewer's case: a token response the client cannot use (`expires_in: 0`) while the token in it
-  // is live. The client takes it back before it refuses it, and login stores nothing.
+  // A token response the client cannot use (`expires_in: 0`) while the token in it is live. The
+  // client takes it back before it refuses it, and login stores nothing.
   test("revokes a token the client cannot use, exits 76 and stores nothing", async ({
     galaxy,
     run,
@@ -469,9 +469,52 @@ describe("auth, end to end", () => {
     const hosts = await readFile(join(configDir, "hosts.yml"), "utf8").catch(() => "");
     expect(hosts).not.toContain(galaxy.baseUrl);
     const status = await run(["auth", "status", "--host", galaxy.baseUrl]);
-    expect(status.exitCode).not.toBe(0);
-    expect(status.stderr).not.toContain("Logged in");
+    expect(status.exitCode).toBe(77);
+    expect(status.stderr).toContain("Not logged in");
     await expectTokenOnlyWhereAllowed(CANARY, { home, files: [], galaxy, transcript });
+  }, 30_000);
+
+  // Galaxy issues no `id_token`, so one that fails the library's checks is a refused response whose
+  // access and refresh tokens are live. The library's error holds no body for it; the client reads
+  // the response itself, so both are still taken back.
+  test("revokes the tokens of a response with an invalid id_token, exits 76 and stores nothing", async ({
+    galaxy,
+    run,
+    deviceLogin,
+    configDir,
+    home,
+    transcript,
+  }) => {
+    const refresh = "fake-canary-refresh-5c8e1d4a7b92";
+    const idToken = "fake-canary-id-token-not-a-jwt";
+    const login = await deviceLogin(galaxy, {
+      accessToken: CANARY,
+      tokenResponse: { id_token: idToken, refresh_token: refresh },
+    });
+    expect(login.exitCode, login.stderr).toBe(76);
+    expect(login.stderr).toContain("Both tokens were revoked.");
+    expect(login.stderr).not.toContain("Logged in");
+    expect(galaxy.issuedTokens()).toEqual([CANARY]);
+    const revoked = galaxy.requestsTo("/oauth/revoke").map((r) => {
+      const form = new URLSearchParams(r.body);
+      return [form.get("token"), form.get("token_type_hint")];
+    });
+    expect(revoked).toHaveLength(2);
+    expect(revoked).toEqual(
+      expect.arrayContaining([
+        [CANARY, "access_token"],
+        [refresh, "refresh_token"],
+      ]),
+    );
+    expect(galaxy.isTokenValid(CANARY)).toBe(false);
+    const hosts = await readFile(join(configDir, "hosts.yml"), "utf8").catch(() => "");
+    expect(hosts).not.toContain(galaxy.baseUrl);
+    const status = await run(["auth", "status", "--host", galaxy.baseUrl]);
+    expect(status.exitCode).toBe(77);
+    expect(status.stderr).toContain("Not logged in");
+    for (const secret of [CANARY, refresh, idToken]) {
+      await expectTokenOnlyWhereAllowed(secret, { home, files: [], galaxy, transcript });
+    }
   }, 30_000);
 
   // `--profile` and `--api-key` do not apply to login: refused with 64 before the key is read, so the
