@@ -210,6 +210,30 @@ describe("the Streamable HTTP server", () => {
     expect(res.headers["access-control-allow-methods"]).toBe("POST");
   });
 
+  it("builds each request's server from that request", async () => {
+    const seen: (string | undefined)[] = [];
+    const ctx = createGalaxyContext({ baseUrl: "http://galaxy.invalid", apiKey: "k" });
+    const own = await startHttpServer({
+      host: "127.0.0.1",
+      port: 0,
+      path: "/mcp",
+      allowedHosts: new Set(),
+      allowedOrigins: new Set(),
+      newServer: (req) => {
+        seen.push(req.headers.authorization);
+        return buildServer(ctx);
+      },
+    });
+    try {
+      const ownPort = (own.address() as AddressInfo).port;
+      const res = await raw(ownPort, { headers: { ...mcpHeaders, authorization: "Bearer caller-1" }, body: initialize });
+      expect(res.status).toBe(200);
+      expect(seen).toEqual(["Bearer caller-1"]);
+    } finally {
+      await new Promise<void>((done) => own.close(() => done()));
+    }
+  });
+
   it("reports a port that is already taken rather than serving on it", async () => {
     const attempt = startHttpServer({
       host: "127.0.0.1",
