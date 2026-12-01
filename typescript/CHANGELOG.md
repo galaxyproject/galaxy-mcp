@@ -173,8 +173,9 @@ exported `GALAXY_API_KEY` that shadows a stored login, a `.env` in use and the d
 `--api-key`), the stored logins and their expiry, whether the Galaxy answers (with TLS, proxy and
 redirect problems explained), the clock against the Galaxy's, and whether the key works. A warning or
 failure has a `Fix:` line, and the summary ends the report. Exit 0 with no failures (warnings
-allowed), 1 with any. `--json` prints the results as an array on stdout. It is read-only, never
-prompts, and its output is safe to paste into an issue apart from the Galaxy URL.
+allowed), 1 with any. `--json` prints the results as an array on stdout. It is read-only and
+asks nothing (a locked keyring may still show its own unlock prompt, which it waits on for 5 s at
+most), and its output is safe to paste into an issue apart from the Galaxy URL.
 
 A `hosts.yml` that other users can read is not tightened by `doctor`, as it is by the other commands
 on their next read: `doctor` reports it with the `chmod` to run.

@@ -30,9 +30,11 @@ export function registerDoctor(
         "logins and their expiry, whether the Galaxy answers (and how fast, and over what TLS), the",
         "clock against the Galaxy's, and whether the key works.",
         "",
-        "Read-only: it never logs in, writes, repairs a file or prompts. Exits 0 unless a check fails",
-        "(warnings are allowed), and 1 if one does. The output is safe to paste into an issue apart from",
-        "the Galaxy URL: it never prints a key or token, and paths under your home show as ~/.",
+        "Read-only: it never logs in, writes or repairs a file, and asks you nothing. A locked keyring may",
+        "still show its own unlock prompt: doctor does not wait for it past 5 s, and says if it was cut",
+        "off. Exits 0 unless a check fails (warnings are allowed), and 1 if one does. The output is safe",
+        "to paste into an issue apart from the Galaxy URL: it never prints a key or token, and paths",
+        "under your home show as ~/.",
       ].join("\n"),
     )
     .action(async (o: { host?: string; json?: boolean }) => {

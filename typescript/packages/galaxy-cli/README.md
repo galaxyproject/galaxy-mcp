@@ -281,7 +281,7 @@ rest:
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | Node.js (`node`)                   | The running Node against `engines` (>=22.19), and the platform.                                           |
 | Configuration (`config`)           | Which Galaxy and which key an operation would use, and where each came from, by the order under [Which key and which Galaxy an operation uses](#which-key-and-which-galaxy-an-operation-uses). Extra lines when an exported `GALAXY_API_KEY` or `--api-key` or `--profile` key shadows a stored login (`config.shadowed-login`), when a `.env` is used (`config.dotenv`), and for the deprecated `--api-key` (`config.api-key-flag`). |
-| Stored logins (`logins`)           | Each login's Galaxy, storage, method and expiry; a warning for one that has expired or expires within 24 hours, or whose token cannot be read from the keyring (it gives up after a few seconds, and never prompts). `GXY_NO_KEYRING` is respected. |
+| Stored logins (`logins`)           | Each login's Galaxy, storage, method and expiry; a warning for one that has expired or expires within 24 hours, or whose token cannot be read from the keyring (it waits at most 5 s for the keyring, which may still show its own unlock prompt, and carries on without it). `GXY_NO_KEYRING` is respected. |
 | Credential file (`credential-file`) | Whether `hosts.yml` and its directory are private to you. Unlike other commands, `doctor` does not tighten a loose mode: it tells you the `chmod`. |
 | Galaxy (`reach`)                   | `GET /api/version` with no key: the version, the round trip, and TLS, proxy and redirect problems, using the same wording as `auth login`. Plain `http://` to another machine is a warning (it is fine for one on this machine). |
 | Clock (`clock`)                    | The Galaxy's `Date` header against your clock; more than 60 s apart is a warning, since token expiry and TLS depend on it. |
@@ -295,7 +295,10 @@ several to check, the ids are suffixed with the host (`reach:usegalaxy.example.o
   is not an address, 130 for Ctrl-C.
 - **`--json`.** Prints an array of `{id, status, summary, detail?, fix?}` to stdout, where `status` is
   `ok`, `warn`, `fail` or `skip`. The exit code is the same.
-- **Read only.** It writes nothing, repairs nothing, logs in to nothing and never prompts.
+- **Read only.** It writes nothing, repairs nothing, logs in to nothing and asks you nothing. A locked
+  system keyring may still show its own unlock prompt while `doctor` reads a token from it, but
+  `doctor` does not wait for an answer past 5 s: it says the keyring did not answer, and goes on. Each
+  token is read once per run.
 - **Safe to paste.** The output is fit for a public issue apart from the Galaxy URL: it never prints
   a key, token or `Authorization` header (every key it handled is also scrubbed from the text,
   including base64 forms), and paths under your home show as `~/…`. A Galaxy URL's credentials and

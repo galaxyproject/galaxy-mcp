@@ -1,6 +1,7 @@
 /**
  * `doctor` only reads: it does not repair a `hosts.yml` that others can read (which `gxy auth` does
- * on its next read), write anything, or ask the keyring to prompt.
+ * on its next read) or write anything. It reads the keyring with the short, non-interactive limit
+ * (a locked keyring may still show its own unlock prompt, which doctor never answers).
  */
 import { chmod, readFile, stat, readdir } from "node:fs/promises";
 import { join } from "node:path";

@@ -26,9 +26,19 @@ describe("the doctor command", () => {
     const doctor = buildProgram().commands.find((c) => c.name() === "doctor")!;
     doctor.configureOutput({ writeOut: (s) => void (text += s) });
     doctor.outputHelp();
-    expect(text).toContain("safe to paste into an issue apart from");
-    expect(text).toContain("the Galaxy URL");
-    expect(text).toContain("Read-only");
+    const flat = text.replace(/\s+/g, " ");
+    expect(flat).toContain("safe to paste into an issue apart from the Galaxy URL");
+    expect(flat).toContain("Read-only");
+  });
+  it("does not claim the keyring is never asked: a locked one may show its own prompt, which doctor gives up on", () => {
+    let text = "";
+    const doctor = buildProgram().commands.find((c) => c.name() === "doctor")!;
+    doctor.configureOutput({ writeOut: (s) => void (text += s) });
+    doctor.outputHelp();
+    const flat = text.replace(/\s+/g, " ");
+    expect(flat).toContain("A locked keyring may still show its own unlock prompt");
+    expect(flat).toContain("does not wait for it past 5 s");
+    expect(flat).not.toMatch(/never (prompts|asks the keyring)|or prompts/);
   });
   it("builds its deps only when it runs, with the program's name, and sets the exit code", async () => {
     const h = doctorHarness({});

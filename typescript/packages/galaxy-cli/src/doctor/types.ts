@@ -33,7 +33,10 @@ export interface DoctorDeps {
   /** A monotonic clock in ms, for round-trip times. */
   monotonicMs(): number;
   fetch: typeof fetch;
-  /** Read only: it never repairs a loose `hosts.yml`, and never prompts for the keyring. */
+  /**
+   * Read only: it never repairs a loose `hosts.yml`, and a keyring read gives up after 5 s instead
+   * of waiting for a password (a locked keyring may still show its own unlock prompt meanwhile).
+   */
   store: CredentialStore;
   /** What the store said while it was read (an entry it skipped), kept for the report. */
   storeWarnings: string[];

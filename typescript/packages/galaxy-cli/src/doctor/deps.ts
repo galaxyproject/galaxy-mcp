@@ -13,8 +13,10 @@ const REQUEST_MS = 10_000;
 
 /**
  * The real wiring of `doctor`, built once per run. The store is read-only: its `hosts.yml` is never
- * repaired on read (`repair: false`), and its keyring is never asked to prompt (`interactive: false`),
- * so a locked one fails in 5 s where `auth` would wait a minute for a password.
+ * repaired on read (`repair: false`). Its keyring is read with `interactive: false`, which only gives
+ * up after 5 s where `auth` would wait a minute for a password. It does not stop a locked Secret
+ * Service from showing its own unlock dialog while that read lasts: doctor never answers it, and
+ * moves on when the 5 s are up.
  */
 export function createDoctorDeps(
   commandName: string,
