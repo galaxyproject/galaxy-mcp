@@ -196,13 +196,22 @@ Register-ArgumentCompleter -Native -CommandName '${name}' -ScriptBlock {
 
     $elements = @($commandAst.CommandElements | Where-Object { $_.Extent.StartOffset -lt $cursorPosition })
     if ($elements.Count -eq 0) { return }
+    # A word's value is what it says without its quotes, which is what the program should see.
     $words = @()
     foreach ($e in $elements) {
         if ($e -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $words += $e.Value }
         else { $words += $e.Extent.Text }
     }
     # The cursor is in the last element, or after a space that follows it: then the word is empty.
-    if ($elements[-1].Extent.EndOffset -lt $cursorPosition) { $words += '' }
+    # PowerShell hands over a word that is still being quoted with its quotes on (and a closing one
+    # it has added), so match nothing: take the value from the syntax tree, and remember the quote
+    # to put back around what is offered.
+    $quote = ''
+    $last = $elements[-1]
+    if ($last.Extent.EndOffset -lt $cursorPosition) { $words += '' }
+    elseif ($last -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $last.Extent.EndOffset -le $cursorPosition) {
+        if ($last.Extent.Text -match '^[''"]') { $quote = $last.Extent.Text[0] }
+    }
     else { $words[-1] = $wordToComplete }
 
     # Windows PowerShell 5.1 drops an empty argument unless it is passed as two quotes.
@@ -221,12 +230,22 @@ Register-ArgumentCompleter -Native -CommandName '${name}' -ScriptBlock {
         if (-not $description) { $description = $value }
         $type = if ($value.StartsWith('-')) { 'ParameterName' } else { 'ParameterValue' }
         $found = $true
-        [System.Management.Automation.CompletionResult]::new($value, $value, $type, $description)
+        # What goes on the line has to be one word to PowerShell: inside the quote the person
+        # opened, or in single quotes if it has a space or anything else PowerShell would read, or
+        # starts with an "@" and so would be read as a splat.
+        $text = $value
+        if ($quote -eq "'" -or ($quote -eq '' -and ($value -match '[\\s''"\\x60$;|&(){}<>,#]' -or ($value.StartsWith('@') -and -not $value.Contains('/'))))) {
+            $text = "'" + $value.Replace("'", "''") + "'"
+        }
+        elseif ($quote -eq '"') { $text = '"' + ($value -replace '([\x60"$])', '\x60$1') + '"' }
+        [System.Management.Automation.CompletionResult]::new($text, $value, $type, $description)
     }
     # A directive of 4 says there are no file names to offer, but PowerShell offers them when it
-    # gets nothing back. A word of its own, which is a space, is the only way to say "nothing".
+    # gets nothing back. The only way to say "nothing" is one candidate that changes nothing: the
+    # word as it stands, or a space when there is none.
     if (-not $found -and ($directive -band 4)) {
-        [System.Management.Automation.CompletionResult]::new(' ', ' ', 'ParameterValue', ' ')
+        $same = if ($wordToComplete -eq '') { ' ' } else { $wordToComplete }
+        [System.Management.Automation.CompletionResult]::new($same, $same, 'ParameterValue', ' ')
     }
 }
 `;

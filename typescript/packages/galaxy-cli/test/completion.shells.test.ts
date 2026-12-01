@@ -94,8 +94,7 @@ const CASES: Case[] = [
 // The files are listed by the shell, so what it calls them differs (`./payload.txt` in PowerShell).
 const FILE_CASES = {
   positional: { line: "gxy upload_file ", words: ["gxy", "upload_file", ""] },
-  // A path with a directory in it: PowerShell reads `@name` as a splat and `@./x` as two words, so
-  // a person there quotes the value, and only this form reaches the script as one word.
+  // A path with a directory in it, which PowerShell lets through unquoted (`@name` alone is a splat).
   atFile: { line: "gxy invoke_workflow wf --inputs @data/inp", words: ["gxy", "invoke_workflow", "wf", "--inputs", "@data/inp"] },
 };
 
@@ -465,6 +464,58 @@ foreach ($c in @(${lines.map(([id, line]) => `[pscustomobject]@{ id = '${id}'; l
     ]);
     expect(got.get("file")!.values.some((v) => v.endsWith("payload.txt"))).toBe(true);
     expect(noSpaceOnly(got.get("unknown")!.values)).toEqual([]);
+  });
+
+  it.skipIf(!ok)("completes a word that starts with a quote, and quotes what it offers the same way", async () => {
+    const got = await run("gxy", [
+      ["single", "gxy 'au"],
+      ["double", 'gxy "au'],
+      ["flag", "gxy get_user '--for"],
+      ["atSingle", "gxy invoke_workflow wf --inputs '@data/inp"],
+      ["atDouble", 'gxy invoke_workflow wf --inputs "@data/inp'],
+      ["atSpace", "gxy invoke_workflow wf --inputs '@sp/a"],
+      ["atSpaceDouble", 'gxy invoke_workflow wf --inputs "@sp/a'],
+      ["atFlat", "gxy invoke_workflow wf --inputs '@pay"],
+      ["after", "gxy get_histories --name 'my history' --q"],
+    ]);
+    expect(got.get("single")!.values).toEqual(["'auth'"]);
+    expect(got.get("double")!.values).toEqual(['"auth"']);
+    expect(got.get("flag")!.values).toEqual(["'--format'"]);
+    expect(got.get("atSingle")!.values.sort()).toEqual(["'@data/inputs-dir/'", "'@data/inputs.json'"]);
+    expect(got.get("atDouble")!.values.sort()).toEqual(['"@data/inputs-dir/"', '"@data/inputs.json"']);
+    expect(got.get("atSpace")!.values).toEqual(["'@sp/a b.json'"]);
+    expect(got.get("atSpaceDouble")!.values).toEqual(['"@sp/a b.json"']);
+    expect(got.get("atFlat")!.values).toEqual(["'@payload.txt'"]);
+    expect(got.get("after")!.values).toEqual(["--quiet"]);
+  });
+
+  // PowerShell reads an unquoted `@name` as splatting. These are the forms it lets through, and
+  // the one it doesn't, as `gxy invoke_workflow --help` and the README say.
+  it.skipIf(!ok)("lists @files in the forms PowerShell lets reach the script", async () => {
+    const got = await run("gxy", [
+      ["lone", "gxy invoke_workflow wf --inputs @"],
+      ["dirName", "gxy invoke_workflow wf --inputs @data/inp"],
+      ["equals", "gxy invoke_workflow wf --inputs=@data/inp"],
+      ["quotedBare", "gxy invoke_workflow wf --inputs '@d"],
+      ["bareName", "gxy invoke_workflow wf --inputs @d"],
+    ]);
+    expect(got.get("lone")!.values).toContain("@data/");
+    // A name with nothing after the "@" but a name is a splat, so it is quoted when it is offered.
+    expect(got.get("lone")!.values).toContain("'@payload.txt'");
+    expect(got.get("dirName")!.values.sort()).toEqual(["@data/inputs-dir/", "@data/inputs.json"]);
+    expect(got.get("equals")!.values.sort()).toEqual(["--inputs=@data/inputs-dir/", "--inputs=@data/inputs.json"]);
+    expect(got.get("quotedBare")!.values).toContain("'@data/'");
+    // The one that does not work: PowerShell completes variable names and never calls the script.
+    expect(got.get("bareName")!.values).not.toContain("@data/");
+  });
+
+  it.skipIf(!ok)("leaves a word it has nothing for as it is, rather than replacing it with a space", async () => {
+    const got = await run("gxy", [
+      ["free", "gxy get_histories --name fo"],
+      ["quoted", "gxy get_histories --name 'fo"],
+    ]);
+    expect(got.get("free")!.values).toEqual(["fo"]);
+    expect(got.get("quoted")!.values).toEqual(["'fo'"]);
   });
 
   it.skipIf(!ok)("lists @files", async () => {
