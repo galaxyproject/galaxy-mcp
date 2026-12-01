@@ -80,7 +80,8 @@ function variantsOf(secret: string): string[] {
  * digits, with or without something next to them), a JWT, and a `Bearer` or `Basic` credential.
  */
 const SHAPES: [pattern: RegExp, replacement: string][] = [
-  [/\b(Bearer|Basic)\s+[^\s"',;]+/gi, `$1 ${MASK}`],
+  [/\b(Bearer)\s+[^\s"',;]+/gi, `$1 ${MASK}`],
+  [/\bBasic\s+[A-Za-z0-9+/_-]{8,}={0,2}(?![A-Za-z0-9+/=_-])/g, `Basic ${MASK}`],
   [/eyJ[\w-]+\.[\w-]+\.[\w-]*/g, MASK],
   [/[0-9a-f]{32,}/gi, MASK],
 ];
@@ -358,8 +359,7 @@ export function debugStore(inner: CredentialStore, debug: Debug): CredentialStor
       return timed(
         `put ${login.baseUrl} (${login.method} login${why.length ? `, ${why.join(", ")}` : ""})`,
         () => inner.put(login, opts),
-        (r: PutResult) =>
-          `stored in the ${r.storage}${r.warning ? `; warning: ${r.warning.slice(0, 300)}` : ""}`,
+        (r: PutResult) => `stored in the ${r.storage}${r.warning ? "; with a warning" : ""}`,
       );
     },
     preflight: (baseUrl) =>
@@ -429,11 +429,11 @@ export function debugKeyring(inner: KeyringBackend, debug: Debug): KeyringBacken
 /** `whoami` with the token registered before it is sent anywhere, and a line for the answer. */
 export function debugWhoami(inner: AuthDeps["whoami"], debug: Debug): AuthDeps["whoami"] {
   if (!debug.enabled) return inner;
-  return async (baseUrl, token, signal) => {
+  return async (baseUrl, token, ...rest) => {
     debug.register(token);
     const end = debug.begin("whoami", baseUrl);
     try {
-      const who = await inner(baseUrl, token, signal);
+      const who = await inner(baseUrl, token, ...rest);
       end(`accepted${who.isAdmin ? " (admin)" : ""}`);
       return who;
     } catch (e) {
@@ -464,7 +464,8 @@ const SETTINGS = [
 export function describeEnvironment(
   env: Record<string, string | undefined>,
   version: string,
+  program = "gxy",
 ): string {
   const set = SETTINGS.filter((name) => env[name]);
-  return `gxy ${version}, node ${process.version}, ${process.platform}/${process.arch}; set: ${set.length ? set.join(", ") : "none of the settings that matter"}`;
+  return `${program} ${version}, node ${process.version}, ${process.platform}/${process.arch}; set: ${set.length ? set.join(", ") : "none of the settings that matter"}`;
 }

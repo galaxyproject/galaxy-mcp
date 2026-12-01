@@ -38,7 +38,7 @@ export function createAuthDeps(
   const stderr = runtime.stderr ?? process.stderr;
   const interactive = isTty(stdin) && isTty(stderr);
   const debug = createDebug(env, stderr);
-  debug.log("start", describeEnvironment(env, version));
+  debug.log("start", describeEnvironment(env, version, commandName));
   // The keyring's unlock prompt is a dialog (or a pinentry) that a person can answer whatever stdin
   // is, so what decides whether to wait for one is whether they can see the "waiting" notice:
   // stderr. `gxy auth login --with-token` with a piped key still gets the long wait.

@@ -21,7 +21,7 @@ import {
 import { KeyringStore } from "../../src/auth/keyring-store";
 import { FileStore } from "../../src/auth/file-store";
 import { CombinedStore } from "../../src/auth/store";
-import { AuthError } from "../../src/auth/types";
+import { AuthError, type AuthDeps } from "../../src/auth/types";
 import { canRedraw } from "../../src/auth/status-line";
 import { FakeKeyring, FakeStore, fakeLogin, useTempDir, HOST } from "./harness";
 import { join } from "node:path";
@@ -209,6 +209,9 @@ describe("the scrubber", () => {
     expect(s.mask("authorization: Bearer abc.def-123")).toBe("authorization: Bearer [masked]");
     expect(s.mask("authorization: bearer   xyz")).toBe("authorization: bearer [masked]");
     expect(s.mask("authorization: Basic dXNlcjpwYXNz")).toBe("authorization: Basic [masked]");
+    expect(s.mask("Some basic checks, and Basic auth failed")).toBe(
+      "Some basic checks, and Basic auth failed",
+    );
     expect(s.mask("id_token eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0.sig")).toBe("id_token [masked]");
   });
 
@@ -289,6 +292,28 @@ describe("describeEnvironment", () => {
     expect(line).not.toContain("secret-dir");
     expect(line).not.toContain("pw");
     expect(line).not.toContain(SECRET);
+  });
+});
+
+describe("describeEnvironment's program name", () => {
+  it("names the program that was run", () => {
+    expect(describeEnvironment({}, "1.2.3", "galaxy-cli")).toContain("galaxy-cli 1.2.3");
+    expect(describeEnvironment({}, "1.2.3")).toContain("gxy 1.2.3");
+  });
+});
+
+describe("debugWhoami", () => {
+  it("passes every argument on, hooks included", async () => {
+    const seen: unknown[][] = [];
+    const inner = (async (...args: unknown[]) => {
+      seen.push(args);
+      return { username: "u" };
+    }) as unknown as AuthDeps["whoami"];
+    const l = logger();
+    const hooks = { onSlowRequest: () => {} };
+    const signal = new AbortController().signal;
+    await debugWhoami(inner, l.debug)("http://x" as never, "tok_abcdefgh", signal, hooks);
+    expect(seen).toEqual([["http://x", "tok_abcdefgh", signal, hooks]]);
   });
 });
 
@@ -505,9 +530,8 @@ describe("storage lines", () => {
     await store.put(fakeLogin({ token: SECRET }));
     const text = l.text();
     expect(text).toMatch(/keyring: set -> failed: Error/);
-    expect(text).toMatch(
-      /store: put .* -> stored in the file; warning: No system keyring available/,
-    );
+    expect(text).toMatch(/store: put .* -> stored in the file; with a warning/);
+    expect(text).not.toContain("No system keyring available");
     expect(text).toContain("file: write ~/cfg/hosts.yml -> ok");
     expect(text).toContain("file: read ~/cfg/hosts.yml -> ok");
     expect(text).not.toContain(SECRET);

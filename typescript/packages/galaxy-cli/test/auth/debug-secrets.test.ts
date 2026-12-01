@@ -636,7 +636,7 @@ describe("the trace of an approved login and of a 503 retry", () => {
       /^http: GET BASE\/api\/users\/current -> 200, content-type=application\/json/,
       /^whoami: BASE -> accepted \(N ms\)$/,
       /^file: write DIR\/cfg\/hosts\.yml -> ok \(N ms\)$/,
-      /^store: put BASE \(device login\) -> stored in the file; warning: GXY_NO_KEYRING is set; token saved in plain text at DIR\/cfg\/hosts\.yml/,
+      /^store: put BASE \(device login\) -> stored in the file; with a warning \(N ms\)$/,
     ];
     let from = 0;
     for (const re of wanted) {
