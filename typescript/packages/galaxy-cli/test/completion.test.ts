@@ -236,6 +236,51 @@ describe("completion engine: files", () => {
       ]);
     });
 
+    // The platform is passed in, so these run on any host. A Linux directory can have a backslash in
+    // its name, and that is what lets a Windows-style path reach real entries here.
+    describe("a backslash as the separator", () => {
+      const at = (platform: NodeJS.Platform, partial: string) =>
+        complete(buildProgram({ invokedAs: "gxy" }), ["invoke_workflow", "wf", "--inputs", partial], platform).candidates.map(
+          (c) => c.value,
+        );
+      const bs = process.platform === "win32" ? it.skip : it;
+      const stem = () => `@${dir}/win\\data\\`;
+      beforeAll(() => {
+        if (process.platform === "win32") return;
+        mkdirSync(join(dir, "win\\data\\"));
+        writeFileSync(join(dir, "win\\data\\", "inputs.json"), "{}");
+        mkdirSync(join(dir, "win\\data\\", "inputs-dir"));
+      });
+
+      bs("completes after a backslash on win32 and keeps it", () => {
+        expect(at("win32", `${stem()}inp`)).toEqual([`${stem()}inputs-dir\\`, `${stem()}inputs.json`]);
+      });
+
+      bs("keeps a slash when that is what was typed, on win32 too", () => {
+        expect(at("win32", `@${dir}/in`).every((v) => !v.includes("\\"))).toBe(true);
+        expect(at("win32", `@${dir}/inputs-d`)).toEqual([`@${dir}/inputs-dir/`]);
+      });
+
+      bs("uses the last separator when both are mixed", () => {
+        expect(at("win32", `@${dir}/win\\data\\inputs.`)).toEqual([`${stem()}inputs.json`]);
+      });
+
+      bs("does not read a backslash as a separator elsewhere", () => {
+        expect(at("linux", `${stem()}inp`)).toEqual([]);
+        expect(at("darwin", `${stem()}inp`)).toEqual([]);
+      });
+
+      bs("takes a backslash after the flag's equals sign and counts it as a directory end", () => {
+        const got = complete(
+          buildProgram({ invokedAs: "gxy" }),
+          ["invoke_workflow", "wf", `--inputs=${stem()}inputs-d`],
+          "win32",
+        );
+        expect(got.candidates.map((c) => c.value)).toEqual([`--inputs=${stem()}inputs-dir\\`]);
+        expect(got.directive).toBe(DIRECTIVE_NO_FILE | DIRECTIVE_NO_SPACE);
+      });
+    });
+
     it("narrows by the part of the name typed, and shows hidden files for a leading dot", () => {
       expect(values("invoke_workflow", "wf", "--inputs", `@${dir}/in`)).toHaveLength(3);
       expect(values("invoke_workflow", "wf", "--inputs", `@${dir}/inputs.`)).toEqual([`@${dir}/inputs.json`]);

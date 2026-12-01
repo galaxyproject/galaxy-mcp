@@ -55,12 +55,20 @@ function takesValue(o: Option): boolean {
   return Boolean(o.required || o.optional);
 }
 
-/** Entries of a directory for `@path` completion, or none if it can't be listed. */
-function listPaths(partial: string): string[] {
-  const slash = partial.lastIndexOf("/");
-  const dir = slash >= 0 ? partial.slice(0, slash + 1) : "";
-  const base = partial.slice(slash + 1);
-  const real = dir.replace(/^~(?=\/|$)/, homedir()) || ".";
+/**
+ * Entries of a directory for `@path` completion, or none if it can't be listed. On Windows a
+ * backslash separates directories as well as a slash, and what is offered keeps the one the
+ * person typed (a slash when they typed neither).
+ */
+function listPaths(partial: string, platform: NodeJS.Platform): string[] {
+  const windows = platform === "win32";
+  const isSep = (c: string | undefined) => c === "/" || (windows && c === "\\");
+  let cut = -1;
+  for (let i = partial.length - 1; i >= 0 && cut < 0; i--) if (isSep(partial[i])) cut = i;
+  const dir = cut >= 0 ? partial.slice(0, cut + 1) : "";
+  const base = partial.slice(cut + 1);
+  const sep = cut >= 0 ? partial[cut]! : "/";
+  const real = dir.replace(windows ? /^~(?=[\\/]|$)/ : /^~(?=\/|$)/, homedir()) || ".";
   let entries;
   try {
     entries = readdirSync(real, { withFileTypes: true });
@@ -74,18 +82,18 @@ function listPaths(partial: string): string[] {
     let isDir = e.isDirectory();
     if (!isDir && e.isSymbolicLink()) {
       try {
-        isDir = statSync(`${real}${real.endsWith("/") ? "" : "/"}${e.name}`).isDirectory();
+        isDir = statSync(`${real}${isSep(real.slice(-1)) ? "" : "/"}${e.name}`).isDirectory();
       } catch {
         // a dangling link is a file as far as completion goes
       }
     }
-    out.push(`${dir}${e.name}${isDir ? "/" : ""}`);
+    out.push(`${dir}${e.name}${isDir ? sep : ""}`);
   }
   return out.sort();
 }
 
 /** What a value of this kind can be, for a word the person has typed `typed` of. */
-function valueCompletion(hint: ValueHint | undefined, typed: string, lead = ""): Completion {
+function valueCompletion(hint: ValueHint | undefined, typed: string, lead: string, platform: NodeJS.Platform): Completion {
   if (!hint) return NOTHING;
   if (hint.kind === "file") return FILES;
   if (hint.kind === "values") {
@@ -94,11 +102,11 @@ function valueCompletion(hint: ValueHint | undefined, typed: string, lead = ""):
   }
   // at-file: only an `@` says it is a path, and what follows is the path to complete.
   if (!typed.startsWith("@")) return NOTHING;
-  const candidates = listPaths(typed.slice(1)).map((p) => ({ value: `${lead}@${p}` }));
+  const candidates = listPaths(typed.slice(1), platform).map((p) => ({ value: `${lead}@${p}` }));
   // A directory is not the end of the word, so no space after it, nor after several candidates
   // (the shell inserts what they share). One file is the end of the word, so the shell may add one.
   const [only] = candidates;
-  const done = candidates.length === 1 && only !== undefined && !only.value.endsWith("/");
+  const done = candidates.length === 1 && only !== undefined && !/[\\/]$/.test(only.value);
   return { candidates, directive: done ? DIRECTIVE_NO_FILE : DIRECTIVE_NO_FILE | DIRECTIVE_NO_SPACE };
 }
 
@@ -108,7 +116,7 @@ function valueCompletion(hint: ValueHint | undefined, typed: string, lead = ""):
  * after a space. It is a walk over the commander tree and nothing else: no action runs, and nothing
  * reads the config, the keyring or the network.
  */
-export function complete(program: Command, words: readonly string[]): Completion {
+export function complete(program: Command, words: readonly string[], platform: NodeJS.Platform = process.platform): Completion {
   if (words.length === 0) return NOTHING;
   const typed = words[words.length - 1] ?? "";
   const before = words.slice(0, -1);
@@ -186,10 +194,10 @@ export function complete(program: Command, words: readonly string[]): Completion
     const eq = typed.indexOf("=");
     const opt = findOption(cmd, typed.slice(0, eq));
     if (!opt || !takesValue(opt)) return NOTHING;
-    return valueCompletion(hintFor(opt), typed.slice(eq + 1), typed.slice(0, eq + 1));
+    return valueCompletion(hintFor(opt), typed.slice(eq + 1), typed.slice(0, eq + 1), platform);
   }
   // The value of the flag before this word.
-  if (pending) return valueCompletion(hintFor(pending), typed);
+  if (pending) return valueCompletion(hintFor(pending), typed, "", platform);
 
   if (typed.startsWith("-")) {
     const candidates: Candidate[] = [];
@@ -205,7 +213,7 @@ export function complete(program: Command, words: readonly string[]): Completion
     return { candidates: candidates.filter(startsWith(typed)).sort(byValue), directive: DIRECTIVE_NO_FILE };
   }
 
-  if (repeating) return valueCompletion(hintFor(repeating), typed);
+  if (repeating) return valueCompletion(hintFor(repeating), typed, "", platform);
 
   if (helping) return subcommands(cmd, typed, false);
   if (positionals === 0 && cmd.commands.length > 0) return subcommands(cmd, typed, true);
@@ -214,7 +222,7 @@ export function complete(program: Command, words: readonly string[]): Completion
   const args = cmd.registeredArguments;
   const last = args[args.length - 1];
   const target = args[positionals] ?? (last?.variadic ? last : undefined);
-  return target ? valueCompletion(hintFor(target), typed) : NOTHING;
+  return target ? valueCompletion(hintFor(target), typed, "", platform) : NOTHING;
 }
 
 function byValue(a: Candidate, b: Candidate): number {
