@@ -4,8 +4,9 @@
  * is compared with what the engine should have said.
  *
  * What each shell lets a script test do without a terminal:
- * - bash: set COMP_WORDS and COMP_CWORD as bash does, and call the completion function. `compopt`
+ * - bash: set COMP_LINE and COMP_POINT as bash does, and call the completion function. `compopt`
  *   only works inside a real completion, so it is replaced by a function that records its calls.
+ *   What readline then does with the reply is checked separately, in a pseudo-terminal.
  * - zsh: set `words`, `CURRENT` and `PREFIX` as the completion system does and call the function,
  *   with `_describe` and `_files` replaced by functions that print what they were given. That
  *   covers the script and not zsh's own matching; it was also run in a real terminal (a
@@ -19,6 +20,7 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { execa } from "execa";
 import { buildBins } from "./support/gxy-bins";
 
@@ -45,7 +47,7 @@ interface Case {
   id: string;
   /** The line as typed, for the shells that take one. */
   line: string;
-  /** The words as bash's COMP_WORDS has them: split at `=`, quotes kept. */
+  /** The words as the shells that take words (zsh) have them, quotes kept. */
   words: string[];
   /** What should be offered, as a set. A function is a check on the list. */
   expect: string[] | ((got: string[]) => void);
@@ -123,16 +125,24 @@ const env = () => ({ ...process.env, PATH: `${bin}:${process.env.PATH}`, TERM: "
 
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
+/** What bash starts with: `bash --norc -i` shows exactly this. It has `@`, which readline treats specially. */
+const BASH_WORDBREAKS = `$' \\t\\n"\\'@><=;|&(:'`;
+/** The same without `@`, as a person's own setting or another distribution's may be. */
+const BASH_WORDBREAKS_NO_AT = `$' \\t\\n"\\'><=;|&(:'`;
+
 describe(title("bash"), () => {
   const ok = installed("bash");
-  const driver = (name: string) => `
+  const driver = (name: string, breaks: string) => `
 source <(${name} completion bash)
 COMPOPTS=()
 compopt() { COMPOPTS+=("$*"); }
 drive() {
-  local id=$1; shift
-  COMP_WORDS=("$@"); COMP_CWORD=$(($# - 1)); COMP_LINE="$*"; COMP_POINT=\${#COMP_LINE}
-  COMP_WORDBREAKS=$' \\t\\n"\\'><=;|&(:'
+  local id=$1 line=$2 point=\${3:-\${#2}}
+  # bash sets COMP_LINE and COMP_POINT to the command and the cursor in it. The script reads those
+  # and not COMP_WORDS, which is cut at every character in COMP_WORDBREAKS.
+  COMP_LINE=$line; COMP_POINT=$point
+  COMP_WORDS=($line); COMP_CWORD=$((\${#COMP_WORDS[@]} - 1)); [[ $line == *' ' ]] && COMP_CWORD=\${#COMP_WORDS[@]}
+  COMP_WORDBREAKS=${breaks}
   COMPREPLY=(); COMPOPTS=()
   _${name.replace(/[^A-Za-z0-9]/g, "_")}_complete
   echo "@@ $id"
@@ -140,35 +150,112 @@ drive() {
   echo "## \${COMPOPTS[*]}"
 }
 `;
-  async function run(name: string, drives: [string, string[]][]) {
-    const script = driver(name) + drives.map(([id, words]) => `drive ${id} ${words.map(q).join(" ")}`).join("\n");
+  async function run(name: string, drives: [string, string, number?][], breaks = BASH_WORDBREAKS) {
+    const script =
+      driver(name, breaks) + drives.map(([id, line, point]) => `drive ${id} ${q(line)}${point === undefined ? "" : ` ${point}`}`).join("\n");
     const r = await execa("bash", ["-c", script], { cwd: work, env: env(), reject: false });
     expect(r.stderr).toBe("");
     expect(r.exitCode).toBe(0);
     return blocks(r.stdout);
   }
 
-  it.skipIf(!ok)("offers what the engine does, for each case", async () => {
-    const got = await run("gxy", CASES.map((c) => [c.id, c.words]));
-    for (const c of CASES) check(c, got.get(c.id)!.values);
-  });
+  for (const [label, breaks] of [
+    ["bash's default COMP_WORDBREAKS", BASH_WORDBREAKS],
+    ["COMP_WORDBREAKS without @", BASH_WORDBREAKS_NO_AT],
+  ] as const) {
+    describe(label, () => {
+      it.skipIf(!ok)("offers what the engine does, for each case", async () => {
+        const got = await run("gxy", CASES.map((c) => [c.id, c.line]), breaks);
+        for (const c of CASES) check(c, got.get(c.id)!.values);
+      });
 
-  it.skipIf(!ok)("puts the pieces of --flag=value back together, and offers the value alone", async () => {
-    const got = await run("gxy", [
-      ["split", ["gxy", "--format", "=", "j"]],
-      ["splitEmpty", ["gxy", "--format", "="]],
-      ["order", ["gxy", "get_history_contents", "id", "--order", "=", "name-a"]],
-    ]);
-    expect(got.get("split")!.values).toEqual(["json"]);
-    expect(got.get("splitEmpty")!.values).toEqual(["table", "json", "text"]);
-    expect(got.get("order")!.values).toEqual(["name-asc"]);
-  });
+      it.skipIf(!ok)("offers the value alone for --flag=value, however the line was split", async () => {
+        const got = await run(
+          "gxy",
+          [
+            ["split", "gxy --format=j"],
+            ["splitEmpty", "gxy --format="],
+            ["order", "gxy get_history_contents id --order=name-a"],
+            ["at", "gxy invoke_workflow wf --inputs=@data/inputs."],
+            ["atEq", "gxy invoke_workflow wf --inputs=@"],
+          ],
+          breaks,
+        );
+        expect(got.get("split")!.values).toEqual(["json"]);
+        expect(got.get("splitEmpty")!.values).toEqual(["table", "json", "text"]);
+        expect(got.get("order")!.values).toEqual(["name-asc"]);
+        expect(got.get("at")!.values).toEqual(["@data/inputs.json"]);
+        expect(got.get("atEq")!.values).toEqual(["@data/", "@payload.txt", "@sp/"]);
+      });
+
+      it.skipIf(!ok)("lists @files, even though @ breaks a word, with no space after a directory", async () => {
+        const got = await run(
+          "gxy",
+          [
+            ["at", FILE_CASES.atFile.line],
+            ["atBare", "gxy invoke_workflow wf --inputs @d"],
+            ["atOnly", "gxy invoke_workflow wf --inputs @"],
+          ],
+          breaks,
+        );
+        expect(got.get("at")!.values).toEqual(["@data/inputs-dir/", "@data/inputs.json"]);
+        expect(got.get("at")!.notes[0]).toContain("-o nospace");
+        expect(got.get("atBare")!.values).toEqual(["@data/"]);
+        expect(got.get("atOnly")!.values).toEqual(["@data/", "@payload.txt", "@sp/"]);
+      });
+
+      it.skipIf(!ok)("quotes a name with a space in it, unless the word is already inside quotes", async () => {
+        const got = await run(
+          "gxy",
+          [
+            ["bare", "gxy invoke_workflow wf --inputs @sp/a"],
+            ["single", "gxy invoke_workflow wf --inputs '@sp/a"],
+            ["double", 'gxy invoke_workflow wf --inputs "@sp/a'],
+            ["eqSingle", "gxy invoke_workflow wf --inputs='@sp/a"],
+            ["escaped", "gxy invoke_workflow wf --inputs @sp/a\\ "],
+          ],
+          breaks,
+        );
+        expect(got.get("bare")!.values).toEqual(["@sp/a\\ b.json"]);
+        expect(got.get("single")!.values).toEqual(["@sp/a b.json"]);
+        expect(got.get("double")!.values).toEqual(["@sp/a b.json"]);
+        expect(got.get("eqSingle")!.values).toEqual(["@sp/a b.json"]);
+        expect(got.get("escaped")!.values).toEqual(["@sp/a\\ b.json"]);
+      });
+
+      it.skipIf(!ok)("completes a word that starts with a quote, and passes the program the unquoted words", async () => {
+        const got = await run(
+          "gxy",
+          [
+            ["single", "gxy 'au"],
+            ["double", 'gxy "au'],
+            ["quotedWord", "gxy 'get_history_contents' id --or"],
+            ["spaceWord", 'gxy get_histories --name "my history" --q'],
+            ["closed", "gxy 'auth' lo"],
+            ["flag", "gxy get_user '--for"],
+          ],
+          breaks,
+        );
+        expect(got.get("single")!.values).toEqual(["auth"]);
+        expect(got.get("double")!.values).toEqual(["auth"]);
+        expect(got.get("quotedWord")!.values).toEqual(["--order"]);
+        expect(got.get("spaceWord")!.values).toEqual(["--quiet"]);
+        expect(got.get("closed")!.values).toEqual(["login", "logout"]);
+        expect(got.get("flag")!.values).toEqual(["--format"]);
+      });
+
+      it.skipIf(!ok)("completes at the cursor, not at the end of the line", async () => {
+        const got = await run("gxy", [["mid", "gxy au --format json", 6]], breaks);
+        expect(got.get("mid")!.values).toEqual(["auth"]);
+      });
+    });
+  }
 
   it.skipIf(!ok)("says no files for a directive of 4, and leaves them to bash for a path", async () => {
     const got = await run("gxy", [
-      ["unknown", ["gxy", "bogus", ""]],
-      ["enum", ["gxy", "--format", ""]],
-      ["file", FILE_CASES.positional.words],
+      ["unknown", "gxy bogus "],
+      ["enum", "gxy --format "],
+      ["file", FILE_CASES.positional.line],
     ]);
     expect(got.get("unknown")!.notes[0]).toContain("+o default");
     expect(got.get("enum")!.notes[0]).toContain("+o default");
@@ -176,28 +263,73 @@ drive() {
     expect(got.get("file")!.notes[0]).not.toContain("+o default");
   });
 
-  it.skipIf(!ok)("lists @files with no space after, and quotes a name with a space in it", async () => {
-    const got = await run("gxy", [
-      ["at", FILE_CASES.atFile.words],
-      ["space", ["gxy", "invoke_workflow", "wf", "--inputs", "@sp/a"]],
-    ]);
-    expect(got.get("at")!.values).toEqual(["@data/inputs-dir/", "@data/inputs.json"]);
-    expect(got.get("at")!.notes[0]).toContain("-o nospace");
-    expect(got.get("space")!.values).toEqual(["@sp/a\\ b.json"]);
-  });
-
   it.skipIf(!ok)("completes galaxy-cli when it is the one that printed the script", async () => {
     const got = await run("galaxy-cli", [
-      ["top", ["galaxy-cli", "au"]],
-      ["flag", ["galaxy-cli", "get_user", "--for"]],
+      ["top", "galaxy-cli au"],
+      ["flag", "galaxy-cli get_user --for"],
     ]);
     expect(got.get("top")!.values).toEqual(["auth"]);
     expect(got.get("flag")!.values).toEqual(["--format"]);
   });
 
   it.skipIf(!ok)("says nothing, and prints no error, when the program it calls is not there", async () => {
-    const got = await run("gxy", [["gone", ["gxy-is-not-installed", "x"]]]);
+    const got = await run("gxy", [["gone", "gxy-is-not-installed x"]]);
     expect(got.get("gone")!.values).toEqual([]);
+  });
+});
+
+/**
+ * bash in a real terminal: readline decides where in the word the reply goes, and a test that calls
+ * the function can't see that. (readline keeps an `@` that breaks a word as the start of what it
+ * replaces, and drops any other break character, which the script has to allow for.) It needs
+ * python3, to drive the terminal.
+ */
+describe(installed("python3") ? title("bash") + " in a pseudo-terminal" : "bash in a pseudo-terminal (skipped: python3 is not installed)", { timeout: 60_000 }, () => {
+  const ok = installed("bash") && installed("python3");
+  const helper = fileURLToPath(new URL("./support/readline-bash.py", import.meta.url));
+  /** Type `typed` (a `\t` is TAB) into an interactive bash that has sourced the script. */
+  async function type(typed: string, setup = "") {
+    const r = await execa(
+      "python3",
+      ["-I", helper, work, `export PATH=${q(bin)}:$PATH; ${setup}\nsource <(gxy completion bash)`, typed],
+      { env: env(), reject: false },
+    );
+    expect(r.exitCode).toBe(0);
+    return r.stdout.replace(/\n$/, "");
+  }
+  const noAt = "COMP_WORDBREAKS=${COMP_WORDBREAKS//@/}"; // eslint-disable-line no-template-curly-in-string
+
+  it.skipIf(!ok)("completes after an @ without losing it, with the default COMP_WORDBREAKS", async () => {
+    const [dir, file, eq] = await Promise.all([
+      type("gxy invoke_workflow wf --inputs @d\\t"),
+      type("gxy invoke_workflow wf --inputs @data/inputs.j\\t"),
+      type("gxy invoke_workflow wf --inputs=@data/inputs.j\\t"),
+    ]);
+    expect(dir).toBe("gxy invoke_workflow wf --inputs @data/");
+    expect(file).toMatch(/--inputs @data\/inputs\.json\s*$/);
+    expect(eq).toMatch(/--inputs=@data\/inputs\.json\s*$/);
+  });
+
+  it.skipIf(!ok)("does the same when @ is not in COMP_WORDBREAKS", async () => {
+    const [dir, eq] = await Promise.all([
+      type("gxy invoke_workflow wf --inputs @d\\t", noAt),
+      type("gxy invoke_workflow wf --inputs=@data/inputs.j\\t", noAt),
+    ]);
+    expect(dir).toBe("gxy invoke_workflow wf --inputs @data/");
+    expect(eq).toMatch(/--inputs=@data\/inputs\.json\s*$/);
+  });
+
+  it.skipIf(!ok)("completes a word that starts with a quote, and closes the quote", async () => {
+    const [single, double, file, bare] = await Promise.all([
+      type("gxy 'au\\t"),
+      type('gxy "au\\t'),
+      type("gxy invoke_workflow wf --inputs '@sp/a\\t"),
+      type("gxy invoke_workflow wf --inputs @sp/a\\t"),
+    ]);
+    expect(single).toMatch(/^gxy 'auth'\s*$/);
+    expect(double).toMatch(/^gxy "auth"\s*$/);
+    expect(file).toMatch(/--inputs '@sp\/a b\.json'\s*$/);
+    expect(bare).toMatch(/--inputs @sp\/a\\ b\.json\s*$/);
   });
 });
 

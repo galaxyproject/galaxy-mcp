@@ -29,22 +29,45 @@ const bash = (name: string, fn: string) => `
 # Each TAB runs \`${name} __complete\`, which reads the command tree, so this needs no regenerating.
 
 ${fn}() {
-    local cur words=() i w joined=0 out directive cands c pre
-    # bash splits the line at "=" and ":" (COMP_WORDBREAKS), so \`--format=json\` is three words.
-    # Put them back together, so that the program sees what was typed.
-    for ((i = 0; i <= COMP_CWORD; i++)); do
-        w=\${COMP_WORDS[i]}
-        if ((i > 0 && joined)); then
-            words[\${#words[@]} - 1]+=$w
-            joined=0
-        elif ((i > 0)) && [[ $w == [=:] ]]; then
-            words[\${#words[@]} - 1]+=$w
-            joined=1
+    local line=\${COMP_LINE:0:COMP_POINT} words=() val= started=0 quote= qval= esc=0 brk lastbrk= i c
+    local out directive cands pre
+    # Split the line up to the cursor into words, as the shell will, rather than using COMP_WORDS:
+    # bash also splits at every character in COMP_WORDBREAKS ("=", ":" and "@" among them), which
+    # would cut \`--inputs=@data/x\` into five pieces, and it leaves quotes on. The word under the
+    # cursor is last, and empty after a space. Along the way, note where bash will start replacing
+    # that word: after the last unquoted break character, or after an opening quote still open.
+    brk=\${COMP_WORDBREAKS//[[:space:]\\"\\']/}
+    for ((i = 0; i < \${#line}; i++)); do
+        c=\${line:i:1}
+        if ((esc)); then
+            esc=0
+            if [[ $quote == '"' ]]; then case $c in '"' | '\\' | '$' | $'\\x60') ;; *) val+='\\' ;; esac; fi
+            val+=$c
+        elif [[ $quote == "'" ]]; then
+            if [[ $c == "'" ]]; then quote=; else val+=$c; fi
+        elif [[ $quote == '"' ]]; then
+            case $c in
+                '"') quote= ;;
+                '\\') esc=1 ;;
+                *) val+=$c ;;
+            esac
         else
-            words+=("$w")
+            case $c in
+                [[:space:]])
+                    if ((started)); then words+=("$val"); val= started=0 lastbrk=; fi ;;
+                "'" | '"') quote=$c qval=$val started=1 ;;
+                '\\') esc=1 started=1 ;;
+                *)
+                    val+=$c started=1
+                    if [[ -n $brk && $brk == *"$c"* ]]; then
+                        # readline keeps a "$" or "@" that breaks the word as the start of what it
+                        # replaces (its "special prefixes"), and drops any other break character.
+                        case $c in '$' | '@') lastbrk=\${val%?} ;; *) lastbrk=$val ;; esac
+                    fi ;;
+            esac
         fi
     done
-    cur=\${words[\${#words[@]} - 1]}
+    words+=("$val")
 
     out=$("\${words[0]}" __complete -- "\${words[@]:1}" 2>/dev/null) || return 0
     directive=\${out##*$'\\n'}
@@ -53,9 +76,9 @@ ${fn}() {
     cands=
     [[ $out == *$'\\n'* ]] && cands=\${out%$'\\n'*}
 
-    # What readline replaces is the part of the word after the last "=", so drop the rest.
-    pre=
-    if [[ $COMP_WORDBREAKS == *=* && $cur == *=* ]]; then pre=\${cur%"\${cur##*=}"}; fi
+    # What readline replaces is only the part of the word after that point, so drop the rest.
+    pre=$lastbrk
+    [[ -n $quote ]] && pre=$qval
 
     COMPREPLY=()
     if [[ -n $cands ]]; then
@@ -63,7 +86,15 @@ ${fn}() {
             c=\${c%%$'\\t'*}
             c=\${c#"$pre"}
             [[ -n $c ]] || continue
-            printf -v c %q "$c"
+            if [[ $quote == "'" ]]; then
+                c=\${c//\\'/\\'\\\\\\'\\'}
+            elif [[ $quote == '"' ]]; then
+                c=\${c//\\\\/\\\\\\\\}; c=\${c//\\"/\\\\\\"}; c=\${c//\\$/\\\\\\$}; c=\${c//$'\\x60'/\\\\$'\\x60'}
+            else
+                printf -v c %q "$c"
+                # \`%q\` escapes a leading "~", which would stop the shell expanding it.
+                [[ $c == '\\~'* ]] && c=\${c#'\\'}
+            fi
             COMPREPLY+=("$c")
         done <<<"$cands"
     fi
