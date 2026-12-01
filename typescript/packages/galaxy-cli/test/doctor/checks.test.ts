@@ -294,6 +294,13 @@ describe("Galaxy", () => {
     await h.run({ json: true });
     expect(h.cap.err).not.toContain("Checking");
   });
+  it("says a body that stalls stalled, rather than that the address is not a Galaxy API", async () => {
+    const stalled = () => new Response(new ReadableStream({ start: () => {} }), { status: 200, headers: { "content-type": "application/json" } });
+    const { reach, rows } = await go({ fetch: async () => stalled(), timeouts: { requestMs: 60 } });
+    expect(reach).toMatchObject({ status: "fail", summary: "https://dev.galaxy.example.org began to answer (HTTP 200) but did not finish within 0.1 s" });
+    expect(reach.summary).not.toContain("Galaxy API");
+    expect(row(rows, "login").status).toBe("skip");
+  });
   it("gives up on a Galaxy that never answers, inside its limit", async () => {
     const t0 = Date.now();
     const { reach, rows } = await go({ fetch: () => hang(), timeouts: { requestMs: 60 } });
@@ -374,6 +381,15 @@ describe("Clock", () => {
     const h = doctorHarness({ stored: [login({ token: "tok-aaaaaaaa" })], fetch: galaxyFetch({ date: null, users: { "tok-aaaaaaaa": "ann" } }) });
     expect(row((await runJson(h)).rows, "clock")).toMatchObject({ status: "skip", summary: expect.stringContaining("no usable Date header") });
   });
+  it.each([["1"], ["0"], ["2026"], ["Sun Nov  6 08:49:37 1994"], ["Sunday, 06-Nov-94 08:49:37 GMT"], ["Sun, 06 Nov 1994 08:49:37"], ["Sun, 06 Nov 1994 08:49:37 GMT, extra"], [""]])(
+    "skips a Date header of %j: only an RFC 9110 date is compared",
+    async (date) => {
+      const h = doctorHarness({ stored: [login({ token: "tok-aaaaaaaa" })], now: () => NOW, fetch: galaxyFetch({ date, users: { "tok-aaaaaaaa": "ann" } }) });
+      const r = row((await runJson(h)).rows, "clock");
+      expect(r.status).toBe("skip");
+      expect(r.summary).not.toMatch(/ahead|behind/);
+    },
+  );
   it("skips an unparseable Date", async () => {
     const h = doctorHarness({ stored: [login({ token: "tok-aaaaaaaa" })], fetch: galaxyFetch({ date: "yesterday-ish", users: { "tok-aaaaaaaa": "ann" } }) });
     expect(row((await runJson(h)).rows, "clock").status).toBe("skip");

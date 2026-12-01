@@ -59,6 +59,19 @@ export function tilde(text: string, home: string): string {
   return text.replace(new RegExp(`(?<![\\w.@%+~-])${escaped}(?![\\w@%+~-]|\\.\\w)`, "g"), "~");
 }
 
+const IMF_FIXDATE = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+
+/**
+ * A `Date` response header as a time, or undefined when it is not one. Only the form RFC 9110 (7231)
+ * requires a server to send is taken (`Sun, 06 Nov 1994 08:49:37 GMT`): `Date.parse` alone reads
+ * `1` as the year 2001, which would show as a skew of years.
+ */
+export function parseHttpDate(header: string | null): Date | undefined {
+  if (!header || !IMF_FIXDATE.test(header)) return undefined;
+  const t = Date.parse(header);
+  return Number.isNaN(t) ? undefined : new Date(t);
+}
+
 /** The same rule as `createCredentialStore`: set to anything but "", "0" or "false". */
 export function isKeyringOff(env: Record<string, string | undefined>): boolean {
   const v = env.GXY_NO_KEYRING;

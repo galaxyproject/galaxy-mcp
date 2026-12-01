@@ -18,7 +18,7 @@ import {
 } from "../config";
 import type { HostSource } from "../auth/host";
 import type { DoctorDeps, Finding } from "./types";
-import { DeadlineError, displayUrl, formatSpan, isKeyringOff, secs, tilde, withDeadline } from "./util";
+import { DeadlineError, displayUrl, formatSpan, isKeyringOff, parseHttpDate, secs, tilde, withDeadline } from "./util";
 
 /** What one run carries between its checks. `secrets` collects every key it handles, for the scrub. */
 export interface Ctx {
@@ -489,7 +489,14 @@ async function reach(ctx: Ctx, t: Target, multi: boolean): Promise<Reach> {
   let body: { version_major?: unknown; version_minor?: unknown } | undefined;
   try {
     body = (await withDeadline(res.json(), deps.timeouts.requestMs, ctx.signal)) as typeof body;
-  } catch {
+  } catch (e) {
+    // A body that stalls is not a body that is wrong: say so, rather than "not a Galaxy API".
+    if (e instanceof DeadlineError || (e instanceof Error && e.name === "TimeoutError")) {
+      return fail(
+        `${t.display} began to answer (HTTP ${res.status}) but did not finish within ${secs(deps.timeouts.requestMs)} s`,
+        proxyHint(deps.env) ?? "Check your network connection and any VPN, proxy or firewall, or try again.",
+      );
+    }
     body = undefined;
   }
   const major = body?.version_major;
@@ -506,11 +513,10 @@ async function reach(ctx: Ctx, t: Target, multi: boolean): Promise<Reach> {
   const version = sanitize(`${major}${typeof minor === "string" || typeof minor === "number" ? `.${minor}` : ""}`);
   const plain = t.fetchUrl.startsWith("http:");
   const loopback = plain && t.baseUrl !== undefined;
-  const dateHeader = res.headers.get("date");
-  const parsed = dateHeader ? Date.parse(dateHeader) : Number.NaN;
+  const serverDate = parseHttpDate(res.headers.get("date"));
   return {
     reached: true,
-    ...(Number.isNaN(parsed) ? {} : { serverDate: new Date(parsed) }),
+    ...(serverDate ? { serverDate } : {}),
     localAtReply,
     finding: {
       id,
