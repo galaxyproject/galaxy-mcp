@@ -204,6 +204,12 @@ drive() {
         expect(got.get("atOnly")!.values).toEqual(["@data/", "@payload.txt", "@sp/"]);
       });
 
+      it.skipIf(!ok)("leaves bash to add a space after a single file", async () => {
+        const got = await run("gxy", [["one", "gxy invoke_workflow wf --inputs @data/inputs.j"]], breaks);
+        expect(got.get("one")!.values).toEqual(["@data/inputs.json"]);
+        expect(got.get("one")!.notes[0]).not.toContain("nospace");
+      });
+
       it.skipIf(!ok)("quotes a name with a space in it, unless the word is already inside quotes", async () => {
         const got = await run(
           "gxy",
@@ -306,8 +312,9 @@ describe(installed("python3") ? title("bash") + " in a pseudo-terminal" : "bash 
       type("gxy invoke_workflow wf --inputs=@data/inputs.j\\t"),
     ]);
     expect(dir).toBe("gxy invoke_workflow wf --inputs @data/");
-    expect(file).toMatch(/--inputs @data\/inputs\.json\s*$/);
-    expect(eq).toMatch(/--inputs=@data\/inputs\.json\s*$/);
+    // A directory is not the end of the word, so no space; a file is, so one space.
+    expect(file).toMatch(/--inputs @data\/inputs\.json $/);
+    expect(eq).toMatch(/--inputs=@data\/inputs\.json $/);
   });
 
   it.skipIf(!ok)("does the same when @ is not in COMP_WORDBREAKS", async () => {
@@ -316,7 +323,7 @@ describe(installed("python3") ? title("bash") + " in a pseudo-terminal" : "bash 
       type("gxy invoke_workflow wf --inputs=@data/inputs.j\\t", noAt),
     ]);
     expect(dir).toBe("gxy invoke_workflow wf --inputs @data/");
-    expect(eq).toMatch(/--inputs=@data\/inputs\.json\s*$/);
+    expect(eq).toMatch(/--inputs=@data\/inputs\.json $/);
   });
 
   it.skipIf(!ok)("completes a word that starts with a quote, and closes the quote", async () => {
@@ -328,7 +335,7 @@ describe(installed("python3") ? title("bash") + " in a pseudo-terminal" : "bash 
     ]);
     expect(single).toMatch(/^gxy 'auth'\s*$/);
     expect(double).toMatch(/^gxy "auth"\s*$/);
-    expect(file).toMatch(/--inputs '@sp\/a b\.json'\s*$/);
+    expect(file).toMatch(/--inputs '@sp\/a b\.json' $/);
     expect(bare).toMatch(/--inputs @sp\/a\\ b\.json\s*$/);
   });
 });
@@ -388,6 +395,16 @@ drive() {
     expect(got.get("at")!.values).toContain("@data/inputs-dir/");
     expect(got.get("at")!.values).toContain("@data/inputs.json");
     expect(got.get("at")!.notes.join("\n")).toMatch(/-S/);
+  });
+
+  it.skipIf(!ok)("asks for no space after a directory but leaves it for a single file", async () => {
+    const got = await run("gxy", [
+      ["dir", ["gxy", "invoke_workflow", "wf", "--inputs", "@data/inputs-d"]],
+      ["file", ["gxy", "invoke_workflow", "wf", "--inputs", "@data/inputs.j"]],
+    ]);
+    expect(got.get("dir")!.notes.join("\n")).toMatch(/-S/);
+    expect(got.get("file")!.values).toEqual(["@data/inputs.json"]);
+    expect(got.get("file")!.notes.join("\n")).not.toMatch(/-S/);
   });
 
   it.skipIf(!ok)("completes galaxy-cli when it is the one that printed the script", async () => {

@@ -95,8 +95,11 @@ function valueCompletion(hint: ValueHint | undefined, typed: string, lead = ""):
   // at-file: only an `@` says it is a path, and what follows is the path to complete.
   if (!typed.startsWith("@")) return NOTHING;
   const candidates = listPaths(typed.slice(1)).map((p) => ({ value: `${lead}@${p}` }));
-  // A directory is not the end of the word, so no space after it.
-  return { candidates, directive: DIRECTIVE_NO_FILE | DIRECTIVE_NO_SPACE };
+  // A directory is not the end of the word, so no space after it, nor after several candidates
+  // (the shell inserts what they share). One file is the end of the word, so the shell may add one.
+  const [only] = candidates;
+  const done = candidates.length === 1 && only !== undefined && !only.value.endsWith("/");
+  return { candidates, directive: done ? DIRECTIVE_NO_FILE : DIRECTIVE_NO_FILE | DIRECTIVE_NO_SPACE };
 }
 
 /**

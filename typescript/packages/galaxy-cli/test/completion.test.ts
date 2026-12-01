@@ -242,6 +242,15 @@ describe("completion engine: files", () => {
       expect(directive("invoke_workflow", "wf", "--inputs", `@${dir}/`)).toBe(DIRECTIVE_NO_FILE | DIRECTIVE_NO_SPACE);
     });
 
+    it("allows a space after a single file, but not after a directory or several candidates", () => {
+      expect(directive("invoke_workflow", "wf", "--inputs", `@${dir}/inputs.`)).toBe(DIRECTIVE_NO_FILE);
+      expect(directive("invoke_workflow", "wf", `--inputs=@${dir}/inputs.`)).toBe(DIRECTIVE_NO_FILE);
+      expect(directive("invoke_workflow", "wf", "--inputs", `@${dir}/inputs-d`)).toBe(
+        DIRECTIVE_NO_FILE | DIRECTIVE_NO_SPACE,
+      );
+      expect(directive("invoke_workflow", "wf", "--inputs", `@${dir}/in`)).toBe(DIRECTIVE_NO_FILE | DIRECTIVE_NO_SPACE);
+    });
+
     it("offers nothing for a directory that does not exist", () => {
       expect(values("invoke_workflow", "wf", "--inputs", `@${dir}/nope/x`)).toEqual([]);
     });
