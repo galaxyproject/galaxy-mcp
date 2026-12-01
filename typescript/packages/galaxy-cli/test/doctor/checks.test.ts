@@ -183,6 +183,19 @@ describe("Stored logins", () => {
       expect(r.fix).toContain(`gxy auth login --host ${HOST}`);
     }
   });
+  it("does not call a login with under a minute left expired: it says it is about to expire", async () => {
+    const { r } = await logins({ stored: [login({ expiresAt: at(30_000) })] });
+    expect(r.status).toBe("warn");
+    expect(r.summary).toContain("about to expire (under a minute left)");
+    expect(r.summary).not.toContain("has expired");
+    expect(r.fix).toContain(`gxy auth login --host ${HOST}`);
+  });
+  it("says an unreadable expiry is unreadable, not that the login has expired", async () => {
+    const { r } = await logins({ stored: [login({ expiresAt: "next tuesday" })] });
+    expect(r.status).toBe("warn");
+    expect(r.summary).toContain("unreadable expiry time");
+    expect(r.summary).not.toContain("has expired");
+  });
   it("warns that GXY_NO_KEYRING switches off the keyring a login's token is in, and never asks it", async () => {
     const h = doctorHarness({ env: { GXY_NO_KEYRING: "1" }, stored: [login()] });
     const get = vi.spyOn(h.store, "get");

@@ -184,8 +184,16 @@ export async function checkLogins(
     const method = s.method === "pasted" ? "pasted API key" : sanitize(String(s.method));
     lines.push(`${host}: user ${sanitize(s.username)}, ${describeStorage(s.storage, deps.configDir)}, ${method}, ${when}`);
     const relogin = `${cmd} auth login --host ${s.baseUrl}`;
-    if (expiry.state === "expired" || expiry.state === "unreadable") {
-      warnings.push(`the login to ${host} has expired`);
+    if (expiry.state === "unreadable") {
+      warnings.push(`the login to ${host} has an unreadable expiry time, so it cannot be used`);
+      fixes.push(relogin);
+    } else if (expiry.state === "expired") {
+      // Inside the margin the login is not over yet, but operations already refuse it.
+      warnings.push(
+        expiry.at.getTime() > now.getTime()
+          ? `the login to ${host} is about to expire (under a minute left), and is already refused as expired`
+          : `the login to ${host} has expired`,
+      );
       fixes.push(relogin);
     } else if (expiry.state === "valid" && expiry.at.getTime() - now.getTime() < 24 * 3_600_000) {
       warnings.push(`the login to ${host} expires in ${formatTimeLeft(expiry.at.getTime() - now.getTime())}`);
