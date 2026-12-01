@@ -81,10 +81,16 @@ export function maskToken(token: string): string {
   return token.length > 12 ? `${"*".repeat(8)}${token.slice(-4)}` : "*".repeat(8);
 }
 
-export function describeStorage(kind: StorageKind, dir?: string): string {
+/** `platform` and `home` are the machine's, unless a caller (doctor) holds its own to be judged by. */
+export function describeStorage(
+  kind: StorageKind,
+  dir?: string,
+  platform?: NodeJS.Platform,
+  home?: string,
+): string {
   return kind === "keyring"
     ? "system keyring"
-    : `plaintext file (${dir === undefined ? "readable only by you" : fileAccessPhrase(dir)})`;
+    : `plaintext file (${dir === undefined ? "readable only by you" : fileAccessPhrase(dir, platform, home)})`;
 }
 
 /**

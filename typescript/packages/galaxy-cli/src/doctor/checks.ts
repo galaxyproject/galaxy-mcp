@@ -201,7 +201,7 @@ export async function checkLogins(
     const where =
       s.storage === "file" && credentialFile && credentialFile.status !== "ok"
         ? "plaintext file (not private to you: see Credential file)"
-        : describeStorage(s.storage, deps.configDir);
+        : describeStorage(s.storage, deps.configDir, deps.node.platform as NodeJS.Platform, deps.home);
     lines.push(`${host}: user ${sanitize(s.username)}, ${where}, ${method}, ${when}`);
     const relogin = `${cmd} auth login --host ${s.baseUrl}`;
     if (expiry.state === "unreadable") {
