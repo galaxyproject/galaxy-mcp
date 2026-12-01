@@ -17,6 +17,7 @@ import {
   type KeyChoice,
 } from "../config";
 import type { HostSource } from "../auth/host";
+import { isKeyringLocked } from "./keyring-lock";
 import type { DoctorDeps, Finding } from "./types";
 import { DeadlineError, displayUrl, formatSpan, isKeyringOff, parseHttpDate, secs, shellPath, tilde, withDeadline } from "./util";
 
@@ -127,7 +128,7 @@ export async function checkPermissions(ctx: Ctx): Promise<Finding | undefined> {
   };
 }
 
-type KeyringRead = { state: "ok" } | { state: "off" } | { state: "timeout" } | { state: "error"; why: string };
+type KeyringRead = { state: "ok" } | { state: "off" } | { state: "locked" } | { state: "timeout" } | { state: "error"; why: string };
 
 export type Announce = <T>(what: string, ms: number, work: Promise<T>) => Promise<T>;
 
@@ -174,6 +175,10 @@ export async function checkLogins(
           } catch (e) {
             if (ctx.signal?.aborted) return;
             const cause = e instanceof Error ? e.cause : undefined;
+            if (isKeyringLocked(e)) {
+              reads.set(s.baseUrl, { state: "locked" });
+              continue;
+            }
             const timedOut = e instanceof DeadlineError || (cause instanceof KeyringUnavailableError && cause.timedOut);
             reads.set(s.baseUrl, timedOut ? { state: "timeout" } : { state: "error", why: msg(e) });
           }
@@ -218,6 +223,9 @@ export async function checkLogins(
     if (read?.state === "off") {
       warnings.push(`the token for ${host} is in the keyring, which GXY_NO_KEYRING switches off`);
       fixes.push(`unset GXY_NO_KEYRING, or log in again with ${relogin} --insecure-storage`);
+    } else if (read?.state === "locked") {
+      warnings.push(`the system keyring is locked, so the token for ${host} was not read (reading it would open the unlock prompt)`);
+      fixes.push(`unlock the keyring and run ${cmd} doctor again; or set GXY_NO_KEYRING=1 and log in again with ${relogin} --insecure-storage`);
     } else if (read?.state === "timeout") {
       warnings.push(`the system keyring did not answer for ${host} (timed out; it may be locked and waiting for a prompt)`);
       fixes.push(`unlock the keyring and retry; or set GXY_NO_KEYRING=1 and log in again with ${relogin} --insecure-storage`);

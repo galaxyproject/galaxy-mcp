@@ -1,12 +1,13 @@
 import { lstat } from "node:fs/promises";
 import { arch, homedir, platform } from "node:os";
 import { FileStore } from "../auth/file-store";
-import { KeyringStore, noKeyringBackend } from "../auth/keyring-store";
+import { KeyringStore, nativeBackend, noKeyringBackend } from "../auth/keyring-store";
 import { configDir } from "../auth/paths";
 import { CombinedStore } from "../auth/store";
 import { createWhoami } from "../auth/whoami";
 import { loadSources } from "../config";
 import type { DoctorDeps } from "./types";
+import { lockGuarded, probeKeyringLocked } from "./keyring-lock";
 import { isKeyringOff } from "./util";
 
 const REQUEST_MS = 10_000;
@@ -14,9 +15,10 @@ const REQUEST_MS = 10_000;
 /**
  * The real wiring of `doctor`, built once per run. The store is read-only: its `hosts.yml` is never
  * repaired on read (`repair: false`). Its keyring is read with `interactive: false`, which only gives
- * up after 5 s where `auth` would wait a minute for a password. It does not stop a locked Secret
- * Service from showing its own unlock dialog while that read lasts: doctor never answers it, and
- * moves on when the 5 s are up.
+ * up after 5 s where `auth` would wait a minute for a password. That alone would not stop a locked
+ * Secret Service from showing its own unlock dialog, so on Linux the lock is checked first
+ * (`keyring-lock.ts`) and a locked keyring is not read. Where that cannot be checked, the read goes
+ * ahead, and doctor never answers a dialog: it moves on when the 5 s are up.
  */
 export function createDoctorDeps(
   commandName: string,
@@ -27,7 +29,7 @@ export function createDoctorDeps(
   const dir = configDir(env, home);
   const storeWarnings: string[] = [];
   const file = new FileStore(dir, undefined, (m) => storeWarnings.push(m), process.getuid?.(), false);
-  const keyring = new KeyringStore(isKeyringOff(env) ? noKeyringBackend : undefined, undefined, {
+  const keyring = new KeyringStore(isKeyringOff(env) ? noKeyringBackend : lockGuarded(nativeBackend(), () => probeKeyringLocked()), undefined, {
     interactive: false,
     notify: () => {},
   });

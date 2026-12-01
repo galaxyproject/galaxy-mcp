@@ -35,7 +35,8 @@ export interface DoctorDeps {
   fetch: typeof fetch;
   /**
    * Read only: it never repairs a loose `hosts.yml`, and a keyring read gives up after 5 s instead
-   * of waiting for a password (a locked keyring may still show its own unlock prompt meanwhile).
+   * of waiting for a password. On Linux a locked keyring is not read at all (`keyring-lock.ts`);
+   * where the lock cannot be checked, the keyring may still show its own unlock prompt meanwhile.
    */
   store: CredentialStore;
   /** What the store said while it was read (an entry it skipped), kept for the report. */
