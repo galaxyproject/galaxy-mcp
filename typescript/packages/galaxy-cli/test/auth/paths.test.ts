@@ -1,6 +1,6 @@
 /** How a path is shown to a person: `~/…` under their home directory, and as it is anywhere else. */
 import { chmod, mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FileStore, type HostRecord } from "../../src/auth/file-store";
 import { hostsFile, tildePath } from "../../src/auth/paths";
@@ -8,6 +8,11 @@ import { createCredentialStore } from "../../src/auth/store";
 import { statusCommand } from "../../src/auth/commands/status";
 import { logoutCommand } from "../../src/auth/commands/logout";
 import { HOST, fakeLogin, harness, useTempDir } from "./harness";
+
+// A path as the code under test shows it: with the platform's separator, so `~/cfg` is `~\cfg` on Windows.
+const native = (posixPath: string): string => posixPath.split("/").join(sep);
+// Windows has no POSIX modes, so a directory or file cannot be made too open there.
+const posixModes = process.platform !== "win32";
 
 describe("tildePath", () => {
   it("shows a path under home as ~/…", () => {
@@ -59,7 +64,9 @@ describe("tildePath", () => {
   });
 
   it("names the credential file inside the config directory", () => {
-    expect(hostsFile("/home/tom/.config/gxy")).toBe("/home/tom/.config/gxy/hosts.yml");
+    expect(hostsFile(join("/home/tom/.config/gxy"))).toBe(
+      join("/home/tom/.config/gxy", "hosts.yml"),
+    );
   });
 });
 
@@ -75,18 +82,23 @@ describe("a path in a message", () => {
   const store = (home: string, warn: (m: string) => void = () => {}) =>
     new FileStore(dirOf(), undefined, warn, undefined, home);
 
-  it("is ~/… in the permission fix, for the directory and the file", async () => {
-    const warnings: string[] = [];
-    const s = store(tmp.path, (m) => warnings.push(m));
-    await s.put(rec());
-    await chmod(s.path, 0o644);
-    await chmod(s.dir, 0o755);
-    await s.list();
-    expect(warnings).toContain("~/cfg was accessible to others (755); changed it to 700.");
-    expect(warnings).toContain("~/cfg/hosts.yml was readable by others (644); changed it to 600.");
-  });
+  it.skipIf(!posixModes)(
+    "is ~/… in the permission fix, for the directory and the file",
+    async () => {
+      const warnings: string[] = [];
+      const s = store(tmp.path, (m) => warnings.push(m));
+      await s.put(rec());
+      await chmod(s.path, 0o644);
+      await chmod(s.dir, 0o755);
+      await s.list();
+      expect(warnings).toContain("~/cfg was accessible to others (755); changed it to 700.");
+      expect(warnings).toContain(
+        "~/cfg/hosts.yml was readable by others (644); changed it to 600.",
+      );
+    },
+  );
 
-  it("is absolute when the file is outside home", async () => {
+  it.skipIf(!posixModes)("is absolute when the file is outside home", async () => {
     const warnings: string[] = [];
     const s = store(join(tmp.path, "elsewhere"), (m) => warnings.push(m));
     await s.put(rec());
@@ -102,7 +114,8 @@ describe("a path in a message", () => {
     const bad = await store(tmp.path)
       .list()
       .catch((e: unknown) => (e as Error).message);
-    expect(bad).toMatch(/^~\/cfg\/hosts\.yml is not valid/);
+    expect(bad).toMatch(/^~[\\/]cfg[\\/]hosts\.yml is not valid/);
+    if (!posixModes) return; // the refusal below needs a mode that others can write
     await chmod(path, 0o666);
     const open = await store(tmp.path)
       .list()
@@ -121,7 +134,9 @@ describe("a path in a message", () => {
     const e = await store(tmp.path)
       .get(HOST)
       .catch((x: unknown) => (x as Error).message);
-    expect(String(e)).toContain("in ~/cfg/hosts.yml was written by a newer version of gxy");
+    expect(String(e)).toContain(
+      `in ${native("~/cfg/hosts.yml")} was written by a newer version of gxy`,
+    );
   });
 
   it("is ~/… in the plain-text storage warning, and in the refusal that names the file", async () => {
@@ -130,13 +145,13 @@ describe("a path in a message", () => {
     const { token, ...login } = fakeLogin();
     const put = await s.put({ ...login, token });
     expect(put.warning).toBe(
-      "GXY_NO_KEYRING is set; token saved in plain text at ~/cfg/hosts.yml (readable only by you)",
+      `GXY_NO_KEYRING is set; token saved in plain text at ${native("~/cfg/hosts.yml")} (readable only by you)`,
     );
     await expect(s.put({ ...login, token }, {}).then(() => s.delete(HOST))).resolves.toBe(true);
     const refused = await s
       .put({ ...login, token }, { requireKeyring: true })
       .catch((e: unknown) => (e as Error).message);
-    expect(String(refused)).toContain("keep it in ~/cfg/hosts.yml (");
+    expect(String(refused)).toContain(`keep it in ${native("~/cfg/hosts.yml")} (`);
   });
 });
 
@@ -146,7 +161,7 @@ describe("the default store's own lines", () => {
     vi.restoreAllMocks();
   });
 
-  it("start with ! and not 'warning:'", async () => {
+  it.skipIf(!posixModes)("start with ! and not 'warning:'", async () => {
     const written: string[] = [];
     vi.spyOn(process.stderr, "write").mockImplementation((s) => (written.push(String(s)), true));
     const env = { GXY_NO_KEYRING: "1", GXY_CONFIG_DIR: join(tmp.path, "cfg") };
@@ -163,7 +178,7 @@ describe("the default store's own lines", () => {
 // Where each login lives, said by the commands that look at it or remove it. The home directory is
 // the test run's (safe-env.ts), so the default `~/.config/gxy` is `~/.config/gxy`.
 describe("where a login is kept", () => {
-  const HOSTS = "~/.config/gxy/hosts.yml";
+  const HOSTS = native("~/.config/gxy/hosts.yml");
   const SERVICE = `gxy:${HOST}`;
 
   it("status names the file for a plain-text login", async () => {
@@ -183,7 +198,7 @@ describe("where a login is kept", () => {
     const h = harness({ env: { GXY_CONFIG_DIR: "/srv/gxy" } });
     h.store.seed(fakeLogin(), "file");
     await statusCommand({}, h.deps);
-    expect(h.cap.err).toContain("  Storage  plaintext file /srv/gxy/hosts.yml (");
+    expect(h.cap.err).toContain(`  Storage  plaintext file ${join("/srv/gxy", "hosts.yml")} (`);
   });
 
   it("logout says it removed a plain-text login from the file", async () => {
