@@ -21,6 +21,8 @@ const home = mkdtempSync(join(process.env.GXY_TEST_ROOT ?? tmpdir(), "gxy-test-h
 // directory comes from `GXY_CONFIG_DIR`, else `XDG_CONFIG_HOME`, else HOME, and the planemo profile
 // is looked up under HOME. Setting only one would leave a path to the real files.
 process.env.HOME = home;
+// Node's os.homedir() reads USERPROFILE on Windows, and HOME elsewhere.
+process.env.USERPROFILE = home;
 process.env.XDG_CONFIG_HOME = join(home, "xdg");
 process.env.GXY_CONFIG_DIR = join(home, "gxy");
 // With the keyring off a store that is built from the environment keeps tokens in the file, and
