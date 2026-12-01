@@ -46,10 +46,17 @@ export function displayUrl(raw: string): string {
   }
 }
 
-/** Paths under `home` print as `~/…`, so a pasted report does not carry a user name. */
+/**
+ * Paths under `home` print as `~/…`, so a pasted report does not carry a user name. Only `home`
+ * itself, or `home` followed by a path separator, is rewritten: home `/home/al` leaves `/home/alice`
+ * alone, and so does a `/home/al` that is the tail of another path (`/srv/home/al`).
+ */
 export function tilde(text: string, home: string): string {
-  if (home.length < 2) return text;
-  return text.split(home).join("~");
+  const root = home.replace(/[\\/]+$/, "");
+  if (root.length < 2) return text;
+  const escaped = root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Not preceded by a name character (so not the tail of another path), nor followed by more of a name.
+  return text.replace(new RegExp(`(?<![\\w.@%+~-])${escaped}(?![\\w@%+~-]|\\.\\w)`, "g"), "~");
 }
 
 /** The same rule as `createCredentialStore`: set to anything but "", "0" or "false". */
