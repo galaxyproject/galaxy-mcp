@@ -432,8 +432,9 @@ drive() {
 // Each case starts pwsh and, on Windows, a .cmd shim and node for every TAB, which takes longer than the default 5 s.
 describe(title("pwsh"), { timeout: 60_000 }, () => {
   const ok = installed("pwsh");
-  async function run(name: string, lines: [string, string][]) {
+  async function run(name: string, lines: [string, string][], prelude = "") {
     const script = `
+${prelude}
 ${name} completion powershell | Out-String | Invoke-Expression
 foreach ($c in @(${lines.map(([id, line]) => `[pscustomobject]@{ id = '${id}'; line = '${line.replace(/'/g, "''")}' }`).join(", ")})) {
   "@@ $($c.id)"
@@ -511,6 +512,19 @@ foreach ($c in @(${lines.map(([id, line]) => `[pscustomobject]@{ id = '${id}'; l
     // The one that does not work: PowerShell completes variable names and never calls the script.
     expect(got.get("bareName")!.values).not.toContain("@data/");
   });
+
+  // The empty word after a space has to reach `__complete` as an empty argument. Legacy passing
+  // (Windows PowerShell 5.1, and pwsh with the variable set to Legacy, or on a .cmd launcher in
+  // Windows mode) drops it unless it is sent as two quotes; Standard would send the two quotes as
+  // they are. Setting the variable here covers the modes on any host; the .cmd case in Windows
+  // mode is only reached on a Windows host (the rig).
+  for (const mode of ["Legacy", "Standard", "Windows"]) {
+    it.skipIf(!ok)(`gives the empty word after a space to the program in ${mode} passing`, async () => {
+      const got = await run("gxy", [["subs", "gxy auth "], ["top", "gxy "]], `$PSNativeCommandArgumentPassing = '${mode}'`);
+      expect(got.get("subs")!.values.sort()).toEqual(["env", "headers", "help", "login", "logout", "status", "token"]);
+      expect(got.get("top")!.values).toContain("auth");
+    });
+  }
 
   it.skipIf(!ok)("leaves a word it has nothing for as it is, rather than replacing it with a space", async () => {
     const got = await run("gxy", [

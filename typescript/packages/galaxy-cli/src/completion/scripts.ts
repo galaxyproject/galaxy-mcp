@@ -214,8 +214,19 @@ Register-ArgumentCompleter -Native -CommandName '${name}' -ScriptBlock {
     }
     else { $words[-1] = $wordToComplete }
 
-    # Windows PowerShell 5.1 drops an empty argument unless it is passed as two quotes.
-    $empty = if ($null -eq $PSNativeCommandArgumentPassing) { '""' } else { '' }
+    # An empty argument only reaches the program in Standard passing. Windows PowerShell 5.1 and
+    # Legacy drop it unless it is passed as two quotes. In PowerShell 7.3+ on Windows the default,
+    # Windows, is Standard except for cmd.exe and files ending .bat, .cmd, .js, .vbs or .wsf (npm
+    # installs a global program as a .cmd shim), which get Legacy. In Standard, two quotes would
+    # arrive as two quotes.
+    # https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_parsing
+    $mode = $PSNativeCommandArgumentPassing
+    $legacy = $null -eq $mode -or $mode -eq 'Legacy'
+    if (-not $legacy -and $mode -eq 'Windows') {
+        $app = Get-Command $words[0] -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        $legacy = $null -ne $app -and $app.Source -match '(^|[\\\\/])(cmd|cscript|wscript)\\.exe$|\\.(bat|cmd|js|vbs|wsf)$'
+    }
+    $empty = if ($legacy) { '""' } else { '' }
     $rest = @(if ($words.Count -gt 1) { $words[1..($words.Count - 1)] })
     $rest = @($rest | ForEach-Object { if ($_ -eq '') { $empty } else { $_ } })
 
