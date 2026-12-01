@@ -635,7 +635,7 @@ describe("the trace of an approved login and of a 503 retry", () => {
       /^oauth: poll: token issued, expires_in 3600, refresh token present$/,
       /^http: GET BASE\/api\/users\/current -> 200, content-type=application\/json/,
       /^whoami: BASE -> accepted \(N ms\)$/,
-      /^file: write DIR\/cfg\/hosts\.yml -> ok \(N ms\)$/,
+      /^file: write DIR[\\/]cfg[\\/]hosts\.yml -> ok \(N ms\)$/,
       /^store: put BASE \(device login\) -> stored in the file; with a warning \(N ms\)$/,
     ];
     let from = 0;

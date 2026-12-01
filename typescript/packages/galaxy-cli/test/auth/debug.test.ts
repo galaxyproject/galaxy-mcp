@@ -532,8 +532,8 @@ describe("storage lines", () => {
     expect(text).toMatch(/keyring: set -> failed: Error/);
     expect(text).toMatch(/store: put .* -> stored in the file; with a warning/);
     expect(text).not.toContain("No system keyring available");
-    expect(text).toContain("file: write ~/cfg/hosts.yml -> ok");
-    expect(text).toContain("file: read ~/cfg/hosts.yml -> ok");
+    expect(text).toContain(`file: write ${join("~", "cfg", "hosts.yml")} -> ok`);
+    expect(text).toContain(`file: read ${join("~", "cfg", "hosts.yml")} -> ok`);
     expect(text).not.toContain(SECRET);
   });
 
