@@ -125,6 +125,8 @@ type KeyringRead = { state: "ok" } | { state: "off" } | { state: "timeout" } | {
 export async function checkLogins(
   ctx: Ctx,
   announce: <T>(what: string, ms: number, work: Promise<T>) => Promise<T>,
+  /** The Credential file finding, when there is one: a login in a file that is not private is not "readable only by you". */
+  credentialFile?: Finding,
 ): Promise<{ finding: Finding; summaries: LoginSummary[] }> {
   const { deps } = ctx;
   const cmd = deps.commandName;
@@ -182,7 +184,11 @@ export async function checkLogins(
     else if (expiry.state === "valid") when = `expires in ${formatTimeLeft(expiry.at.getTime() - now.getTime())} (${formatExpiry(expiry.at.toISOString())})`;
     else when = `login ${describeExpiry(s.expiresAt ?? "", now)}`;
     const method = s.method === "pasted" ? "pasted API key" : sanitize(String(s.method));
-    lines.push(`${host}: user ${sanitize(s.username)}, ${describeStorage(s.storage, deps.configDir)}, ${method}, ${when}`);
+    const where =
+      s.storage === "file" && credentialFile && credentialFile.status !== "ok"
+        ? "plaintext file (not private to you: see Credential file)"
+        : describeStorage(s.storage, deps.configDir);
+    lines.push(`${host}: user ${sanitize(s.username)}, ${where}, ${method}, ${when}`);
     const relogin = `${cmd} auth login --host ${s.baseUrl}`;
     if (expiry.state === "unreadable") {
       warnings.push(`the login to ${host} has an unreadable expiry time, so it cannot be used`);

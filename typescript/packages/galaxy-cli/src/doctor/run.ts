@@ -107,8 +107,9 @@ export async function doctorCommand(opts: DoctorOptions, deps: DoctorDeps): Prom
   emit(checkNode(deps));
 
   // Logins first, because the precedence warning needs to know which Galaxies have one; printed after Configuration.
-  const logins = await safely("logins", "Stored logins", () => checkLogins(ctx, announce));
+  // The file's permissions first: how Stored logins describes a file login depends on them.
   const perms = await safely("credential-file", "Credential file", () => checkPermissions(ctx));
+  const logins = await safely("logins", "Stored logins", () => checkLogins(ctx, announce, perms));
   if (cancelled()) return EX_INTERRUPTED;
   const summaries = isFinding(logins) ? [] : logins.summaries;
   const config = await safely("config", "Configuration", () => checkConfig(ctx, flags, summaries, { viaHost: opts.host !== undefined }));

@@ -282,6 +282,19 @@ describe("Credential file", () => {
   ])("fails for a file that is %s", async (_n, i, re) => {
     expect(await perms({ [FILE]: i })).toMatchObject({ status: "fail", summary: expect.stringMatching(re) });
   });
+  it("does not call a loose file 'readable only by you' under Stored logins", async () => {
+    const detail = async (mode: number) => {
+      const h = doctorHarness({ stored: [{ ...login({ token: "tok-aaaaaaaa" }), storage: "file" }], inspect: { [FILE]: info(mode), [CONFIG_DIR]: dir(0o40700) }, now: () => NOW, fetch: galaxyFetch({ users: { "tok-aaaaaaaa": "ann" } }) });
+      const { rows } = await runJson(h);
+      return { logins: row(rows, "logins"), file: row(rows, "credential-file") };
+    };
+    const loose = await detail(0o100644);
+    expect(loose.file.summary).toContain("mode 644");
+    expect(loose.logins.detail).toContain("plaintext file (not private to you: see Credential file)");
+    expect(loose.logins.detail).not.toContain("readable only by you");
+    const tight = await detail(0o100600);
+    expect(tight.logins.detail).toContain("plaintext file (readable only by you)");
+  });
   it("is silent when there is no file, or no uid to judge by (Windows)", async () => {
     expect(await perms({})).toBeUndefined();
     expect(await perms({ [FILE]: info(0o100666) }, "none")).toBeUndefined();
