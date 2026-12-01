@@ -108,8 +108,27 @@ describe("the scrub", () => {
       }),
       params,
     ));
-  it("leaves short strings alone: nothing that short is a key, and it would shred the report", () => {
+  it("leaves a secret of one or two characters alone: it would shred the report", () => {
     expect(scrub("a b ab short", ["a", "b", "ab"])).toBe("a b ab short");
     expect(secretForms("short")).toEqual([]);
+  });
+  it("removes a short key (3 to 7 characters) as a whole word, and in its plain encodings", () => {
+    for (const key of ["dev", "abc12", "hunter2"]) {
+      const text = `bad key ${key}: key=${key}; ${Buffer.from(key).toString("hex")} ${encodeURIComponent(key)} ${Buffer.from(key).toString("base64")}`;
+      const out = scrub(text, [key]);
+      expect(out).not.toContain(key);
+      expect(out).not.toContain(Buffer.from(key).toString("hex"));
+      expect(out).not.toContain(Buffer.from(key).toString("base64"));
+      expect(out).toMatch(/^bad key \[removed\]: key=\[removed\];/);
+    }
+  });
+  it("does not shred longer words that contain a short key", () => {
+    expect(scrub("development devices; a dev-ops team", ["dev"])).toBe("development devices; a dev-ops team");
+  });
+  it("keeps a short key out of a doctor report that an error echoes it into", async () => {
+    const h = doctorHarness({ now: () => NOW, ...channels["GALAXY_API_KEY"]!("abc12"), fetch: galaxyFetch(), whoami: async () => { throw new Error("the key abc12 was refused"); } });
+    const { rows } = await runJson(h);
+    expect(rows.find((r) => r.id === "login")!.summary).toBe("the key [removed] was refused");
+    expect(h.all()).not.toContain("abc12");
   });
 });

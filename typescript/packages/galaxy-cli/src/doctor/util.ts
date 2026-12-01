@@ -88,8 +88,19 @@ export function formatSpan(ms: number): string {
   return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
 }
 
-/** Shortest a secret may be and still be scrubbed: anything shorter would shred ordinary words. */
+/**
+ * Shortest a secret may be and still be scrubbed wherever it turns up: anything shorter would shred
+ * ordinary words. A shorter one is scrubbed only as a whole word (see `MIN_SHORT_SECRET`).
+ */
 const MIN_SECRET = 8;
+
+/**
+ * Shortest secret scrubbed at all. A key of 3 to 7 characters (a local test Galaxy's `GALAXY_API_KEY=dev`)
+ * is removed where it stands as a whole word or in one of its plain encodings, which cannot shred
+ * the report; one or two characters would take out words such as "a" or "ok", and Galaxy does not
+ * issue keys that short.
+ */
+const MIN_SHORT_SECRET = 3;
 
 /**
  * Every form a secret could turn up in: as it is, base64 (at each of the three offsets it can have
@@ -112,11 +123,25 @@ export function secretForms(secret: string): string[] {
   return [...forms].filter((f) => f.length >= MIN_SECRET);
 }
 
+/** A secret of 3 to 7 characters in the forms that are safe to remove: itself, hex, base64 and percent-encoded. */
+function shortForms(secret: string): string[] {
+  const forms = new Set<string>([secret, encodeURIComponent(secret), Buffer.from(secret).toString("hex")]);
+  for (const variant of ["base64", "base64url"] as const) forms.add(Buffer.from(secret).toString(variant).replace(/=+$/, ""));
+  return [...forms].filter((f) => f.length >= MIN_SHORT_SECRET);
+}
+
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /** A last line of defence: the report is built so no secret is in it, and this removes one that got in anyway. */
 export function scrub(text: string, secrets: Iterable<string>): string {
   let out = text;
   for (const secret of secrets) {
-    if (secret.length < MIN_SECRET) continue;
+    if (secret.length < MIN_SHORT_SECRET) continue;
+    if (secret.length < MIN_SECRET) {
+      // Only as a whole word, so `dev` goes from `key dev failed` and not from `development`.
+      for (const form of shortForms(secret)) out = out.replace(new RegExp(`(?<![A-Za-z0-9_-])${escapeRe(form)}(?![A-Za-z0-9_-])`, "g"), "[removed]");
+      continue;
+    }
     for (const form of secretForms(secret)) out = out.split(form).join("[removed]");
   }
   return out;
