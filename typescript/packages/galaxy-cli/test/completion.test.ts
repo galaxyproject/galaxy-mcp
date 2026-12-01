@@ -141,6 +141,13 @@ describe("completion engine: values", () => {
     expect(values("get_user", "--format", "t")).toEqual(["table", "text"]);
   });
 
+  it("offers the shell names after `completion`, and nothing after the shell", () => {
+    expect(values("completion", "")).toEqual(["bash", "zsh", "fish", "powershell"]);
+    expect(values("completion", "p")).toEqual(["powershell"]);
+    expect(directive("completion", "")).toBe(DIRECTIVE_NO_FILE);
+    expect(values("completion", "bash", "")).toEqual([]);
+  });
+
   it("offers the values of --format given as --format=value, with the flag kept", () => {
     expect(values("--format=")).toEqual(["--format=table", "--format=json", "--format=text"]);
     expect(values("--format=j")).toEqual(["--format=json"]);

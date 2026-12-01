@@ -23,7 +23,7 @@ export function registerCompletion(program: Command): void {
   if (shell) setHint(shell, { kind: "values", values: ENV_SHELLS });
 
   const name = program.name();
-  program
+  const completion = program
     .command("completion")
     .description(`Print a script that adds TAB completion of ${name} to a shell`)
     .argument("[shell]", `one of: ${SHELLS.join(", ")}`)
@@ -47,6 +47,8 @@ export function registerCompletion(program: Command): void {
       exitQuietlyOnEpipe();
       console.log(completionScript(shell, name).trimEnd());
     });
+  const shellArg = completion.registeredArguments[0];
+  if (shellArg) setHint(shellArg, { kind: "values", values: SHELLS });
 
   // Hidden: the shell scripts call it on every TAB; people never type it. It takes the words after
   // the program name, after a `--` that keeps commander from reading them as its own flags, with

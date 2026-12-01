@@ -79,6 +79,7 @@ const CASES: Case[] = [
     words: ["gxy", "get_history_contents", "id", "--order", "name"],
     expect: ["name-asc", "name-dsc"],
   },
+  { id: "shells", line: "gxy completion ", words: ["gxy", "completion", ""], expect: ["bash", "zsh", "fish", "powershell"] },
   { id: "format", line: "gxy --format ", words: ["gxy", "--format", ""], expect: ["table", "json", "text"] },
   { id: "unknown", line: "gxy bogus ", words: ["gxy", "bogus", ""], expect: [] },
   { id: "dashes", line: "gxy get_user -- ", words: ["gxy", "get_user", "--", ""], expect: [] },
