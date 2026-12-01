@@ -147,8 +147,10 @@ ${fn}() {
 
 if [[ $funcstack[1] == ${fn} ]]; then
     ${fn} "$@"
-else
+elif (( $+functions[compdef] )); then
     compdef ${fn} ${name}
+else
+    print -u2 -r -- "${name} completion: compinit has not run, so there is nothing to register with; run 'autoload -U compinit; compinit' first."
 fi
 `;
 

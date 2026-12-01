@@ -398,6 +398,20 @@ drive() {
     expect(got.get("at")!.notes.join("\n")).toMatch(/-S/);
   });
 
+  it.skipIf(!ok)("registers itself when sourced after compinit", async () => {
+    const script = `autoload -U compinit; compinit -u -D; source <(gxy completion zsh); print -r -- "$_comps[gxy]"`;
+    const r = await execa("zsh", ["-f", "-c", script], { cwd: work, env: env(), reject: false });
+    expect(r.stderr).toBe("");
+    expect(r.stdout.trim()).toBe("_gxy_complete");
+  });
+
+  it.skipIf(!ok)("says so, and does not fail, when sourced before compinit", async () => {
+    const r = await execa("zsh", ["-f", "-c", "source <(gxy completion zsh); echo done=$?"], { cwd: work, env: env(), reject: false });
+    expect(r.stdout.trim()).toBe("done=0");
+    expect(r.stderr).toContain("compinit has not run");
+    expect(r.stderr).not.toContain("command not found");
+  });
+
   it.skipIf(!ok)("asks for no space after a directory but leaves it for a single file", async () => {
     const got = await run("gxy", [
       ["dir", ["gxy", "invoke_workflow", "wf", "--inputs", "@data/inputs-d"]],
