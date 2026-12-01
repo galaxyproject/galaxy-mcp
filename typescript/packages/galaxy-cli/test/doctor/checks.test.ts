@@ -131,8 +131,16 @@ describe("Configuration", () => {
   it("uses --host in place of --url", async () => {
     const h = doctorHarness({ globals: { url: OTHER }, stored: [login({ token: "tok-aaaaaaaa" }), login({ baseUrl: OTHER, token: "tok-bbbbbbbb" })], fetch: galaxyFetch({ users: { "tok-aaaaaaaa": "ann" } }) });
     const { rows } = await runJson(h, { host: HOST });
-    expect(row(rows, "config").summary).toContain("dev.galaxy.example.org (from --url)");
+    expect(row(rows, "config").summary).toContain("dev.galaxy.example.org (from --host)");
+    expect(row(rows, "config").summary).not.toContain("--url");
     expect(h.fetched.some((u) => u.includes("other.example.org"))).toBe(false);
+  });
+  it("still says --url for the global --url, and --host only when --host chose the Galaxy", async () => {
+    const o = { stored: [login({ token: "tok-aaaaaaaa" })], fetch: galaxyFetch({ users: { "tok-aaaaaaaa": "ann" } }) };
+    const viaUrl = await runJson(doctorHarness({ ...o, globals: { url: HOST } }));
+    expect(row(viaUrl.rows, "config").summary).toContain("(from --url)");
+    const viaHost = await runJson(doctorHarness(o), { host: HOST });
+    expect(row(viaHost.rows, "config").summary).toContain("(from --host)");
   });
   it("refuses a --host that is not an address with 64, before asking anything", async () => {
     for (const bad of ["not a url", "ftp://x.example.org", "https://user:pw@x.example.org"]) {

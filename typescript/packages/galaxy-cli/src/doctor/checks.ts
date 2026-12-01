@@ -232,8 +232,8 @@ export async function checkLogins(
 // ---------------------------------------------------------------------------------------------
 // 2. Configuration
 
-const HOST_SOURCE: Record<HostSource, (flags: GlobalFlags) => string> = {
-  flag: () => "--url",
+const HOST_SOURCE: Record<HostSource, (flags: GlobalFlags, viaHost: boolean) => string> = {
+  flag: (_f, viaHost) => (viaHost ? "--host" : "--url"),
   profile: (f) => `--profile ${f.profile ?? ""}`.trim(),
   env: () => "GALAXY_URL",
   dotenv: () => ".env",
@@ -275,7 +275,13 @@ export interface ConfigResult {
  * (`chooseKey` and `resolveConnection`), and the Galaxies to check from there: that one, or with
  * none resolved, the one a refusal names, or every stored login.
  */
-export async function checkConfig(ctx: Ctx, flags: GlobalFlags, summaries: LoginSummary[]): Promise<ConfigResult> {
+export async function checkConfig(
+  ctx: Ctx,
+  flags: GlobalFlags,
+  summaries: LoginSummary[],
+  /** `viaHost`: `flags.url` is doctor's own `--host`, so say that and not `--url`. */
+  extra: { viaHost?: boolean } = {},
+): Promise<ConfigResult> {
   const { deps } = ctx;
   const cmd = deps.commandName;
   const title = "Configuration";
@@ -320,7 +326,7 @@ export async function checkConfig(ctx: Ctx, flags: GlobalFlags, summaries: Login
 
   if (conn) {
     note(ctx.secrets, conn.apiKey);
-    const hostFrom = choice?.picked ? HOST_SOURCE[choice.picked.source](flags) : "the stored login";
+    const hostFrom = choice?.picked ? HOST_SOURCE[choice.picked.source](flags, extra.viaHost === true) : "the stored login";
     findings.push({
       id: "config",
       title,

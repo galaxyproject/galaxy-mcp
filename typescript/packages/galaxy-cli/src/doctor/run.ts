@@ -111,7 +111,7 @@ export async function doctorCommand(opts: DoctorOptions, deps: DoctorDeps): Prom
   const perms = await safely("credential-file", "Credential file", () => checkPermissions(ctx));
   if (cancelled()) return EX_INTERRUPTED;
   const summaries = isFinding(logins) ? [] : logins.summaries;
-  const config = await safely("config", "Configuration", () => checkConfig(ctx, flags, summaries));
+  const config = await safely("config", "Configuration", () => checkConfig(ctx, flags, summaries, { viaHost: opts.host !== undefined }));
   if (cancelled()) return EX_INTERRUPTED;
 
   if (isFinding(config)) emit(config);
