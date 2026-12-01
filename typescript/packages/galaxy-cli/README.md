@@ -283,9 +283,9 @@ rest:
 | Configuration (`config`)           | Which Galaxy and which key an operation would use, and where each came from, by the order under [Which key and which Galaxy an operation uses](#which-key-and-which-galaxy-an-operation-uses). Extra lines when an exported `GALAXY_API_KEY` or `--api-key` or `--profile` key shadows a stored login (`config.shadowed-login`), when a `.env` is used (`config.dotenv`), and for the deprecated `--api-key` (`config.api-key-flag`). |
 | Stored logins (`logins`)           | Each login's Galaxy, storage, method and expiry; a warning for one that has expired or expires within 24 hours, or whose token cannot be read from the keyring (it gives up after a few seconds, and never prompts). `GXY_NO_KEYRING` is respected. |
 | Credential file (`credential-file`) | Whether `hosts.yml` and its directory are private to you. Unlike other commands, `doctor` does not tighten a loose mode: it tells you the `chmod`. |
-| Galaxy (`reach`)                   | `GET /api/version` with no key: the version, the round trip, and TLS, proxy and redirect problems, using the same wording as `auth login`. Plain `http://` is noted, and no key is sent over it to another machine. |
+| Galaxy (`reach`)                   | `GET /api/version` with no key: the version, the round trip, and TLS, proxy and redirect problems, using the same wording as `auth login`. Plain `http://` to another machine is a warning (it is fine for one on this machine). |
 | Clock (`clock`)                    | The Galaxy's `Date` header against your clock; more than 60 s apart is a warning, since token expiry and TLS depend on it. |
-| Login (`login`)                    | `GET /api/users/current` with the key the configuration chose, reporting the username and never the key. |
+| Login (`login`)                    | `GET /api/users/current` with the key the configuration chose, reporting the username and never the key. For plain `http://` to another machine it sends nothing, and warns that your `gxy` commands would send the key unencrypted. |
 
 `gxy doctor` checks the Galaxy that operations would use. With none chosen (several logins stored and
 no `--url` or `GALAXY_URL`), it checks each stored login. `--host <url>` checks that one instead; with

@@ -549,7 +549,13 @@ async function reach(ctx: Ctx, t: Target, multi: boolean): Promise<Reach> {
       status: plain && !loopback ? "warn" : "ok",
       summary: `Galaxy ${version} at ${t.display}, answered in ${rtt} ms${plain ? " over plain HTTP (not encrypted)" : ""}`,
       detail: `GET ${t.display}/api/version -> HTTP ${res.status}`,
-      ...(plain && !loopback ? { fix: "Use an https:// address unless this Galaxy is on this machine." } : {}),
+      ...(plain && !loopback
+        ? {
+            fix: t.key
+              ? `Use an https:// address: ${deps.commandName} commands send your key to ${t.display} unencrypted.`
+              : "Use an https:// address unless this Galaxy is on this machine.",
+          }
+        : {}),
     },
   };
 }
@@ -583,7 +589,17 @@ async function login(ctx: Ctx, t: Target, multi: boolean, r: Reach): Promise<Fin
   const title = titleFor("Login", t, multi);
   const skip = (summary: string): Finding => ({ id, title, status: "skip", summary });
   if (!r.reached) return skip("the Galaxy was not reached (see above)");
-  if (!t.baseUrl) return skip("not sending a key over plain http to another machine");
+  if (!t.baseUrl) {
+    if (!t.key) return skip("no key to try: see Configuration");
+    // Doctor sends no key there, but the commands it stands in for would: that is the finding.
+    return {
+      id,
+      title,
+      status: "warn",
+      summary: `${cmd} commands will send the ${sanitize(t.key.label)} unencrypted to ${t.display} (plain http to another machine); doctor did not try it`,
+      fix: "Use an https:// address for this Galaxy. If the key has already gone out this way, treat it as exposed and make a new one in Galaxy: User > Preferences > Manage API Key.",
+    };
+  }
 
   let token = t.key?.token;
   let label = t.key?.label;

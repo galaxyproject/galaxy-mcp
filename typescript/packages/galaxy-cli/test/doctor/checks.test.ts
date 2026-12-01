@@ -392,13 +392,34 @@ describe("Galaxy", () => {
     expect(reach).toMatchObject({ status: "fail", summary: expect.stringMatching(re) });
     expect(row(rows, "login").status).toBe("skip");
   });
-  it("notes plain HTTP: a warning for another machine, which is sent no key", async () => {
+  it("warns, plainly, that the commands would send the key unencrypted to a plain-http Galaxy on another machine", async () => {
     const h = doctorHarness({ now: () => NOW, env: { GALAXY_URL: "http://galaxy.example.org", GALAXY_API_KEY: "tok-aaaaaaaa" }, fetch: galaxyFetch() });
-    const { rows } = await runJson(h);
-    expect(row(rows, "reach")).toMatchObject({ status: "warn", fix: expect.stringContaining("https://") });
+    const { rows, code } = await runJson(h);
+    expect(row(rows, "reach")).toMatchObject({ status: "warn", fix: "Use an https:// address: gxy commands send your key to http://galaxy.example.org unencrypted." });
     expect(row(rows, "reach").summary).toContain("plain HTTP");
-    expect(row(rows, "login")).toMatchObject({ status: "skip", summary: expect.stringContaining("plain http") });
+    expect(row(rows, "login")).toMatchObject({
+      status: "warn",
+      summary: "gxy commands will send the GALAXY_API_KEY unencrypted to http://galaxy.example.org (plain http to another machine); doctor did not try it",
+      fix: expect.stringContaining("https://"),
+    });
+    // The key is only a warning: the exit code stays 0, as for any other warning.
+    expect(code).toBe(0);
+    // And doctor itself sends it nowhere.
     expect(h.headers.every((x) => !("x-api-key" in x))).toBe(true);
+    expect(h.all()).not.toContain("tok-aaaaaaaa");
+  });
+  it("says it for a key from --api-key as well, using the bin name", async () => {
+    const h = doctorHarness({ commandName: "galaxy-cli", now: () => NOW, globals: { url: "http://galaxy.example.org:8080", apiKey: "tok-aaaaaaaa" }, fetch: galaxyFetch() });
+    const { rows, code } = await runJson(h);
+    expect(row(rows, "login")).toMatchObject({ status: "warn", summary: expect.stringContaining("galaxy-cli commands will send the --api-key unencrypted to http://galaxy.example.org:8080") });
+    expect(code).toBe(0);
+  });
+  it("only skips the login, with no warning about a key, when plain http has no key to send", async () => {
+    const h = doctorHarness({ now: () => NOW, fetch: galaxyFetch() });
+    const { rows } = await runJson(h, { host: "http://galaxy.example.org" });
+    expect(row(rows, "reach")).toMatchObject({ status: "warn", fix: "Use an https:// address unless this Galaxy is on this machine." });
+    expect(row(rows, "login").status).toBe("skip");
+    expect(row(rows, "login").summary).toContain("no key to try");
   });
   it("only notes plain HTTP, with no warning, for a Galaxy on this machine", async () => {
     const h = doctorHarness({ now: () => NOW, env: { GALAXY_URL: "http://127.0.0.1:8080", GALAXY_API_KEY: "tok-aaaaaaaa" }, fetch: galaxyFetch({ users: { "tok-aaaaaaaa": "ann" } }) });
