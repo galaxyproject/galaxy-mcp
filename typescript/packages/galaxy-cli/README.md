@@ -277,8 +277,14 @@ that printed it.
 The script doesn't list the commands. Each TAB runs `gxy __complete`, a hidden command that reads
 the command tree and prints the matches, so a new operation or flag completes after an upgrade with
 nothing to regenerate. It starts Node, so a TAB takes about 70 to 90 ms; it never reads your
-logins or calls Galaxy. Quote a `@file` value that starts with `@` in PowerShell, which
-reads a bare `@name` as something else. An unknown shell is a usage error (exit 64).
+logins or calls Galaxy. An unknown shell is a usage error (exit 64).
+
+`--inputs @file.json` completes the file name in every shell, with one catch in PowerShell, which
+reads a bare `@name` as a splat and offers variable names instead. There, type the value in quotes
+(`--inputs '@in` then TAB), or with an equals sign (`--inputs=@in`); both work for any path. An
+unquoted `@data/in` works too, but not `@./x`, `@../x`, `@~/x` or `@/x`, because PowerShell drops the
+`@` before the script sees the word. A name with a space in it, or one that is a bare `@name`, is
+offered in quotes.
 
 ## Documentation
 

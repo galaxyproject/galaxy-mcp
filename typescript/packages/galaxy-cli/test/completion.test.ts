@@ -441,6 +441,14 @@ describe("gxy completion <shell>", () => {
       return text;
     }
 
+    it("shows the PowerShell forms in which an @file value completes", () => {
+      const text = help("gxy");
+      expect(text).toContain("--inputs '@in<TAB>");
+      expect(text).toContain("--inputs=@in<TAB>");
+      expect(text).toContain("--inputs @data/in<TAB>");
+      expect(text).toContain("not for @./x, @../x, @~/x or @/x");
+    });
+
     it("shows how to install the script for each shell", () => {
       const text = help("gxy");
       expect(text).toContain("source <(gxy completion bash)");

@@ -94,5 +94,11 @@ Install it once:
   powershell
          For this session:
            ${name} completion powershell | Out-String | Invoke-Expression
-         For every session, add that line to your profile (\`echo $PROFILE\` shows where it is).`;
+         For every session, add that line to your profile (\`echo $PROFILE\` shows where it is).
+
+\`@file\` values (\`--inputs @inputs.json\`) complete in every shell, but PowerShell reads a bare
+\`@name\` as a splat and completes variable names instead. There, write it in one of these forms:
+  --inputs '@in<TAB>         in quotes: this works for every path
+  --inputs=@in<TAB>          with an equals sign: this works for every path
+  --inputs @data/in<TAB>     a directory first: works, but not for @./x, @../x, @~/x or @/x`;
 }
