@@ -272,6 +272,22 @@ describe("Credential file", () => {
   it("warns about a file others can read, with the chmod, and changes nothing", async () => {
     expect(await perms({ [FILE]: info(0o100644), [CONFIG_DIR]: dir(0o40700) })).toMatchObject({ status: "warn", summary: "~/.config/gxy/hosts.yml is readable by others (mode 644)", fix: "chmod 600 ~/.config/gxy/hosts.yml" });
   });
+  it("puts each fix on its own line, so pasting them never makes one command", async () => {
+    const r = await perms({ [FILE]: info(0o100644), [CONFIG_DIR]: dir(0o40755) });
+    expect(r).toMatchObject({ status: "warn", fix: "chmod 600 ~/.config/gxy/hosts.yml\nchmod 700 ~/.config/gxy" });
+    expect(r?.fix).not.toMatch(/ chmod /);
+  });
+  it("shell-quotes a path that has a space or a quote in it, and keeps the ~", async () => {
+    const odd = "/home/test/my dir/it's here";
+    const h = doctorHarness({ inspect: { [`${odd}/hosts.yml`]: info(0o100644), [odd]: dir(0o40755) }, uid: 1000 });
+    h.deps.configDir = odd;
+    const { rows } = await runJson(h);
+    expect(row(rows, "credential-file").fix).toBe("chmod 600 ~/'my dir/it'\\''s here/hosts.yml'\nchmod 700 ~/'my dir/it'\\''s here'");
+  });
+  it("puts the caution for a world-writable file after a #, so the line still runs", async () => {
+    const r = await perms({ [FILE]: info(0o100666), [CONFIG_DIR]: dir(0o40700) });
+    expect(r?.fix).toBe("chmod 600 ~/.config/gxy/hosts.yml  # after checking nobody else has changed it");
+  });
   it("warns about a directory open to others", async () => {
     expect(await perms({ [FILE]: info(0o100600), [CONFIG_DIR]: dir(0o40755) })).toMatchObject({ status: "warn", fix: "chmod 700 ~/.config/gxy" });
   });

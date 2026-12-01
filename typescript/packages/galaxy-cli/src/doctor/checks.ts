@@ -18,7 +18,7 @@ import {
 } from "../config";
 import type { HostSource } from "../auth/host";
 import type { DoctorDeps, Finding } from "./types";
-import { DeadlineError, displayUrl, formatSpan, isKeyringOff, parseHttpDate, secs, tilde, withDeadline } from "./util";
+import { DeadlineError, displayUrl, formatSpan, isKeyringOff, parseHttpDate, secs, shellPath, tilde, withDeadline } from "./util";
 
 /** What one run carries between its checks. `secrets` collects every key it handles, for the scrub. */
 export interface Ctx {
@@ -89,6 +89,8 @@ export async function checkPermissions(ctx: Ctx): Promise<Finding | undefined> {
   if (!info) return undefined;
   const shown = tilde(file, deps.home);
   const title = "Credential file";
+  const fileArg = shellPath(file, deps.home);
+  const dirArg = shellPath(deps.configDir, deps.home);
   const problems: { text: string; fix: string; fail: boolean }[] = [];
   const mode = info.mode & 0o777;
   if (info.isSymlink || !info.isFile) {
@@ -96,14 +98,15 @@ export async function checkPermissions(ctx: Ctx): Promise<Finding | undefined> {
   } else if (info.uid !== deps.uid) {
     problems.push({ text: `${shown} belongs to another user`, fix: "Use a config directory of your own: set GXY_CONFIG_DIR.", fail: true });
   } else if (mode & 0o022) {
-    problems.push({ text: `${shown} is writable by others (mode ${mode.toString(8)})`, fix: `chmod 600 ${shown}, after checking nobody else has changed it.`, fail: true });
+    // A comment is still a runnable line: the shell ignores everything after the `#`.
+    problems.push({ text: `${shown} is writable by others (mode ${mode.toString(8)})`, fix: `chmod 600 ${fileArg}  # after checking nobody else has changed it`, fail: true });
   } else if (mode & 0o077) {
-    problems.push({ text: `${shown} is readable by others (mode ${mode.toString(8)})`, fix: `chmod 600 ${shown}`, fail: false });
+    problems.push({ text: `${shown} is readable by others (mode ${mode.toString(8)})`, fix: `chmod 600 ${fileArg}`, fail: false });
   }
   if (dir && dir.isDirectory && dir.uid === deps.uid && (dir.mode & 0o077) !== 0) {
     problems.push({
       text: `${tilde(deps.configDir, deps.home)} is open to others (mode ${(dir.mode & 0o777).toString(8)})`,
-      fix: `chmod 700 ${tilde(deps.configDir, deps.home)}`,
+      fix: `chmod 700 ${dirArg}`,
       fail: false,
     });
   }
@@ -116,7 +119,9 @@ export async function checkPermissions(ctx: Ctx): Promise<Finding | undefined> {
     status: problems.some((p) => p.fail) ? "fail" : "warn",
     summary: problems.map((p) => p.text).join("; "),
     // Doctor repairs nothing, so the next `gxy` command that reads the file will tighten a loose mode.
-    fix: problems.map((p) => p.fix).join(" "),
+    // One fix to a line, each runnable on its own: joined with a space, two `chmod`s paste as one
+    // command that sets the directory's mode to 600 as well.
+    fix: problems.map((p) => p.fix).join("\n"),
   };
 }
 

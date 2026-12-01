@@ -72,6 +72,19 @@ export function parseHttpDate(header: string | null): Date | undefined {
   return Number.isNaN(t) ? undefined : new Date(t);
 }
 
+/**
+ * A path as it can be pasted into a POSIX shell: under `home` it starts `~/` (so a report carries no
+ * user name and the shell still expands it), and any part with a character the shell would split
+ * or expand is single-quoted. Plain paths stay as they are, so the usual case reads as `~/.config/gxy`.
+ */
+export function shellPath(path: string, home: string): string {
+  const quote = (x: string): string => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(x) ? x : `'${x.replace(/'/g, "'\\''")}'`);
+  const root = home.replace(/\/+$/, "");
+  if (root.length >= 2 && path === root) return "~";
+  if (root.length >= 2 && path.startsWith(`${root}/`)) return `~/${quote(path.slice(root.length + 1))}`;
+  return quote(path);
+}
+
 /** The same rule as `createCredentialStore`: set to anything but "", "0" or "false". */
 export function isKeyringOff(env: Record<string, string | undefined>): boolean {
   const v = env.GXY_NO_KEYRING;
