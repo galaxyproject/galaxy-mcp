@@ -19,7 +19,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execa } from "execa";
 import { buildBins } from "./support/gxy-bins";
@@ -121,7 +121,9 @@ function check(c: Case, got: string[]) {
   else same(c.expect)(got);
 }
 
-const env = () => ({ ...process.env, PATH: `${bin}:${process.env.PATH}`, TERM: "dumb" });
+// The variable is `Path` on Windows, and two spellings of it would not both reach the child, so reuse the one that is there.
+const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+const env = () => ({ ...process.env, [pathKey]: `${bin}${delimiter}${process.env[pathKey]}`, TERM: "dumb" });
 
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
@@ -427,7 +429,8 @@ drive() {
   });
 });
 
-describe(title("pwsh"), () => {
+// Each case starts pwsh and, on Windows, a .cmd shim and node for every TAB, which takes longer than the default 5 s.
+describe(title("pwsh"), { timeout: 60_000 }, () => {
   const ok = installed("pwsh");
   async function run(name: string, lines: [string, string][]) {
     const script = `

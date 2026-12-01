@@ -214,7 +214,8 @@ describe("completion engine: files", () => {
       writeFileSync(join(dir, ".hidden.json"), "{}");
       mkdirSync(join(dir, "sub dir"));
       mkdirSync(join(dir, "inputs-dir"));
-      symlinkSync(join(dir, "inputs-dir"), join(dir, "inputs-link"));
+      // "junction" is what Windows allows without administrator rights; elsewhere the type is ignored.
+      symlinkSync(join(dir, "inputs-dir"), join(dir, "inputs-link"), "junction");
     });
     // The directory is under the run's temp directory, which global-setup removes at the end.
 
