@@ -5,7 +5,7 @@ import { checkExpiry, describeExpiry, formatExpiry, isExpired } from "../auth/ex
 import { KeyringUnavailableError } from "../auth/keyring-store";
 import { isTlsError, describeNetworkError } from "../auth/network";
 import { sanitize } from "../auth/sanitize";
-import { AuthError, type BaseUrl, type LoginSummary } from "../auth/types";
+import { AuthError, type BaseUrl, type CredentialStore, type LoginSummary } from "../auth/types";
 import { USER_AGENT } from "../auth/user-agent";
 import {
   chooseKey,
@@ -23,6 +23,8 @@ import { DeadlineError, displayUrl, formatSpan, isKeyringOff, parseHttpDate, sec
 /** What one run carries between its checks. `secrets` collects every key it handles, for the scrub. */
 export interface Ctx {
   deps: DoctorDeps;
+  /** `deps.store` read once: see `readOnceStore`. Every check reads logins through this. */
+  store: CredentialStore;
   signal?: AbortSignal;
   secrets: Set<string>;
 }
@@ -127,9 +129,11 @@ export async function checkPermissions(ctx: Ctx): Promise<Finding | undefined> {
 
 type KeyringRead = { state: "ok" } | { state: "off" } | { state: "timeout" } | { state: "error"; why: string };
 
+export type Announce = <T>(what: string, ms: number, work: Promise<T>) => Promise<T>;
+
 export async function checkLogins(
   ctx: Ctx,
-  announce: <T>(what: string, ms: number, work: Promise<T>) => Promise<T>,
+  announce: Announce,
   /** The Credential file finding, when there is one: a login in a file that is not private is not "readable only by you". */
   credentialFile?: Finding,
 ): Promise<{ finding: Finding; summaries: LoginSummary[] }> {
@@ -138,7 +142,7 @@ export async function checkLogins(
   const title = "Stored logins";
   let summaries: LoginSummary[];
   try {
-    summaries = await withDeadline(deps.store.list(), deps.timeouts.storeMs, ctx.signal);
+    summaries = await announce("the stored logins", deps.timeouts.storeMs, ctx.store.list());
   } catch (e) {
     return {
       summaries: [],
@@ -164,7 +168,7 @@ export async function checkLogins(
       await announce("the system keyring", deps.timeouts.keyringMs, (async () => {
         for (const s of keyringLogins) {
           try {
-            const got = await withDeadline(deps.store.get(s.baseUrl), deps.timeouts.keyringMs, ctx.signal);
+            const got = await ctx.store.get(s.baseUrl);
             note(ctx.secrets, got?.token);
             reads.set(s.baseUrl, got ? { state: "ok" } : { state: "error", why: "the token is not in the store" });
           } catch (e) {
@@ -298,8 +302,12 @@ export async function checkConfig(
   ctx: Ctx,
   flags: GlobalFlags,
   summaries: LoginSummary[],
-  /** `viaHost`: `flags.url` is doctor's own `--host`, so say that and not `--url`. */
-  extra: { viaHost?: boolean } = {},
+  extra: {
+    /** `flags.url` is doctor's own `--host`, so say that and not `--url`. */
+    viaHost?: boolean;
+    /** Says what a slow read is waiting for. */
+    announce?: Announce;
+  } = {},
 ): Promise<ConfigResult> {
   const { deps } = ctx;
   const cmd = deps.commandName;
@@ -311,11 +319,9 @@ export async function checkConfig(
 
   let src;
   try {
-    src = await withDeadline(
-      loadSourcesAsync(flags, { store: deps.store, now: deps.now(), base }),
-      deps.timeouts.storeMs + deps.timeouts.keyringMs,
-      ctx.signal,
-    );
+    const limit = deps.timeouts.storeMs + deps.timeouts.keyringMs;
+    const loading = withDeadline(loadSourcesAsync(flags, { store: ctx.store, now: deps.now(), base }), limit, ctx.signal);
+    src = await (extra.announce ? extra.announce("the stored login for this Galaxy", limit, loading) : loading);
   } catch (e) {
     findings.push({
       id: "config",
@@ -605,7 +611,7 @@ async function login(ctx: Ctx, t: Target, multi: boolean, r: Reach): Promise<Fin
   let label = t.key?.label;
   if (!token && t.readStored) {
     try {
-      const stored = await withDeadline(deps.store.get(t.baseUrl), deps.timeouts.keyringMs, ctx.signal);
+      const stored = await ctx.store.get(t.baseUrl);
       if (!stored) return skip("no stored login for this Galaxy");
       if (isExpired(stored.expiresAt, deps.now())) return skip("the stored login has expired (see Stored logins)");
       note(ctx.secrets, stored.token);

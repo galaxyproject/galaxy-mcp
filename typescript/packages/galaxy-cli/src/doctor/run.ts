@@ -3,6 +3,7 @@ import { sanitize } from "../auth/sanitize";
 import { AuthError } from "../auth/types";
 import { EX_USAGE } from "../exit";
 import { checkConfig, checkLogins, checkNode, checkPermissions, checkTarget, type Ctx } from "./checks";
+import { readOnceStore } from "./store";
 import type { DoctorDeps, DoctorOptions, Finding } from "./types";
 import { scrub, secs, tilde } from "./util";
 
@@ -59,7 +60,12 @@ export async function doctorCommand(opts: DoctorOptions, deps: DoctorDeps): Prom
   }
 
   const secrets = new Set<string>();
-  const ctx: Ctx = { deps, secrets, ...(opts.signal ? { signal: opts.signal } : {}) };
+  const ctx: Ctx = {
+    deps,
+    secrets,
+    store: readOnceStore(deps.store, deps.timeouts, opts.signal),
+    ...(opts.signal ? { signal: opts.signal } : {}),
+  };
   const clean = (f: Finding): Finding => {
     const fix = (s: string) => scrub(tilde(s, deps.home), secrets);
     return {
@@ -112,7 +118,7 @@ export async function doctorCommand(opts: DoctorOptions, deps: DoctorDeps): Prom
   const logins = await safely("logins", "Stored logins", () => checkLogins(ctx, announce, perms));
   if (cancelled()) return EX_INTERRUPTED;
   const summaries = isFinding(logins) ? [] : logins.summaries;
-  const config = await safely("config", "Configuration", () => checkConfig(ctx, flags, summaries, { viaHost: opts.host !== undefined }));
+  const config = await safely("config", "Configuration", () => checkConfig(ctx, flags, summaries, { viaHost: opts.host !== undefined, announce }));
   if (cancelled()) return EX_INTERRUPTED;
 
   if (isFinding(config)) emit(config);

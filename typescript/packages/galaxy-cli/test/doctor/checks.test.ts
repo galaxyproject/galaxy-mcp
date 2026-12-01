@@ -225,6 +225,57 @@ describe("Stored logins", () => {
     expect(row(rows, "node").status).toBe("ok");
     expect(rows.map((x) => x.id)).toContain("reach");
   });
+  it("reads the stored logins and each keyring token once for the whole run, not once per check", async () => {
+    const h = doctorHarness({ stored: [login({ token: "tok-aaaaaaaa" })], now: () => NOW, fetch: galaxyFetch({ users: { "tok-aaaaaaaa": "ann" } }) });
+    const get = vi.spyOn(h.store, "get");
+    const list = vi.spyOn(h.store, "list");
+    const { rows, code } = await runJson(h);
+    // Stored logins, the configuration and the login check each wanted it.
+    expect(row(rows, "login").summary).toBe("logged in as ann with the stored login");
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(code).toBe(0);
+  });
+  it("pays a keyring that never answers once, not once per check", async () => {
+    const h = doctorHarness({ stored: [login()], timeouts: { keyringMs: 150, slowAfterMs: 10 } });
+    const get = vi.spyOn(h.store, "get").mockImplementation(() => hang());
+    const t0 = Date.now();
+    await runJson(h);
+    expect(get).toHaveBeenCalledTimes(1);
+    // Three reads at 150 ms each would be over 450 ms; the later two answer at once.
+    expect(Date.now() - t0).toBeLessThan(400);
+  });
+  it("announces a slow read of the stored logins", async () => {
+    const h = doctorHarness({ stored: [login()], timeouts: { storeMs: 200, slowAfterMs: 10 } });
+    const list = h.store.list.bind(h.store);
+    vi.spyOn(h.store, "list").mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 60));
+      return list();
+    });
+    await runJson(h);
+    expect(h.cap.err).toMatch(/Checking the stored logins… \(gives up after 0\.2 s\)/);
+  });
+  it("announces a wait for the stored login of the Galaxy the configuration names", async () => {
+    // A Galaxy with no listed login is asked of the store directly, so this read is not one already made.
+    const h = doctorHarness({ globals: { url: OTHER }, stored: [login()], timeouts: { slowAfterMs: 10 } });
+    const get = h.store.get.bind(h.store);
+    vi.spyOn(h.store, "get").mockImplementation(async (u) => {
+      if (u === OTHER) await new Promise((r) => setTimeout(r, 60));
+      return get(u);
+    });
+    await runJson(h);
+    expect(h.cap.err).toMatch(/Checking the stored login for this Galaxy… \(gives up after \d+(\.\d)? s\)/);
+  });
+  it("is quiet about a slow read under --quiet", async () => {
+    const h = doctorHarness({ globals: { url: OTHER, quiet: true }, stored: [login()], timeouts: { slowAfterMs: 10 } });
+    const get = h.store.get.bind(h.store);
+    vi.spyOn(h.store, "get").mockImplementation(async (u) => {
+      if (u === OTHER) await new Promise((r) => setTimeout(r, 60));
+      return get(u);
+    });
+    await runJson(h);
+    expect(h.cap.err).not.toContain("Checking");
+  });
   it("reports a keyring that refuses, with the reason", async () => {
     const h = doctorHarness({ stored: [login()] });
     vi.spyOn(h.store, "get").mockRejectedValue(new AuthError("not_logged_in", "The token is in the system keyring, which is not available: locked"));
