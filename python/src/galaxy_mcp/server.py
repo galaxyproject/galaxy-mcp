@@ -2123,6 +2123,14 @@ def run_tool(
                  - Toolshed: "toolshed.g2.bx.psu.edu/repos/iuc/fastqc/fastqc/0.73"
         inputs: Tool input parameters. Dataset inputs use this format:
                 {"input_name": {"src": "hda", "id": "dataset_id"}}
+                To run the tool once per element of a collection, map it over the
+                collection:
+                {"input_name": {"batch": true, "values": [{"src": "hdca", "id": "collection_id"}]}}
+                To map over the sub-collections of a nested collection instead, add
+                "map_over_type" next to "src" and "id", e.g. "map_over_type": "paired"
+                for each pair of a list:paired.
+                A parameter inside a section, conditional or repeat is one flat key
+                joined with "|", e.g. "reference_source|ref_file", not nested objects.
         tool_version: Ask Galaxy for a specific version of the tool rather than
                       whichever one it would pick. It is a request, not a guarantee:
                       Galaxy falls back to an installed version when the one asked
@@ -4955,7 +4963,9 @@ def import_workflow_from_iwc(trs_id: str) -> GalaxyResult:
             )
 
         # Import the workflow into Galaxy
-        imported_workflow = gi.workflows.import_workflow_dict(workflow_definition)
+        imported_workflow = gi.make_post_request(
+            f"{gi.url}/workflows", payload={"workflow": workflow_definition}
+        )
         return GalaxyResult(
             data=imported_workflow,
             success=True,
@@ -4963,6 +4973,233 @@ def import_workflow_from_iwc(trs_id: str) -> GalaxyResult:
         )
     except Exception as e:
         raise ValueError(f"Failed to import workflow from IWC: {str(e)}") from e
+
+
+def _missing_tools(workflow: Any, found: list[str] | None = None) -> list[str]:
+    """The tools a workflow's export marks as not installed, its subworkflows included.
+
+    Galaxy's export gives each step ``errors: module.get_errors()``, and a tool step has
+    one only when no version of its tool is installed (ToolModule.get_errors).
+    """
+    found = [] if found is None else found
+    steps = workflow.get("steps") if isinstance(workflow, dict) else None
+    for step in steps.values() if isinstance(steps, dict) else []:
+        if not isinstance(step, dict):
+            continue
+        tool = step.get("tool_id") or step.get("tool_uuid")
+        if step.get("type") == "tool" and step.get("errors") and tool and tool not in found:
+            found.append(tool)
+        _missing_tools(step.get("subworkflow"), found)
+    return found
+
+
+@mcp.tool(tags={"workflows", "write", "extended"})
+def import_workflow(definition: dict[str, Any] | str, fill_defaults: bool = False) -> GalaxyResult:
+    """
+    Import a workflow from its definition into the user's Galaxy instance. The stored
+    workflow takes the name the definition gives it, and it stays private. Each call creates
+    a new stored workflow, so a retry makes a duplicate; an embedded GalaxyUserTool step also
+    becomes a new user-defined tool each time, unless its tool_uuid names one the user
+    already has. Galaxy imports a workflow whose tools it does not have; missing_tools in the
+    result names them, and invoking the workflow fails until they are installed.
+
+    Args:
+        definition: The workflow as Galaxy's native .ga dict or a Format2 (gxformat2) dict, the
+            same as a JSON object string, or Format2 YAML text (class: GalaxyWorkflow).
+            Embedded user-defined tools are created if the user is allowed to.
+        fill_defaults: Have Galaxy fill each tool parameter the definition leaves unset with
+            its default while storing it, so the stored workflow carries complete tool state.
+            Galaxy 26.2 and later fill them at run time anyway; an older Galaxy runs the
+            workflow without it only with allow_tool_state_corrections on invoke_workflow.
+
+    Returns:
+        GalaxyResult with Galaxy's record of the imported workflow in data, plus missing_tools:
+        the ids of the tools it uses that this Galaxy does not have, or null if they could
+        not be checked.
+    """
+    state = ensure_connected()
+    gi: GalaxyInstance = state["gi"]
+
+    workflow: dict[str, Any] | None = None
+    if isinstance(definition, str) and "GalaxyWorkflow" in definition:
+        try:
+            json.loads(definition)
+        except json.JSONDecodeError:
+            # Galaxy's own rule for workflow text (api/workflows.py, __api_import_from_archive):
+            # not JSON and naming GalaxyWorkflow is Format2 YAML, which it converts itself.
+            workflow = {"yaml_content": definition}
+    if workflow is None:
+        workflow = _coerce_optional_json_dict(definition, "definition")
+    if not workflow:
+        raise ValueError("definition must be a workflow object (a .ga or Format2 dict)")
+
+    try:
+        imported = gi.make_post_request(
+            f"{gi.url}/workflows", payload={"workflow": workflow, "fill_defaults": fill_defaults}
+        )
+    except Exception as e:
+        raise ValueError(f"Failed to import workflow: {str(e)}") from e
+
+    # Galaxy stores a workflow whose tools it lacks and leaves them out of its answer
+    # (managers/workflows.py, missing_tool_tups), so they are read back off the export.
+    # The workflow is stored by now: a failure here must not read as a failed import.
+    missing: list[str] | None
+    try:
+        # style=ga: a plain export follows the admin's default_workflow_export_format,
+        # and a Format2 one carries no step errors to read.
+        response = gi.make_get_request(
+            f"{gi.url}/workflows/{imported['id']}/download", params={"style": "ga"}
+        )
+        response.raise_for_status()
+        exported = response.json()
+        missing = _missing_tools(exported) if "a_galaxy_workflow" in exported else None
+    except Exception:  # noqa: BLE001
+        missing = None
+    name = imported.get("name")
+    if missing is None:
+        message = f"Imported workflow '{name}'; its tools could not be checked"
+    elif missing:
+        message = (
+            f"Imported workflow '{name}', but this Galaxy does not have {len(missing)} of its "
+            f"tools ({', '.join(missing)}); invoking it fails until they are installed"
+        )
+    else:
+        message = f"Imported workflow '{name}'"
+    return GalaxyResult(data={**imported, "missing_tools": missing}, success=True, message=message)
+
+
+def _as_hids(values: list[int | str] | None, field: str) -> list[int]:
+    """History item numbers as integers, refusing anything that is not one.
+
+    Galaxy reads ``dataset_ids`` and ``dataset_collection_ids`` of its extraction form with
+    ``int()`` (workflow/extract.py): they are hids. An encoded id passed there is the likely
+    mistake, and Galaxy would answer it with a parse failure rather than an explanation.
+    """
+    hids: list[int] = []
+    for value in values or []:
+        number: int | None = None
+        if isinstance(value, bool):
+            number = None
+        elif isinstance(value, int):
+            number = value
+        elif isinstance(value, str) and re.fullmatch(r"[0-9]+", value.strip()):
+            number = int(value.strip())
+        if number is None or number < 1:
+            raise ValueError(
+                f"{field} must be history item numbers (hid, a positive integer such as 3), "
+                f"got {json.dumps(value, ensure_ascii=False)}. get_history_contents lists "
+                "each item's hid. Nothing was sent to Galaxy."
+            )
+        hids.append(number)
+    return hids
+
+
+@mcp.tool(tags={"workflows", "write", "extended"})
+def extract_workflow_from_history(
+    history_id: str,
+    workflow_name: str,
+    job_ids: list[str] | None = None,
+    dataset_hids: list[int | str] | None = None,
+    collection_hids: list[int | str] | None = None,
+) -> GalaxyResult:
+    """
+    Turn jobs already run in a history into a stored workflow, so the same chain of tools
+    can be invoked on other inputs instead of being re-run sample by sample.
+
+    Each listed job and each listed input becomes one step; a job's outputs feed the later
+    listed jobs that read them.
+
+    The steps are made in this order: the datasets in dataset_hids as listed, then the
+    collections in collection_hids, then the jobs. Galaxy names every dataset input "Input
+    Dataset" and every collection input "Input Dataset Collection", so with several inputs
+    that order is all that says which of the workflow's input slots came from which hid.
+
+    Args:
+        history_id: Encoded id of the history to extract from
+        workflow_name: Name for the new stored workflow
+        job_ids: Encoded ids of the jobs that become tool steps, in the order to extract
+                 them; get_job_details and list_jobs report them. A job not from
+                 history_id is refused. Without any, the workflow has no tool steps.
+        dataset_hids: History item numbers (the hid get_history_contents lists, not encoded
+                      ids) of the datasets that become the workflow's dataset inputs -- the
+                      ones the jobs read that another run would replace. A dataset a listed
+                      job reads that is neither here nor produced by a listed job is left as
+                      an unconnected step input. Galaxy does not check these: a hid that is
+                      not in the history still becomes an input step.
+        collection_hids: History item numbers (hid) of the dataset collections that become
+                         the workflow's collection inputs; a hid that is not a collection is
+                         refused by Galaxy.
+
+    Returns:
+        GalaxyResult whose data carries the new workflow's workflow_id and name,
+        steps_requested, what was named, and Galaxy's record under workflow.
+    """
+    # Checked before connecting, the way the other server checks before sending: Galaxy
+    # would accept an extraction that names nothing and store a workflow with no steps.
+    name = workflow_name.strip()
+    if name == "":
+        raise ValueError("workflow_name must not be empty. Nothing was sent to Galaxy.")
+    jobs = list(job_ids or [])
+    if any(job.strip() == "" for job in jobs):
+        raise ValueError(
+            "job_ids must be encoded job ids; one of them is empty. Nothing was sent to Galaxy."
+        )
+    datasets = _as_hids(dataset_hids, "dataset_hids")
+    collections = _as_hids(collection_hids, "collection_hids")
+    if not jobs and not datasets and not collections:
+        raise ValueError(
+            "Nothing to extract: name at least one job (job_ids) or one input "
+            "(dataset_hids, collection_hids). Galaxy would otherwise store a workflow with "
+            "no steps. Nothing was sent to Galaxy."
+        )
+
+    state = ensure_connected()
+    gi: GalaxyInstance = state["gi"]
+
+    try:
+        # POST /api/workflows with from_history_id. bioblend's dataset_hids and
+        # dataset_collection_hids go out as Galaxy's dataset_ids and dataset_collection_ids,
+        # which are hids despite the name; job_ids are encoded ids Galaxy decodes itself.
+        workflow = gi.workflows.extract_workflow_from_history(
+            history_id,
+            name,
+            job_ids=jobs,
+            dataset_hids=datasets,  # type: ignore[arg-type]
+            dataset_collection_hids=collections,  # type: ignore[arg-type]
+        )
+        workflow_id = str(workflow["id"])
+        recorded_name = workflow.get("name")
+        recorded_name = recorded_name if isinstance(recorded_name, str) else None
+        return GalaxyResult(
+            data={
+                "workflow_id": workflow_id,
+                "name": recorded_name,
+                "steps_requested": {
+                    "tool_steps": len(jobs),
+                    "dataset_inputs": len(datasets),
+                    "collection_inputs": len(collections),
+                },
+                "history_id": history_id,
+                "job_ids": jobs,
+                "dataset_hids": datasets,
+                "collection_hids": collections,
+                "workflow": workflow,
+            },
+            success=True,
+            message=(
+                f"Extracted workflow '{recorded_name or workflow_id}' (id {workflow_id}) from "
+                f"history {history_id}: {len(jobs)} tool step(s) from the listed jobs, "
+                f"{len(datasets)} dataset input(s) and {len(collections)} collection input(s)."
+            ),
+        )
+    except Exception as e:
+        raise ValueError(
+            format_error(
+                "Extract workflow from history",
+                e,
+                {"history_id": history_id, "workflow_name": workflow_name},
+            )
+        ) from e
 
 
 @mcp.tool(tags={"workflows", "read", "extended"})
@@ -5219,6 +5456,8 @@ def invoke_workflow(
     history_name: str | None = None,
     inputs_by: str = "step_index",
     parameters_normalized: bool = False,
+    allow_tool_state_corrections: bool = False,
+    version: int | None = None,
 ) -> GalaxyResult:
     """
     Invoke (run) a workflow with specified inputs and parameters
@@ -5237,10 +5476,27 @@ def invoke_workflow(
         inputs_by: How to identify workflow inputs - 'step_index', 'step_uuid', 'name', or
                   'step_index|step_uuid' (recommended; matches get_workflow_input_template)
         parameters_normalized: Whether parameters are already in normalized format
+        allow_tool_state_corrections: Let Galaxy fill in or correct tool state it would
+            otherwise refuse with "Workflow step has upgrade messages". Galaxy 26.2 and later
+            give a parameter that is only left unset its default without this flag; it is
+            still needed on an older Galaxy, and for a step whose tool version changed or
+            whose stored value Galaxy has to replace
+        version: Which stored version of the workflow to run (optional; the latest when
+                omitted). Versions are numbered from 0, oldest first -- the number
+                get_workflow_details reports as `version` and accepts back. Galaxy
+                refuses a number past the newest with "Version does not exist". Must be
+                0 or greater.
 
     Returns:
         GalaxyResult with workflow invocation information including invocation ID in data field
     """
+    # Galaxy indexes its version list with this number, so a negative one would
+    # silently run a version counted from the newest end rather than fail.
+    if version is not None and version < 0:
+        raise ValueError(
+            f"version must be 0 or greater (got {version}); 0 is the oldest stored "
+            "version and get_workflow_details counts up from there"
+        )
     state = ensure_connected()
 
     inputs = _coerce_optional_json_dict(inputs, "inputs")
@@ -5252,7 +5508,7 @@ def invoke_workflow(
         # Preflight: validate supplied inputs against the workflow's slots.
         if inputs:
             try:
-                slots, _prov, _run = _resolve_workflow_slots(gi, workflow_id, history_id)
+                slots, _prov, _run = _resolve_workflow_slots(gi, workflow_id, history_id, version)
                 mapping = _get_datatypes_mapping(gi)
                 supplied = _enrich_supplied_inputs(gi, inputs)
                 verdict = validate_inputs(slots, supplied, mapping)
@@ -5287,6 +5543,8 @@ def invoke_workflow(
             history_name=history_name,
             inputs_by=resolved_inputs_by,
             parameters_normalized=parameters_normalized,
+            allow_tool_state_corrections=allow_tool_state_corrections,
+            version=version,
         )
         return GalaxyResult(
             data=invocation,
@@ -5298,23 +5556,21 @@ def invoke_workflow(
     except Exception as e:
         hint = ""
         with contextlib.suppress(Exception):
-            slots, _, _ = _resolve_workflow_slots(gi, workflow_id, history_id)
+            slots, _, _ = _resolve_workflow_slots(gi, workflow_id, history_id, version)
             hint = "\n\nWorkflow input slots:\n" + json.dumps(
                 build_workflow_input_template(slots)["slots"], indent=2, default=str
             )
-        raise ValueError(
-            format_error(
-                "Invoke workflow",
-                e,
-                {
-                    "workflow_id": workflow_id,
-                    "history_id": history_id,
-                    "history_name": history_name,
-                    "inputs_by": inputs_by,
-                },
-            )
-            + hint
-        ) from e
+        # The version joins the context only when one was asked for, so an unpinned run
+        # fails in exactly the words it did before the parameter existed.
+        context: dict[str, Any] = {
+            "workflow_id": workflow_id,
+            "history_id": history_id,
+            "history_name": history_name,
+            "inputs_by": inputs_by,
+        }
+        if version is not None:
+            context["version"] = version
+        raise ValueError(format_error("Invoke workflow", e, context) + hint) from e
 
 
 @mcp.tool(tags={"workflows", "write", "extended"})

@@ -72,7 +72,7 @@
     },
     "ratchet": {
       "$comment": "The same down-only counter as above, counted over this section's rows alone. It starts at the number the first run found, because nobody had compared the two surfaces before this one: every row is a difference somebody now has to rule on, and the way the number comes down is a tool changing on one side or somebody reading a row and giving it a reviewed status.",
-      "unreviewedGaps": 53
+      "unreviewedGaps": 56
     },
     "divergences": [
       {
@@ -138,6 +138,14 @@
         "observed": "python=100 builtin=500",
         "status": "unreviewed-gap",
         "reason": "Both cap the elements returned and the caps differ: 100 here, 500 there."
+      },
+      {
+        "tool": "extract_workflow_from_history",
+        "param": null,
+        "kind": "missing-builtin-tool",
+        "observed": "python=write (tag) params=[collection_hids type=array&items<anyOf<integer|string>> required=false default=none; dataset_hids type=array&items<anyOf<integer|string>> required=false default=none; history_id type=string required=true default=none; job_ids type=array&items<string> required=false default=none; workflow_name type=string required=true default=none]",
+        "status": "unreviewed-gap",
+        "reason": "Only here: POST /api/workflows with from_history_id, which turns jobs already run in a history into a stored workflow so one chain of tools can be invoked on every remaining input instead of being re-submitted tool call by tool call. Galaxy's server can run and invoke but has no way to make a workflow out of what an agent has just done by hand. The form's dataset_ids and dataset_collection_ids are hids (workflow/extract.py reads them with int()), which is why the parameters here are dataset_hids and collection_hids; a built-in version would do well to keep that naming."
       },
       {
         "tool": "get_dataset_details",
@@ -364,6 +372,22 @@
         "reason": "Only here. Same gap before invoke_workflow: no template, no run guide, no input validation on that side."
       },
       {
+        "tool": "import_workflow",
+        "param": null,
+        "kind": "missing-builtin-tool",
+        "observed": "python=write (tag) params=[definition type=anyOf<object|string> required=true default=none; fill_defaults type=boolean required=false default=false]",
+        "status": "unreviewed-gap",
+        "reason": "Only here: POST /api/workflows with a definition the agent holds, .ga or Format2 (as a dict, JSON text or YAML text), and fill_defaults passed through. Galaxy's server can import only from IWC (import_workflow_from_iwc); a workflow an agent wrote, such as a Foundry conversion, has no way in there."
+      },
+      {
+        "tool": "invoke_workflow",
+        "param": "allow_tool_state_corrections",
+        "kind": "missing-builtin-param",
+        "observed": "python=type=boolean required=false default=false",
+        "status": "unreviewed-gap",
+        "reason": "The invocations API's own flag, passed through. Without it Galaxy refuses a workflow whose steps carry upgrade messages: before Galaxy 26.2 also one that only leaves a parameter unset, from 26.2 a step whose tool version changed or whose stored value Galaxy has to replace."
+      },
+      {
         "tool": "invoke_workflow",
         "param": "inputs",
         "kind": "type-mismatch",
@@ -402,6 +426,14 @@
         "observed": "python=type=anyOf<object|string> required=false default=none",
         "status": "unreviewed-gap",
         "reason": "One parameter map under two names: `params` here, `parameters` there."
+      },
+      {
+        "tool": "invoke_workflow",
+        "param": "version",
+        "kind": "missing-builtin-param",
+        "observed": "python=type=integer required=false default=none",
+        "status": "pending-decision",
+        "reason": "Ours can run one stored version of the workflow by number, so a caller can invoke the version a user approved rather than whatever is newest when the call lands; Dannon approved adding it on 2026-10-05. Galaxy's invoke_workflow goes through AgentOperationsManager.invoke_workflow (lib/galaxy/agents/operations.py:548), which builds InvokeWorkflowPayload without a version, so it always runs the latest even though the REST endpoint underneath takes one. Read on both sides; whether to propose the same parameter to galaxyproject/galaxy is the call nobody has made yet."
       },
       {
         "tool": "list_file_source_templates",
