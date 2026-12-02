@@ -126,7 +126,7 @@ export function describeStorage(
 ): string {
   return kind === "keyring"
     ? `system keyring (${keyringService(baseUrl)})`
-    : `plaintext file ${tildePath(hostsFile(dir), home)} (${fileAccessPhrase(dir)})`;
+    : `plaintext file ${tildePath(hostsFile(dir), home)} (${fileAccessPhrase(dir, process.platform, home)})`;
 }
 
 /**

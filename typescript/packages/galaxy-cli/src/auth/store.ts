@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { abortReason } from "./abort";
 import { FileStore, type HostRecord } from "./file-store";
 import { KeyringStore, noKeyringBackend } from "./keyring-store";
-import { configDir, fileAccessPhrase } from "./paths";
+import { configDir } from "./paths";
 import { sanitize } from "./sanitize";
 import {
   AuthError,
@@ -161,13 +161,13 @@ export class CombinedStore implements CredentialStore {
           // admin token is the one credential never left in plaintext as a side effect.
           throw new AuthError(
             "denied",
-            `${this.keyring.disabled ? "The system keyring is switched off by GXY_NO_KEYRING" : `No system keyring here (${why})`}, so nothing was stored. Rerun with --insecure-storage to keep it in ${this.file.shown(this.file.path)} (${fileAccessPhrase(this.file.dir)}), or use GALAXY_API_KEY for this session.${note ? ` ${note}.` : ""}`,
+            `${this.keyring.disabled ? "The system keyring is switched off by GXY_NO_KEYRING" : `No system keyring here (${why})`}, so nothing was stored. Rerun with --insecure-storage to keep it in ${this.file.shown(this.file.path)} (${this.file.access()}), or use GALAXY_API_KEY for this session.${note ? ` ${note}.` : ""}`,
             { cause: e },
           );
         }
         // Said aloud, never silent: a fallback nobody hears about is a plaintext token that the
         // user believes is in the keyring.
-        warning = `${this.keyring.disabled ? "GXY_NO_KEYRING is set" : `No system keyring available (${why})`}; token saved in plain text at ${this.file.shown(this.file.path)} (${fileAccessPhrase(this.file.dir)})${note ? `. ${note}` : ""}`;
+        warning = `${this.keyring.disabled ? "GXY_NO_KEYRING is set" : `No system keyring available (${why})`}; token saved in plain text at ${this.file.shown(this.file.path)} (${this.file.access()})${note ? `. ${note}` : ""}`;
       }
     }
     const record: HostRecord =
