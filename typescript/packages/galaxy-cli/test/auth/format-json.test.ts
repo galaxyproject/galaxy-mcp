@@ -210,6 +210,18 @@ describe("logout", () => {
     expect(r.code).toBe(0);
   });
 
+  it("has revoked null for a device login that had already expired, with no warning", async () => {
+    const mk = () => harness({ stored: [fakeLogin({ expiresAt: "2026-11-05T18:42:00.000Z" })] });
+    const r = await under("json", mk, (h) => logoutCommand({}, h.deps));
+    expect(r.code).toBe(0);
+    expect(parsed(r.h.cap.out)).toEqual({
+      base_url: HOST,
+      revoked: null,
+      removed: ["keyring", "file"],
+      warnings: [],
+    });
+  });
+
   it("reports nothing removed when there was nothing, exit 0", async () => {
     const r = await under(
       "json",

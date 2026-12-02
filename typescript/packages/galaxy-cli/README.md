@@ -289,7 +289,7 @@ a failure is still the `✗` line on stderr with the same exit code, with nothin
 | `env` | `{"GALAXY_URL":…,"GALAXY_API_KEY":…}` instead of shell syntax (`--shell` is then unused) |
 | `headers` | no change: it is always JSON |
 | `login` | on success, `{"base_url":…,"username":…,"is_admin":…,"storage":"keyring"\|"file","method":"device"\|"pasted","scopes":[…],"expires_at":…}`. Never the token |
-| `logout` | `{"base_url":…,"revoked":true\|false\|null,"removed":["keyring","file"],"warnings":[…]}`; `revoked` is null for a pasted key, which is never revoked |
+| `logout` | `{"base_url":…,"revoked":true\|false\|null,"removed":["keyring","file"],"warnings":[…]}`; `revoked` is true when the server revoked the token, false when it should have been and was not (the server was unreachable, offers no revocation, or the stored token could not be read), and null when there was nothing to revoke (a pasted key, which is never revoked, or a device token that had already expired); `removed` lists what was actually removed, which on a failed delete (exit 1) can be only `["file"]` (the keyring would not confirm the secret is gone), only `["keyring"]`, or `[]` |
 
 `table` and `text` are today's human output.
 

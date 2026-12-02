@@ -299,6 +299,43 @@ describe("logout with the Galaxy down, over the real store", () => {
     expect(h.cap.err).toContain("Could not revoke the token on the server");
   });
 
+  const json = (h: ReturnType<typeof logoutHarness>) => {
+    h.deps.format = "json";
+    return () => JSON.parse(h.cap.out) as Record<string, unknown>;
+  };
+
+  it("with --format json, says the record was removed when the keyring will not confirm the delete", async () => {
+    await store.put(fakeLogin());
+    keyring.mode = "undeletable";
+    const h = logoutHarness();
+    const out = json(h);
+    expect(await logoutCommand({}, h.deps)).toBe(1);
+    expect(await file.list()).toEqual([]);
+    expect(out()).toMatchObject({ base_url: HOST, revoked: false, removed: ["file"] });
+  });
+
+  it("with --format json, says nothing was removed when the keyring finds no secret and the record is kept", async () => {
+    await store.put(fakeLogin());
+    keyring.data.clear();
+    const h = logoutHarness();
+    const out = json(h);
+    expect(await logoutCommand({}, h.deps)).toBe(1);
+    expect(await file.list()).toHaveLength(1);
+    expect(out()).toMatchObject({ revoked: false, removed: [] });
+  });
+
+  it("with --format json, says only the keyring secret was removed when the record cannot be deleted", async () => {
+    await store.put(fakeLogin());
+    file.delete = async () => {
+      throw new Error("disk full");
+    };
+    const h = logoutHarness();
+    const out = json(h);
+    expect(await logoutCommand({}, h.deps)).toBe(1);
+    expect(keyring.data.size).toBe(0);
+    expect(out()).toMatchObject({ removed: ["keyring"] });
+  });
+
   // Switched off is not broken: rerunning without GXY_NO_KEYRING removes both, so removing only
   // the record would orphan a token nothing will ever point at again. Nothing is removed, and the
   // person is told how to log out. A file login is unaffected.
