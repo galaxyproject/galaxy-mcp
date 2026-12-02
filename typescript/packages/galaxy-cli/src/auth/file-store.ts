@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { normalizeBaseUrl } from "./base-url";
 import { describeError, type Debug } from "./debug";
-import { tildePath } from "./paths";
+import { fileAccessPhrase, tildePath } from "./paths";
 import { sanitize } from "./sanitize";
 import { AuthError, type BaseUrl, type LoginSummary } from "./types";
 
@@ -112,6 +112,11 @@ export class FileStore {
   /** `p` as a message shows it: `~/…` under the home directory. */
   shown(p: string): string {
     return tildePath(p, this.home);
+  }
+
+  /** Who can read the file, for "(...)" in a message: judged against the same home as `shown`. */
+  access(): string {
+    return fileAccessPhrase(this.dir, process.platform, this.home);
   }
 
   async get(baseUrl: BaseUrl): Promise<HostRecord | null> {
