@@ -242,16 +242,42 @@ describe("hand-written guidance", () => {
       walk(root);
       // An operation named in backticks, as `run_tool` or `get_job_logs <jobId>`.
       const named = [...prose.matchAll(/`([a-z]+(?:_[a-z]+)+)[` ]/g)];
-      const flagged = [...prose.matchAll(/(?<![\w-])--[a-z][a-z-]*/g)];
-      const auth = new Set(root.commands.find((c) => c.name() === "auth")!.commands.map((c) => c.name()));
+      const auth = new Map(root.commands.find((c) => c.name() === "auth")!.commands.map((c) => [c.name(), c] as const));
       const authed = [...prose.matchAll(/`(?:gxy )?auth ([a-z]+)/g)];
+      // A flag written inside a span that starts with a command, as `get_invocations --invocation-id <id>`
+      // or `auth status --json`, must belong to that command (or be a global option). Elsewhere the
+      // flag stands alone and only has to exist somewhere.
+      const global = new Set(["--help", ...root.options.flatMap((o) => (o.long ? [o.long] : []))]);
+      const own = (c: Command, extra: string[] = []) =>
+        new Set([...global, ...extra, ...c.options.flatMap((o) => (o.long ? [o.long] : []))]);
+      const commandOf = (words: string[]): { label: string; allowed: Set<string> } | undefined => {
+        const first = words[0] === "gxy" ? words.slice(1) : words;
+        if (first[0] === "auth" && auth.has(first[1]!)) {
+          const sub = auth.get(first[1]!)!;
+          return { label: `auth ${first[1]}`, allowed: own(sub, first[1] === "login" && device ? ["--no-browser"] : []) };
+        }
+        const op = root.commands.find((c) => c.name() === first[0] && ops.has(first[0]!));
+        return op ? { label: first[0]!, allowed: own(op) } : undefined;
+      };
+      const perCommand: { label: string; flag: string; allowed: Set<string> }[] = [];
+      const standalone = prose.replace(/`([^`\n]+)`/g, (span, inner: string) => {
+        const cmd = commandOf(inner.trim().split(/\s+/));
+        if (!cmd) return span;
+        for (const f of inner.matchAll(/(?<![\w-])--[a-z][a-z-]*/g)) perCommand.push({ label: cmd.label, flag: f[0], allowed: cmd.allowed });
+        return "";
+      });
+      const flagged = [...standalone.matchAll(/(?<![\w-])--[a-z][a-z-]*/g)];
       // The patterns must find something, or a typo in them would pass for a clean check.
       expect(named.length).toBeGreaterThan(15);
-      expect(flagged.length).toBeGreaterThan(15);
+      expect(flagged.length).toBeGreaterThan(8);
       expect(authed.length).toBeGreaterThan(4);
+      expect(perCommand.length).toBeGreaterThan(6);
+      expect(perCommand.some((m) => m.label === "get_invocations")).toBe(true);
+      expect(perCommand.some((m) => m.label === "auth status")).toBe(true);
       for (const m of named) expect(ops.has(m[1]!), m[1]).toBe(true);
       for (const m of flagged) expect(flags.has(m[0]), m[0]).toBe(true);
       for (const m of authed) expect(auth.has(m[1]!), m[1]).toBe(true);
+      for (const m of perCommand) expect(m.allowed.has(m.flag), `${m.label} ${m.flag}`).toBe(true);
     });
   });
 
