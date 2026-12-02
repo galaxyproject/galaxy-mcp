@@ -111,10 +111,20 @@ export function inCliNames(text: string, input: ZodRawShape): string {
   return spellParamNames(text, input, (key) => cliParamName(input, key));
 }
 
-function readJsonArg(raw: string): unknown {
+function readJsonArg(raw: string, takesText: boolean): unknown {
   const text = raw.startsWith("@") ? readFileSync(raw.slice(1), "utf8") : raw;
-  return JSON.parse(text);
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    // A field that also takes a string gets the text as it is (Format2 YAML for
+    // import_workflow's definition), and the op says what it cannot read.
+    if (takesText) return text;
+    throw err;
+  }
 }
+
+const takesString = (schema: ZodTypeAny): boolean =>
+  unionMembers(schema)?.some((member) => typeTag(member) === "string") ?? false;
 
 /**
  * Reassemble the op input object from commander positionals + options, then validate.
@@ -157,7 +167,7 @@ export function buildInput(
         error: { message: `${key} was given twice, as the positional argument and as --${flag}; give it once` },
       };
     }
-    raw[key] = kind === "json" ? readJsonArg(String(val)) : val;
+    raw[key] = kind === "json" ? readJsonArg(String(val), takesString(schema as ZodTypeAny)) : val;
   }
   const parsed = z.object(shape).safeParse(laxenLikePydantic(shape, raw));
   return parsed.success
