@@ -273,7 +273,8 @@ gxy skill > SKILL.md               # or print it and put it wherever your agent 
 ```
 
 `--out <dir>` writes `<dir>/gxy/SKILL.md` (`<dir>/galaxy-cli/SKILL.md` if you ran `galaxy-cli`),
-creating the directories, and refuses to overwrite a file unless you add `--force`. For an agent
+creating the directories, and refuses to overwrite a file unless you add `--force` (which writes a temporary file
+and renames it over the old one, and still refuses a symbolic link at that path). For an agent
 without skills support, add a line to its `AGENTS.md` (or `CLAUDE.md`) telling it to read that file
 before working with Galaxy.
 

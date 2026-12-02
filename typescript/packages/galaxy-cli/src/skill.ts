@@ -1,5 +1,6 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { randomBytes } from "node:crypto";
+import { lstat, mkdir, rename, unlink, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { Command } from "commander";
 import { stringify as stringifyYaml } from "yaml";
 import { allOperations, type AnyOperation } from "@galaxyproject/galaxy-ops";
@@ -321,6 +322,26 @@ export function renderSkill(program: Command, version: string = packageVersion):
   return `${skillFrontmatter(bin, version)}\n${skillProse(bin, version, hasDeviceLogin(program))}\n\n${skillCommands(program, bin)}\n`;
 }
 
+/**
+ * Write `text` to `target`. Without `force`, `wx` fails on any existing file (symlinks included).
+ * With it, the text goes to a temporary file beside the target and is renamed over it, so a crash
+ * leaves the old file whole instead of an empty one; and a symlink is refused (as `ESYMLINK`)
+ * rather than followed, so `--force` cannot overwrite whatever the link points at.
+ */
+async function writeSkill(target: string, text: string, force: boolean): Promise<void> {
+  if (!force) return writeFile(target, text, { flag: "wx" });
+  const existing = await lstat(target).catch(() => undefined);
+  if (existing?.isSymbolicLink()) throw Object.assign(new Error("is a symbolic link"), { code: "ESYMLINK" });
+  const temp = join(dirname(target), `.${basename(target)}.${randomBytes(6).toString("hex")}.tmp`);
+  try {
+    await writeFile(temp, text, { flag: "wx" });
+    await rename(temp, target);
+  } catch (e) {
+    await unlink(temp).catch(() => {});
+    throw e;
+  }
+}
+
 interface SkillOptions {
   out?: string;
   force?: boolean;
@@ -364,13 +385,15 @@ after upgrading ${bin}. It makes no network request and reads no credentials.`,
       const target = join(opts.out, bin, "SKILL.md");
       try {
         await mkdir(dirname(target), { recursive: true });
-        // `wx` fails on any existing file, symlinks included, so nothing is overwritten by accident.
-        await writeFile(target, text, { flag: opts.force ? "w" : "wx" });
+        await writeSkill(target, text, opts.force === true);
       } catch (e) {
         const err = e as NodeJS.ErrnoException;
         if (err.code === "EEXIST") {
           console.error(`${target} exists; pass --force to overwrite it.`);
           process.exitCode = EX_USAGE;
+        } else if (err.code === "ESYMLINK") {
+          console.error(`${target} is a symbolic link; remove it first, so the file it points to is not overwritten.`);
+          process.exitCode = EX_CANTCREAT;
         } else {
           console.error(`Cannot write ${target}: ${err.message}`);
           process.exitCode = EX_CANTCREAT;

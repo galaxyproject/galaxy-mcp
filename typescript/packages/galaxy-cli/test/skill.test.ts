@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { Command } from "commander";
@@ -417,6 +417,41 @@ describe("--out", () => {
     const { exitCode } = await runCli(["--out", dir.path, "--force"]);
     expect(exitCode).toBe(0);
     expect(split(await readFile(target, "utf8")).meta.name).toBe("gxy");
+  });
+
+  it("leaves no temporary file beside the target after --force", async () => {
+    await mkdir(join(dir.path, "gxy"));
+    await writeFile(join(dir.path, "gxy", "SKILL.md"), "mine\n");
+    expect((await runCli(["--out", dir.path, "--force"])).exitCode).toBe(0);
+    expect(await readdir(join(dir.path, "gxy"))).toEqual(["SKILL.md"]);
+  });
+
+  it("with --force and no existing file, just writes it", async () => {
+    expect((await runCli(["--out", dir.path, "--force"])).exitCode).toBe(0);
+    expect(await readdir(join(dir.path, "gxy"))).toEqual(["SKILL.md"]);
+  });
+
+  it.skipIf(process.platform === "win32")("refuses a symlink at the target, even with --force", async () => {
+    const real = join(dir.path, "real.md");
+    await writeFile(real, "precious\n");
+    await mkdir(join(dir.path, "gxy"));
+    const target = join(dir.path, "gxy", "SKILL.md");
+    await symlink(real, target);
+    const { exitCode, stderr } = await runCli(["--out", dir.path, "--force"]);
+    expect(exitCode).toBe(73);
+    expect(stderr).toContain("symbolic link");
+    expect(await readFile(real, "utf8")).toBe("precious\n");
+    expect(await readdir(join(dir.path, "gxy"))).toEqual(["SKILL.md"]);
+  });
+
+  it.skipIf(process.platform === "win32")("refuses a symlink at the target without --force too", async () => {
+    const real = join(dir.path, "real.md");
+    await writeFile(real, "precious\n");
+    await mkdir(join(dir.path, "gxy"));
+    await symlink(real, join(dir.path, "gxy", "SKILL.md"));
+    const { exitCode } = await runCli(["--out", dir.path]);
+    expect(exitCode).toBe(64);
+    expect(await readFile(real, "utf8")).toBe("precious\n");
   });
 
   it("fails with 73 when the directory cannot be made", async () => {
