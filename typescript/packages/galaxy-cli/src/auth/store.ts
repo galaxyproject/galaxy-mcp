@@ -13,6 +13,7 @@ import {
   type PutResult,
   type StoredLogin,
   type StorageKind,
+  withRemoved,
 } from "./types";
 
 /**
@@ -219,6 +220,7 @@ export class CombinedStore implements CredentialStore {
       );
     }
     let leftover: unknown;
+    let secretGone = false;
     if (rec.storage === "keyring") {
       try {
         const existed = await this.keyring.delete(baseUrl, rec.username);
@@ -233,19 +235,26 @@ export class CombinedStore implements CredentialStore {
             `The system keyring found no secret for ${baseUrl} (user ${sanitize(rec.username)}) to remove. It may be locked or closed, in which case the secret may remain there: unlock it and run logout again. The login record was kept for that. If the entry is really gone, delete the entry for ${baseUrl} from ${this.file.shown(this.file.path)} (or remove "gxy:${baseUrl}" for that user with your keyring's own tool)`,
           );
         }
+        secretGone = true;
       } catch (e) {
         if (e instanceof AuthError && e.kind === "leftover") throw e;
         leftover = e;
       }
     }
     // The local record goes either way: a login that cannot be found cannot be used by mistake.
-    await this.file.delete(baseUrl);
+    try {
+      await this.file.delete(baseUrl);
+    } catch (e) {
+      // The record stays; the secret is gone only if the keyring confirmed it.
+      throw withRemoved(e, secretGone ? ["keyring"] : []);
+    }
     if (leftover) {
-      throw new AuthError(
+      const err = new AuthError(
         "leftover",
         `The login record was removed, but the system keyring could not confirm that the secret for ${baseUrl} (user ${sanitize(rec.username)}) is gone, so it may remain there: ${(leftover as Error).message}. Remove the entry "gxy:${baseUrl}" for that user with your keyring's own tool`,
         { cause: leftover },
       );
+      throw withRemoved(err, ["file"]);
     }
     return true;
   }

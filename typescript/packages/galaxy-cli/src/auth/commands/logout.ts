@@ -4,7 +4,7 @@ import { checkExpiry, formatExpiry } from "../expiry";
 import { colourEnabled, paintMarks } from "../marks";
 import { keyringService } from "../keyring-store";
 import { configDir, hostsFile, tildePath } from "../paths";
-import { AuthError, type AuthDeps, type StoredLogin } from "../types";
+import { AuthError, removedBy, type AuthDeps, type StoredLogin } from "../types";
 import { fail, sanitize, wantsJson } from "./common";
 
 export interface LogoutOptions {
@@ -120,12 +120,15 @@ export async function logoutCommand(opts: LogoutOptions, deps: AuthDeps): Promis
     // too: a secret that may remain in the keyring is something the person must know.
     let deleteProblem: string | null = null;
     let removed = false;
+    // What the store says it had removed when it threw; nothing, if it says nothing.
+    let removedBeforeFailing: string[] = [];
     try {
       removed = await deps.store.delete(baseUrl);
     } catch (e) {
       // Refused before anything was removed (the keyring is switched off): a usage error, not a
       // half-done logout.
       if (e instanceof AuthError && e.kind === "usage") throw e;
+      removedBeforeFailing = [...removedBy(e)];
       deleteProblem = sanitize(e instanceof Error ? e.message : String(e), { keepNewlines: true });
     }
     // Another logout can remove the entry between the list and here; then there is nothing left
@@ -167,13 +170,15 @@ export async function logoutCommand(opts: LogoutOptions, deps: AuthDeps): Promis
         );
       }
     }
-    // `revoked` is null where there is nothing to revoke (a pasted key is never revoked).
-    const revokedResult = summary.method === "pasted" ? null : revoked;
+    // `revoked` is true when the server revoked it, false when it had to be and was not (or could
+    // not be), and null where there was nothing to revoke: a pasted key is never revoked, and an
+    // expired device token has nothing left to take back.
+    const revokedResult = summary.method === "pasted" || alreadyExpired ? null : revoked;
     if (deleteProblem) {
       // The secret may still be in the keyring, so this is a failure (1) even though the record
       // is gone.
       err(`! ${deleteProblem}`);
-      result(baseUrl, revokedResult, []);
+      result(baseUrl, revokedResult, removedBeforeFailing);
       return 1;
     }
     result(baseUrl, revokedResult, summary.storage === "keyring" ? ["keyring", "file"] : ["file"]);

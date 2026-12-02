@@ -224,6 +224,24 @@ export class AuthError extends Error {
   }
 }
 
+/** A place a login is kept: the system keyring (the token) and `hosts.yml` (the record). */
+export type StoreLocation = "keyring" | "file";
+
+/**
+ * Says on `e` what `CombinedStore.delete` had already removed when it threw, so `logout` can
+ * report that without reading the message. Returns `e`, to be thrown.
+ */
+export function withRemoved<E>(e: E, removed: readonly StoreLocation[]): E {
+  if (e instanceof Error) Object.assign(e, { removed });
+  return e;
+}
+
+/** What `withRemoved` recorded on `e`; empty when it recorded nothing (nothing was removed). */
+export function removedBy(e: unknown): readonly StoreLocation[] {
+  const r = e instanceof Error ? (e as { removed?: unknown }).removed : undefined;
+  return Array.isArray(r) ? (r as StoreLocation[]) : [];
+}
+
 /**
  * What `waitForApproval` throws when the server issued a token this client refused (a response it
  * cannot use). The tokens were revoked, or the message says to revoke them by hand (a response
