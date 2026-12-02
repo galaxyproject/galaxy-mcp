@@ -75,6 +75,14 @@ export { getCollectionDetailsOp, getCollectionDetails, type CollectionDetail } f
 export { getHistoryContentsOp, getHistoryContents, type HistoryContents } from "./operations/get-history-contents";
 export { listWorkflowsOp, listWorkflows, type Workflows } from "./operations/list-workflows";
 export { getWorkflowDetailsOp, getWorkflowDetails, type WorkflowDetail } from "./operations/get-workflow-details";
+export {
+  extractWorkflowFromHistoryOp,
+  extractWorkflowFromHistory,
+  extractWorkflowPayload,
+  type ExtractWorkflowResult,
+  type ExtractWorkflowPayload,
+  type ExtractedWorkflowRecord,
+} from "./operations/extract-workflow-from-history";
 export { getToolDetailsOp, getToolDetails, type ToolDetail } from "./operations/get-tool-details";
 export { searchToolsByNameOp, searchToolsByName, type ToolListItem } from "./operations/search-tools-by-name";
 export {
@@ -99,6 +107,7 @@ export { getIwcWorkflowsOp, getIwcWorkflows } from "./operations/get-iwc-workflo
 export { getIwcWorkflowDetailsOp, getIwcWorkflowDetails, type IwcWorkflowDetail } from "./operations/get-iwc-workflow-details";
 export { searchIwcWorkflowsOp, searchIwcWorkflows } from "./operations/search-iwc-workflows";
 export { recommendIwcWorkflowsOp, recommendIwcWorkflows, type Recommendations } from "./operations/recommend-iwc-workflows";
+export { importWorkflowOp, importWorkflow } from "./operations/import-workflow";
 export { importWorkflowFromIwcOp, importWorkflowFromIwc, type ImportedWorkflow } from "./operations/import-workflow-from-iwc";
 export { listUserToolsOp, listUserTools, type UserTool } from "./operations/list-user-tools";
 export { getUserToolOp, getUserTool, type UserToolRecord } from "./operations/get-user-tool";

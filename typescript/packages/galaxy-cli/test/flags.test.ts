@@ -4,7 +4,14 @@ import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 import { z, type ZodTypeAny } from "zod";
 import { Command } from "commander";
-import { getInvocationsOp, getJobDetailsOp, invokeWorkflowOp, runToolOp, searchToolsByNameOp } from "@galaxyproject/galaxy-ops";
+import {
+  getInvocationsOp,
+  getJobDetailsOp,
+  importWorkflowOp,
+  invokeWorkflowOp,
+  runToolOp,
+  searchToolsByNameOp,
+} from "@galaxyproject/galaxy-ops";
 import { classifyField, buildInput, keptPositionals } from "../src/flags";
 import { applyInputs } from "../src/flags-apply";
 
@@ -70,6 +77,27 @@ describe("flags mapping", () => {
       unlinkSync(file);
       rmdirSync(dir);
     }
+  });
+
+  it("hands import_workflow's definition over as text when it is Format2 YAML", () => {
+    const yaml = "class: GalaxyWorkflow\ninputs:\n  reads: data\nsteps: {}\n";
+    const shape = { definition: importWorkflowOp.input.definition as ZodTypeAny };
+    const inline = buildInput(shape, [], { definition: yaml });
+    expect(inline.success && inline.data).toEqual({ definition: yaml });
+
+    const dir = mkdtempSync(join(process.env.GXY_TEST_ROOT ?? tmpdir(), "galaxy-cli-flags-"));
+    const file = join(dir, "wf.gxwf.yml");
+    try {
+      writeFileSync(file, yaml);
+      const fromFile = buildInput(shape, [], { definition: `@${file}` });
+      expect(fromFile.success && fromFile.data).toEqual({ definition: yaml });
+    } finally {
+      unlinkSync(file);
+      rmdirSync(dir);
+    }
+    // JSON is still parsed, and a field that takes only an object still refuses what is not JSON.
+    expect(buildInput(shape, [], { definition: '{"a":1}' })).toEqual({ success: true, data: { definition: { a: 1 } } });
+    expect(() => buildInput({ inputs: z.record(z.string(), z.unknown()) }, [], { inputs: "a: 1" })).toThrow(SyntaxError);
   });
 
   /**

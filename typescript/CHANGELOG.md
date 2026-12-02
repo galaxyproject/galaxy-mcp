@@ -33,6 +33,23 @@ the success line, `warning:` is now `!`, and `status` and `token` say `Not logge
 Paths under your home directory are shown as `~/…`; `status` names where a login is kept, and
 `logout` where it removed it from.
 
+### import_workflow, and allow_tool_state_corrections on invoke_workflow
+
+`import_workflow` imports a workflow from its `.ga` or Format2 definition, given as an object, a
+JSON object string or Format2 YAML text, with `POST /api/workflows` (galaxyproject/galaxy-mcp#228).
+`fillDefaults` (`fill_defaults` on the wire, default false) is passed through, and the result
+carries `missing_tools`: the tools the stored workflow uses that this Galaxy does not have, read
+back from its export. `json-object.ts` now holds `coerceJsonObject` and the object-or-string
+schema both workflow ops use.
+`invoke_workflow` takes `allowToolStateCorrections` (`allow_tool_state_corrections` on the wire)
+and now always sends it, false by default, as bioblend does for the Python server. Galaxy 26.2 and
+later no longer need it for a parameter that is only left unset (galaxyproject/galaxy#24825); an
+older Galaxy does, and any Galaxy does for a step whose tool version changed.
+galaxy-cli hands a JSON flag that also takes a string over as text when it is not JSON, so
+`import_workflow --definition @wf.gxwf.yml` (or the YAML inline) imports Format2 YAML; a non-JSON
+`invoke_workflow --inputs` or `--params` is now refused with the field named (exit 64) instead of
+crashing with a `SyntaxError`.
+
 ### galaxy-cli installs a `gxy` command (#214)
 
 `@galaxyproject/galaxy-cli` now provides `gxy` as well as `galaxy-cli`. They are the same program;
@@ -164,6 +181,24 @@ place. A card pages through the read tool with the arguments it was opened with.
 That is a helper, not an operation, so it adds no tool. Cards are off by default, so the tool
 list and the parity report are unchanged unless they are turned on.
 
+### `extract_workflow_from_history`: the tools already run, as a workflow
+
+A new write operation over `POST /api/workflows` with `from_history_id`, on both servers:
+the jobs already run in a history become the tool steps of a new stored workflow, and the
+datasets or collections they read become its inputs, so the same chain can be invoked on
+every remaining sample with `invoke_workflow` instead of being re-submitted one tool call
+at a time. It takes the history, a name, `job_ids` (encoded job ids, which become the tool
+steps -- without any there are none), `dataset_hids` and `collection_hids`. Those two are
+history item numbers, not ids: Galaxy's own form calls them `dataset_ids` and
+`dataset_collection_ids` and reads them as hids, so the operation names them for what they
+are and refuses an encoded id or an extraction that names nothing before anything is sent.
+A 400 from Galaxy -- a hid that is not a collection, a job from another history -- is a
+`validation` failure (exit 64) rather than a `connection` one. It answers with the new
+workflow's id and name, what was requested step by step and Galaxy's record. The steps are
+made in the order the datasets, the collections and then the jobs are listed in, which is all
+that tells the workflow's input slots apart: Galaxy does not name an input after its item, and
+does not check that a dataset hid is in the history.
+
 ### galaxy-mcp serves Streamable HTTP
 
 `galaxy-mcp --transport streamable-http` (or `GALAXY_MCP_TRANSPORT=streamable-http`) serves the
@@ -175,6 +210,21 @@ guards: it binds to loopback unless `--allow-unauthenticated` is given, checks t
 `GALAXY_MCP_ALLOW_LOCAL_FILES` is set. stdio is unchanged, and remains the default. Unknown
 command-line arguments are now refused rather than ignored, and an address that cannot be
 listened on (a port in use, say) is reported in one line instead of a stack trace.
+
+### `invoke_workflow` takes a workflow `version`
+
+All three surfaces take an optional `version` (`--version` on the CLI) to run one stored
+version of the workflow instead of the latest -- numbered from 0, oldest first, the same
+number `get_workflow_details` reports and accepts. It goes into the invocation POST, and the
+input preflight reads that version's run model, so inputs that suit it aren't refused against
+the newest version's slots. A negative version is refused before anything is sent, since
+Galaxy would read it as a list index counted from the newest end. Without `version` the request
+is unchanged. A pinned run that fails names the version in its error. Three new golden cases,
+`invoke_workflow/with_version`, `invoke_workflow/oldest_version` and
+`invoke_workflow/inputs_checked_against_that_version`, are answered only when `version` reaches
+the request, so a surface dropping it fails the replay; `invoke_workflow/negative_version` pins
+the refusal and `invoke_workflow/version_out_of_range` Galaxy's 400. The fixture route table can
+now narrow a write on keys in its JSON body, which is what those cases need.
 
 ### zod 4.6
 
@@ -195,6 +245,12 @@ narrow first, and a job's `job_messages` gains an output-collection security mes
 also adds `representation_errors` and `representation_status` to a user tool; a 26.0 server
 does not send them, so `UserToolRecord` keeps both optional rather than promising fields that
 can be missing at runtime.
+
+### `run_tool` input description aligned with galaxy-mcp
+
+The `inputs` description of `run_tool` lists the batch form for mapping over a collection,
+`{"input_name": {"batch": true, "values": [{"src": "hdca", "id": "collection_id"}]}}`, and
+`map_over_type` for mapping over sub-collections, in both galaxy-ops and galaxy-mcp.
 
 ## 0.5.0 (2026-10-20)
 
