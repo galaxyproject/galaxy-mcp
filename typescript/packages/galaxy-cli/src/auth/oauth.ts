@@ -732,7 +732,7 @@ export async function discover(
                 );
                 debug.log(
                   "oauth",
-                  `transient failure ${failures} of ${MAX_CONSECUTIVE_TRANSIENT_FAILURES} (${lastFailure}); server asked for at least ${transient} ms, next poll in ${delayMs} ms`,
+                  `transient failure ${failures} of ${MAX_CONSECUTIVE_TRANSIENT_FAILURES}; server asked for at least ${transient} ms, next poll in ${delayMs} ms`,
                 );
                 emit({
                   kind: "retry",

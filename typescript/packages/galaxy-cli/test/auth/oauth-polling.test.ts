@@ -17,6 +17,7 @@ import { discover as discoverWith, type DiscoverOptions } from "../../src/auth/o
 import type { BaseUrl, PendingDeviceLogin, PollEvent } from "../../src/auth/types";
 import { abortReason } from "../../src/auth/abort";
 import { answeredStatus, wasAnswered } from "../../src/auth/network";
+import { createDebug } from "../../src/auth/debug";
 import { useFakeGalaxies, type FakeGalaxy } from "../support/fake-galaxy";
 import { authErrorOf, expectNoSecrets } from "./harness";
 
@@ -450,6 +451,29 @@ describe("transient failures", () => {
       const e = await outcome;
       expect(e.kind).toBe("network");
       expect(net.calls()).toBe(10);
+    });
+
+    // A line of the trace never carries an error's message (see debug.ts), and the message of an
+    // error with no status can be anything, here one that quotes a secret nobody registered.
+    it("does not put the message of a transient error in the debug trace", async () => {
+      const PLANTED = "planted-secret-in-an-error-message-9f3a";
+      let calls = 0;
+      const leaky: typeof fetch = (input, init) => {
+        if (!urlOf(input).endsWith("/oauth/token")) return fetch(input, init);
+        calls += 1;
+        return Promise.reject(new TypeError(`Cannot parse ${PLANTED} as a response`));
+      };
+      const lines: string[] = [];
+      const debug = createDebug({ GXY_DEBUG: "1" }, { write: (l) => void lines.push(l) });
+      const server = await discover(url(), { fetch: leaky, debug });
+      const w = startWaiting(await server.startDeviceLogin(), idle);
+      const outcome = authErrorOf(w.done);
+      for (let i = 0; i < 20 && calls < 10; i++) await w.tick(60_000);
+      await outcome;
+      const trace = lines.join("");
+      expect(trace).toMatch(/oauth: transient failure 1 of 10; server asked for at least \d+ ms/);
+      expect(trace).toContain("oauth: poll: ");
+      expect(trace).not.toContain(PLANTED);
     });
 
     // The same limit for a server that never answers: a network failure that was not answered.

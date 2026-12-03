@@ -665,12 +665,10 @@ describe("the trace of an approved login and of a 503 retry", () => {
     expect(trace.filter((l) => l.startsWith("oauth: poll: HTTP 503"))).toHaveLength(2);
     expect(trace).toContainEqual(
       expect.stringMatching(
-        /^oauth: transient failure 1 of 10 \(HTTP 503\); server asked for at least 0 ms, next poll in \d+ ms$/,
+        /^oauth: transient failure 1 of 10; server asked for at least 0 ms, next poll in \d+ ms$/,
       ),
     );
-    expect(trace).toContainEqual(
-      expect.stringMatching(/^oauth: transient failure 2 of 10 \(HTTP 503\)/),
-    );
+    expect(trace).toContainEqual(expect.stringMatching(/^oauth: transient failure 2 of 10; /));
     expect(trace).toContainEqual(
       expect.stringMatching(
         /^http: POST BASE\/oauth\/token -> 503, content-type=text\/html, content-length=unknown, retry-after=0 \(N ms\)$/,
