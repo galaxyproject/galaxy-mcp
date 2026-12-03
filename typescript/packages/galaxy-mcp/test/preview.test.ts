@@ -16,12 +16,13 @@ describe("the preview's sample results", () => {
     expect(rest.pagination).toMatchObject({ has_next: false, next_offset: null });
   });
 
-  it("leave deleted and hidden items out unless asked, and can run newest first", () => {
+  it("leave deleted and hidden items out unless asked, then add them to the rest, and can run newest first", () => {
     const shown = (args: Record<string, unknown>) => (answer("get_history_contents", { history_id: "h1", limit: 100, ...args }).data as { contents: { hid: number }[] }).contents.map((item) => item.hid);
-    expect(shown({})).not.toContain(16);
-    expect(shown({})).not.toContain(17);
-    expect(shown({ deleted: true })).toEqual([16]);
-    expect(shown({ visible: false })).toEqual([17]);
+    const active = shown({});
+    expect(active).not.toContain(16);
+    expect(active).not.toContain(17);
+    expect(shown({ deleted: true })).toEqual([...active, 16].sort((a, b) => a - b));
+    expect(shown({ visible: false })).toEqual([...active, 17].sort((a, b) => a - b));
     expect(shown({ order: "hid-dsc" })[0]).toBe(24);
     expect(answer("get_history_contents", { history_id: "elsewhere" }).success).toBe(false);
   });

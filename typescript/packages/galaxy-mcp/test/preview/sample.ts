@@ -126,8 +126,8 @@ export function answer(tool: string, args: Record<string, unknown>): Envelope {
   }
   if (tool === "show_history" || tool === "get_history_contents") {
     if (args.history_id !== "h1") return { success: false, message: `History ID '${String(args.history_id)}' not found.` };
-    // As the read does: deleted and hidden items are left out unless they are asked for.
-    const kept = contents.filter((item) => item.deleted === (args.deleted === true) && item.visible === (args.visible !== false));
+    // As the read does: deleted and hidden items are left out unless asked for, and then come alongside the rest.
+    const kept = contents.filter((item) => (args.deleted === true || !item.deleted) && (args.visible === false || item.visible));
     const ordered = typeof args.order === "string" && args.order.endsWith("-dsc") ? [...kept].reverse() : kept;
     const { shown, pagination } = page(ordered, args);
     return { success: true, data: { history_id: "h1", contents: shown }, message: `Retrieved ${shown.length} items from history`, count: shown.length, pagination };
