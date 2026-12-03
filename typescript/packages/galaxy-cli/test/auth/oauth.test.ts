@@ -103,6 +103,11 @@ describe("discover", () => {
     const e = await authErrorOf(discover(url()));
     expect(e.kind).toBe(kind);
     expect(e.message).toContain(status);
+    // A 429 is not a restart: it is worded as whoami words it.
+    if (status === "429") {
+      expect(e.message).toContain("is rate-limiting requests (HTTP 429)");
+      expect(e.message).not.toContain("restarting");
+    }
     // The status tells a login that is told to retry later from one that is rate limited.
     expect(answeredStatus(e)).toBe(kind === "network" ? 429 : undefined);
   });

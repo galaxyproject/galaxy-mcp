@@ -784,17 +784,15 @@ const ASKING: Record<Phase, string> = {
 /**
  * The server answered 5xx or 429: it is there but not ready. That is the network failing, not a
  * server that breaks the protocol, so it is exit 69 and worth retrying, and it is marked as
- * answered so the CLI does not suggest a proxy that was ignored.
+ * answered so the CLI does not suggest a proxy that was ignored. A 5xx may be a restart. A 429 is
+ * the server asking us to slow down, so it says that, in the words `whoami` uses for it.
  */
 function unavailable(status: number, what: string, baseUrl: string, err: unknown): AuthError {
-  return markAnswered(
-    new AuthError(
-      "network",
-      `${baseUrl} answered ${status} ${what}. It may be restarting; try again in a moment.`,
-      causeOf(err),
-    ),
-    status,
-  );
+  const message =
+    status === 429
+      ? `${baseUrl} is rate-limiting requests (HTTP 429). Wait a minute and try again.`
+      : `${baseUrl} answered ${status} ${what}. It may be restarting; try again in a moment.`;
+  return markAnswered(new AuthError("network", message, causeOf(err)), status);
 }
 
 /**
