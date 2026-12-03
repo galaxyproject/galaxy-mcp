@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { createServer, type Socket } from "node:net";
 import { fileURLToPath } from "node:url";
+import { screenOf } from "./harness";
 import { startFakeGalaxy, type Approval, type FakeGalaxy } from "../support/fake-galaxy";
 
 const pkgDir = fileURLToPath(new URL("../..", import.meta.url));
@@ -1173,6 +1174,49 @@ describe("auth, end to end", () => {
         expect(r.exitCode, screen).toBe(0);
         expect(r.stdout).toContain("Logged in to");
         for (const deviceCode of galaxy.deviceCodes()) expect(r.stdout).not.toContain(deviceCode);
+      } finally {
+        child.kill();
+        await child;
+      }
+    }, 60_000);
+
+    // The terminal echoes the Enter as a newline under the countdown, which would leave a second
+    // copy of it above the cursor. The countdown is the only line of its kind on screen.
+    test("shows one countdown, not two, after Enter is typed", async ({ galaxy, home, cliEnv }) => {
+      const stub = await browserStub(home);
+      const child = onTerminal(
+        quoted(process.execPath, bins.gxy, "auth", "login", "--host", galaxy.baseUrl),
+        home,
+        cliEnv({ BROWSER: stub.path }),
+      );
+      let screen = "";
+      child.stdout.on("data", (d: Buffer) => (screen += d.toString()));
+      const countdowns = () => screenOf(screen).filter((l) => l.includes("Waiting for approval"));
+      try {
+        await vi.waitFor(
+          () => {
+            expect(countdowns()).toHaveLength(1);
+          },
+          { timeout: 15_000, interval: 20 },
+        );
+        const before = screen.length;
+        child.stdin.write("\n");
+        await vi.waitFor(
+          async () => {
+            expect(await stub.opened()).not.toBeNull();
+          },
+          { timeout: 15_000, interval: 20 },
+        );
+        // The countdown has been drawn again since Enter (a tick, or the redraw that follows it).
+        await vi.waitFor(
+          () => {
+            expect(screen.slice(before)).toContain("Waiting for approval");
+          },
+          { timeout: 15_000, interval: 20 },
+        );
+        expect(countdowns(), screen).toHaveLength(1);
+        galaxy.approve(galaxy.pendingCodes()[0]!, { expiresIn: 3600 });
+        expect((await child).exitCode, screen).toBe(0);
       } finally {
         child.kill();
         await child;

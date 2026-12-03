@@ -33,11 +33,18 @@ afterEach(() => {
  * lives for `lives` seconds from now (the harness's default is 14:52).
  */
 function waiting(
-  opts: { tty?: boolean; env?: Record<string, string>; lives?: number; colour?: boolean } = {},
+  opts: {
+    tty?: boolean;
+    interactive?: boolean;
+    env?: Record<string, string>;
+    lives?: number;
+    colour?: boolean;
+  } = {},
 ) {
   // Plain marks unless the test is about colour, so a terminal run reads the same as a log.
   const h = harness({
     tty: opts.tty,
+    interactive: opts.interactive,
     env: { ...(opts.colour ? {} : { NO_COLOR: "1" }), ...opts.env },
   });
   h.deps.now = () => new Date();
@@ -79,6 +86,57 @@ describe("the approval countdown on a terminal", () => {
     expect(live(screenOf(h.cap.err))).toEqual(["Waiting for approval (code expires in 14:49)…"]);
     expect(h.cap.err).toContain(`${CLEAR}Waiting for approval (code expires in 14:50)…`);
     expect(h.cap.err.match(/Waiting for approval/g)).toHaveLength(4);
+  });
+
+  // A terminal echoes the Enter it reads as a newline, which moves the cursor under the countdown
+  // and leaves the countdown above it. The harness's stdin has no terminal, so the test echoes.
+  it("does not show a second copy when the Enter that opens the browser is echoed under it", async () => {
+    const { h } = waiting({ tty: true, interactive: true });
+    void startLogin(h);
+    await settle();
+    await vi.advanceTimersByTimeAsync(2000);
+    h.cap.stderr.write("\r\n"); // the echo
+    h.stdin.write("\n");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.opened).toEqual(["https://dev.galaxy.example.org/login/device"]);
+    expect(live(screenOf(h.cap.err))).toEqual(["Waiting for approval (code expires in 14:50)…"]);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(live(screenOf(h.cap.err))).toEqual(["Waiting for approval (code expires in 14:47)…"]);
+    expect(screenOf(h.cap.err).at(-1)).toBe("");
+  });
+
+  // The Galaxy URL prompt reads stdin through the same reader. An Enter typed ahead of its answer is
+  // buffered by it, and echoed before any countdown: reading it later must not move the cursor up
+  // onto the lines above.
+  it("leaves the lines above alone for an Enter typed ahead and read from the buffer", async () => {
+    const { h } = waiting({ tty: true, interactive: true });
+    h.stdin.write("dev.galaxy.example.org\n\n");
+    void loginCommand({}, h.deps);
+    await settle();
+    await vi.advanceTimersByTimeAsync(2000);
+    // As today, the buffered Enter is still taken as the answer to the offer.
+    expect(h.opened).toEqual(["https://dev.galaxy.example.org/login/device"]);
+    expect(h.cap.err).not.toContain("\x1b[1A");
+    const screen = screenOf(h.cap.err);
+    expect(live(screen)).toEqual(["Waiting for approval (code expires in 14:50)…"]);
+    expect(screen.filter((l) => l.includes("Press Enter"))).toHaveLength(1);
+    expect(screen.some((l) => l.includes("One-time code:"))).toBe(true);
+  });
+
+  it("writes no cursor movement for that Enter when the countdown is not redrawn", async () => {
+    for (const { tty, env } of [
+      { tty: false, env: {} },
+      { tty: true, env: { GXY_NO_PROGRESS: "1" } },
+      { tty: true, env: { TERM: "dumb" } },
+    ]) {
+      const { h } = waiting({ tty, interactive: true, env });
+      void startLogin(h);
+      await settle();
+      h.stdin.write("\n");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.opened).toEqual(["https://dev.galaxy.example.org/login/device"]);
+      expect(h.cap.err).not.toContain("\x1b");
+    }
   });
 
   it("is cleared when the login is approved, and what follows is printed on a clean line", async () => {

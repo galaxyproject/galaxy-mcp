@@ -1,6 +1,6 @@
 /** The status line, the redraw opt-outs, and the slow-request notice, on their own. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { approvalWait, canRedraw, createStatusLine } from "../../src/auth/status-line";
+import { approvalWait, canRedraw, createStatusLine, nextStamp } from "../../src/auth/status-line";
 import { withSlowNotice } from "../../src/auth/slow-request";
 import { screenOf } from "./harness";
 
@@ -79,7 +79,59 @@ describe("the status line", () => {
     status.show("waiting");
     status.print("a");
     status.clear();
+    status.lineEchoed(nextStamp());
     expect(raw()).toBe("a\n");
+  });
+
+  // The terminal echoes Enter as a newline, which leaves the status line above the cursor.
+  it("goes up, clears the echoed copy and draws the live line there when Enter was echoed", () => {
+    const { status, raw } = line(true);
+    status.show("waiting");
+    status.lineEchoed(nextStamp());
+    expect(raw()).toBe(`${CLEAR}waiting\x1b[1A${CLEAR}waiting`);
+    // What the terminal does around it: the echo (`\r\n`) goes between the two writes.
+    const typed = `${CLEAR}waiting\r\n\x1b[1A${CLEAR}waiting`;
+    expect(screenOf(`${CLEAR}waiting\r\n`)).toEqual(["waiting", ""]);
+    expect(screenOf(typed)).toEqual(["waiting", ""]);
+    status.show("waiting 2");
+    expect(screenOf(`${CLEAR}waiting\r\n\x1b[1A${CLEAR}waiting${CLEAR}waiting 2`)).toEqual([
+      "waiting 2",
+      "",
+    ]);
+  });
+
+  it("writes nothing for an echoed line when no live line is showing", () => {
+    const { status, raw } = line(true);
+    status.lineEchoed(nextStamp());
+    status.show("waiting");
+    status.clear();
+    status.lineEchoed(nextStamp());
+    expect(raw()).toBe(`${CLEAR}waiting${CLEAR}`);
+  });
+
+  // An Enter typed ahead and read from a buffer was echoed before the live line was drawn, so there
+  // is no copy under it: moving up would land on whatever is printed above.
+  it("writes nothing for a line that arrived before the live line began", () => {
+    const { status, raw } = line(true);
+    const early = nextStamp();
+    status.show("waiting");
+    status.lineEchoed(early);
+    status.show("waiting 2");
+    status.lineEchoed(early);
+    expect(raw()).toBe(`${CLEAR}waiting${CLEAR}waiting 2`);
+    // A line that arrives while it is showing is still accounted for.
+    status.lineEchoed(nextStamp());
+    expect(raw()).toContain("\x1b[1A");
+  });
+
+  it("counts a live line that begins again after a clear from then on", () => {
+    const { status, raw } = line(true);
+    status.show("waiting");
+    status.clear();
+    const between = nextStamp();
+    status.show("again");
+    status.lineEchoed(between);
+    expect(raw()).toBe(`${CLEAR}waiting${CLEAR}${CLEAR}again`);
   });
 });
 
