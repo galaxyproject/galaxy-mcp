@@ -23,7 +23,13 @@ import { answeredStatus, markAnswered, wasAnswered } from "../network";
 import { configDir, fileAccessPhrase } from "../paths";
 import { NoLoginHostError } from "../host";
 import { colourEnabled, paintMarks } from "../marks";
-import { approvalWait, canRedraw, createStatusLine, type StatusLine } from "../status-line";
+import {
+  approvalWait,
+  canRedraw,
+  createStatusLine,
+  nextStamp,
+  type StatusLine,
+} from "../status-line";
 import { trustedVerificationUri } from "../verification-uri";
 
 export interface LoginOptions {
@@ -65,15 +71,26 @@ function safeUrl(raw: string): string {
 /** 128 + SIGINT, which is what a shell reports for a process that Ctrl-C ended. */
 const EX_INTERRUPTED = 130;
 
-/** Lines from stdin, one at a time; readline buffers what arrives between reads. */
+/**
+ * Lines from stdin, one at a time; readline buffers what arrives between reads. `arrivedAt()` is the
+ * `nextStamp()` taken when the line `next` last returned was read from stdin, which can be long
+ * before it was asked for.
+ */
 function lineReader(stdin: NodeJS.ReadableStream) {
   const rl = createInterface({ input: stdin, terminal: false });
   const lines = rl[Symbol.asyncIterator]();
+  // One stamp per line, in the order the iterator hands the lines out.
+  const stamps: number[] = [];
+  let last = 0;
+  rl.on("line", () => stamps.push(nextStamp()));
   return {
     async next(): Promise<string | null> {
       const r = await lines.next();
-      return r.done ? null : r.value;
+      if (r.done) return null;
+      last = stamps.shift() ?? nextStamp();
+      return r.value;
     },
+    arrivedAt: () => last,
     close: () => {
       rl.close();
     },
@@ -440,6 +457,9 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
       // The offer ends once approval settles: the code is spent, and Enter pressed while whoami
       // or the keyring runs (a keyring unlock prompt can last a minute) must not open its page.
       if (line === null || offerOver()) return;
+      // On a terminal the Enter was echoed under the countdown, which now shows twice (unless it
+      // was typed before the countdown began).
+      status.lineEchoed(reader.arrivedAt());
       let opened = false;
       try {
         opened = await deps.openBrowser(verificationUri);

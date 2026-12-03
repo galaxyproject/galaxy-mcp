@@ -279,24 +279,30 @@ export class Capture {
  * What a terminal would show for `raw` after the bytes are written: `\r` returns to the start of
  * the line, `ESC [ 2 K` erases it, `\n` ends it. Enough to see that a redrawn status line is gone
  * (or still there) without caring how many times it was drawn on the way. Returns the lines, the
- * last being the one the cursor is on (empty when the output ends with a newline).
+ * last being the one the cursor is on (empty when the output ends with a newline). `ESC [ 1 A`
+ * (up one line) is understood too, and after it the cursor is not on the last line.
  */
 export function screenOf(raw: string): string[] {
   const lines: string[] = [""];
+  let row = 0;
   let col = 0;
   for (let i = 0; i < raw.length; i++) {
     const c = raw[i]!;
     if (c === "\n") {
-      lines.push("");
+      row++;
+      if (row === lines.length) lines.push("");
       col = 0;
     } else if (c === "\r") {
       col = 0;
     } else if (c === "\x1b" && raw.startsWith("[2K", i + 1)) {
-      lines[lines.length - 1] = "";
+      lines[row] = "";
+      i += 3;
+    } else if (c === "\x1b" && raw.startsWith("[1A", i + 1)) {
+      row = Math.max(0, row - 1);
       i += 3;
     } else {
-      const line = lines[lines.length - 1]!;
-      lines[lines.length - 1] = line.slice(0, col) + c + line.slice(col + 1);
+      const line = lines[row]!;
+      lines[row] = line.slice(0, col) + c + line.slice(col + 1);
       col++;
     }
   }

@@ -13,6 +13,17 @@
 import { formatCountdown } from "./commands/common";
 
 const CLEAR_LINE = "\r\x1b[2K";
+/** Up one line, for the line a typed Enter leaves behind (`lineEchoed`). */
+const UP_ONE_LINE = "\x1b[1A";
+
+let stamps = 0;
+/**
+ * A number that is larger each time it is asked for, to tell which of two things came first
+ * (`lineEchoed`). Not a clock: a fake or a coarse one cannot tell two things in one millisecond.
+ */
+export function nextStamp(): number {
+  return ++stamps;
+}
 
 /** The part of a stream a status line needs: `isTTY` is absent on a pipe or a file. */
 export interface StatusStream {
@@ -52,12 +63,24 @@ export interface StatusLine {
   show(text: string): void;
   /** Remove the live line, leaving the cursor at the start of an empty line. Safe to repeat. */
   clear(): void;
+  /**
+   * Account for a line the person typed (Enter) while the live line was showing: the terminal
+   * echoed its newline, so the cursor is one line below the text, which stays above as a copy.
+   * Moves up, clears that copy and draws the live line there, so it carries on in place. Does
+   * nothing when no live line is showing, so a log or a pipe never gets the escape codes.
+   *
+   * `arrivedAt` is the `nextStamp()` taken when the line was read. A line read before the live line
+   * began (typed ahead, and buffered by whoever read before) was echoed before it, so there is no
+   * copy under it and the call does nothing.
+   */
+  lineEchoed(arrivedAt: number): void;
   /** Whether lines are redrawn in place. */
   readonly live: boolean;
 }
 
 export function createStatusLine(out: StatusStream, redraw: boolean): StatusLine {
   let current: string | undefined;
+  let liveSince = 0;
   return {
     live: redraw,
     print(line) {
@@ -69,8 +92,13 @@ export function createStatusLine(out: StatusStream, redraw: boolean): StatusLine
     },
     show(text) {
       if (!redraw) return;
+      if (current === undefined) liveSince = nextStamp();
       current = text;
       out.write(`${CLEAR_LINE}${text}`);
+    },
+    lineEchoed(arrivedAt) {
+      if (current === undefined || arrivedAt < liveSince) return;
+      out.write(`${UP_ONE_LINE}${CLEAR_LINE}${current}`);
     },
     clear() {
       if (current === undefined) return;
