@@ -503,7 +503,9 @@ describe("transient failures", () => {
       for (let i = 0; i < 30 && tokenRequests() < 10; i++) await w.tick(6000);
       const e = await outcome;
       expect(e.kind).toBe("network");
-      expect(e.message).toContain("is rate-limiting requests (HTTP 429). Wait a minute and try again.");
+      expect(e.message).toContain(
+        "is rate-limiting requests (HTTP 429). Wait a minute and try again.",
+      );
       expect(e.message).not.toMatch(/restarting|polls in a row/);
       expect(wasAnswered(e)).toBe(true);
       expect(answeredStatus(e)).toBe(429);
