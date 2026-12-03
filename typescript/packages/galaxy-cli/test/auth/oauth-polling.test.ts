@@ -488,8 +488,28 @@ describe("transient failures", () => {
       expect(e.kind).toBe("network");
       expect(e.message).toContain("503");
       expect(e.message).toContain("10 polls");
+      expect(e.message).toContain("It may be restarting");
       expect(wasAnswered(e)).toBe(true);
       expect(answeredStatus(e)).toBe(503);
+      expect(tokenRequests()).toBe(10);
+      expectNoSecrets(e, galaxy.deviceCodes());
+    });
+
+    // A 429 is the server asking for less, not a restart, so it is worded as whoami words it.
+    it("calls 10 polls that got 429 rate limiting, not a restart", async () => {
+      const { server, net } = await connect();
+      const w = startWaiting(await server.startDeviceLogin(), net);
+      galaxy.failTokenPolls(100, { status: 429 });
+      const outcome = authErrorOf(w.done);
+      for (let i = 0; i < 30 && tokenRequests() < 10; i++) await w.tick(6000);
+      const e = await outcome;
+      expect(e.kind).toBe("network");
+      expect(e.message).toContain(
+        "is rate-limiting requests (HTTP 429). Wait a minute and try again.",
+      );
+      expect(e.message).not.toMatch(/restarting|polls in a row/);
+      expect(wasAnswered(e)).toBe(true);
+      expect(answeredStatus(e)).toBe(429);
       expect(tokenRequests()).toBe(10);
       expectNoSecrets(e, galaxy.deviceCodes());
     });

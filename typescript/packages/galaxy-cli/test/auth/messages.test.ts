@@ -224,6 +224,26 @@ describe("where the token went", () => {
     expect(h.cap.err.match(/readable only by you/g)).toHaveLength(1);
   });
 
+  // CombinedStore.put also warns when the new token is stored but the earlier user's token could
+  // not be removed from the keyring. That warning is about the old token, so the success line
+  // still says where the new one went, whichever store it is in.
+  it.each([
+    ["keyring", "✓ Token stored in the system keyring (expires 2026-11-06 18:42 UTC)\n"],
+    ["file", "✓ Token stored in a file"],
+  ] as const)(
+    "still says the new token is in the %s when the warning is about an earlier token",
+    async (storage, line) => {
+      const h = harness();
+      h.store.nextStorage = storage;
+      h.store.nextLeftover =
+        'The earlier token for http://x (user bob) may still be in the system keyring. Remove the entry "gxy:http://x" for that user with your keyring\'s own tool';
+      await loginCommand({ host: HOST }, h.deps);
+      expect(h.cap.err).toContain("! The earlier token for http://x (user bob) may still be");
+      expect(h.cap.err).toContain(line);
+      expect(h.cap.err).not.toMatch(/✓ Token stored \(/);
+    },
+  );
+
   it("says (no expiry) for a pasted key that had a warning", async () => {
     const h = harness({ stdinText: `${FAKE_TOKEN}\n` });
     h.store.nextStorage = "file";

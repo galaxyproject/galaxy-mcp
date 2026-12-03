@@ -71,6 +71,7 @@ export class FakeStore implements CredentialStore {
   }[] = [];
   nextStorage: StorageKind = "keyring";
   nextWarning: string | undefined;
+  nextLeftover: string | undefined;
   /**
    * False makes a `requireKeyring` put refuse, as the real store does with no keyring. The
    * wording of that refusal belongs to store.ts and is tested there, not here.
@@ -100,7 +101,14 @@ export class FakeStore implements CredentialStore {
     }
     const storage: StorageKind = opts?.insecureStorage ? "file" : this.nextStorage;
     this.logins.set(login.baseUrl, { ...login, storage });
-    return { storage, ...(this.nextWarning ? { warning: this.nextWarning } : {}) };
+    // `nextWarning` is the keyring fallback's (it says where the token went); `nextLeftover` is
+    // the warning about an earlier token that could not be removed (it says nothing of where).
+    const warnings = [this.nextWarning, this.nextLeftover].filter((w): w is string => !!w);
+    return {
+      storage,
+      ...(warnings.length ? { warning: warnings.join(". ") } : {}),
+      ...(this.nextWarning ? { fellBack: true as const } : {}),
+    };
   }
   async preflight(baseUrl: BaseUrl): Promise<void> {
     this.preflightCalls.push(baseUrl);
