@@ -82,19 +82,23 @@ authentication, imports it instead of running the command:
 import { createGalaxyContext } from "@galaxyproject/galaxy-ops";
 import { buildServer, createHttpHandler } from "@galaxyproject/galaxy-mcp";
 
-const ctx = createGalaxyContext({ baseUrl: "https://usegalaxy.org", apiKey });
 const handle = createHttpHandler({
   path: "/mcp",
   allowedHosts: new Set(["mcp.example.org"]),
   allowedOrigins: new Set(),
-  newServer: () => buildServer(ctx, { allowLocalFiles: false }),
+  newServer: (req) =>
+    buildServer(createGalaxyContext({ baseUrl: "https://usegalaxy.org", apiKey: keyFor(req) }), {
+      allowLocalFiles: false,
+    }),
 });
 ```
 
 `buildServer` returns an MCP server for one Galaxy context, and `createHttpHandler` answers
 Streamable HTTP requests with the Host and Origin checks above. `newServer` is called once per
 request with that request, so an embedder can build the server for the caller its own
-authentication identified. The package also exports `startHttpServer`, `httpConfig`,
+authentication identified (`keyFor` above stands for that lookup). Turn away a caller it cannot
+identify with its own 401 before the request reaches the handler: a throw from `newServer` is
+answered with 500 and logged as a failure. The package also exports `startHttpServer`, `httpConfig`,
 `HttpStartupError`, `toolNames`, `toolAnnotations` and the `ALLOW_LOCAL_FILES_ENV` and `APPS_ENV`
 variable names, with their types.
 
