@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { Command } from "commander";
 import { allOperations } from "@galaxyproject/galaxy-ops";
+import { keptPositionals } from "../src/flags";
 import { buildProgram } from "../src/program";
 import {
   AUTH_PRINTS_SECRET,
@@ -246,23 +247,44 @@ describe("hand-written guidance", () => {
       const authed = [...prose.matchAll(/`(?:gxy )?auth ([a-z]+)/g)];
       // A flag written inside a span that starts with a command, as `get_invocations --invocation-id <id>`
       // or `auth status --json`, must belong to that command (or be a global option). Elsewhere the
-      // flag stands alone and only has to exist somewhere.
+      // flag stands alone and only has to exist somewhere. The `<word>` placeholders written between the
+      // command and its first flag, as `get_job_logs <jobId>`, are its positionals: each must be one the
+      // command takes as a required argument, or keeps as an optional one (`keptPositionals`). A
+      // placeholder after a flag is that flag's value (`--history-id <id>`) and is not checked.
       const global = new Set(["--help", ...root.options.flatMap((o) => (o.long ? [o.long] : []))]);
       const own = (c: Command, extra: string[] = []) =>
         new Set([...global, ...extra, ...c.options.flatMap((o) => (o.long ? [o.long] : []))]);
-      const commandOf = (words: string[]): { label: string; allowed: Set<string> } | undefined => {
+      const takes = (c: Command, kept: readonly string[] = []) =>
+        new Set([...c.registeredArguments.filter((a) => a.required).map((a) => a.name()), ...kept]);
+      const commandOf = (
+        words: string[],
+      ): { label: string; allowed: Set<string>; positionals: Set<string> } | undefined => {
         const first = words[0] === "gxy" ? words.slice(1) : words;
         if (first[0] === "auth" && auth.has(first[1]!)) {
           const sub = auth.get(first[1]!)!;
-          return { label: `auth ${first[1]}`, allowed: own(sub, first[1] === "login" && device ? ["--no-browser"] : []) };
+          return {
+            label: `auth ${first[1]}`,
+            allowed: own(sub, first[1] === "login" && device ? ["--no-browser"] : []),
+            positionals: takes(sub),
+          };
         }
         const op = root.commands.find((c) => c.name() === first[0] && ops.has(first[0]!));
-        return op ? { label: first[0]!, allowed: own(op) } : undefined;
+        return op ? { label: first[0]!, allowed: own(op), positionals: takes(op, keptPositionals(op.name())) } : undefined;
       };
+      const placeholders: { label: string; name: string; positionals: Set<string> }[] = [];
       const perCommand: { label: string; flag: string; allowed: Set<string> }[] = [];
-      const standalone = prose.replace(/`([^`\n]+)`/g, (span, inner: string) => {
-        const cmd = commandOf(inner.trim().split(/\s+/));
+      // A span may wrap onto a second line (`get_workflow_input_template` then `<workflowId>`), so it is
+      // not cut at a newline.
+      const standalone = prose.replace(/`([^`]+)`/g, (span, inner: string) => {
+        const words = inner.trim().split(/\s+/);
+        const cmd = commandOf(words);
         if (!cmd) return span;
+        const after = words.slice(words[0] === "gxy" ? 1 : 0).slice(cmd.label.startsWith("auth ") ? 2 : 1);
+        const flagAt = after.findIndex((w) => w.startsWith("--"));
+        for (const w of flagAt === -1 ? after : after.slice(0, flagAt)) {
+          const m = /^<(\w+)>$/.exec(w);
+          if (m) placeholders.push({ label: cmd.label, name: m[1]!, positionals: cmd.positionals });
+        }
         for (const f of inner.matchAll(/(?<![\w-])--[a-z][a-z-]*/g)) perCommand.push({ label: cmd.label, flag: f[0], allowed: cmd.allowed });
         return "";
       });
@@ -274,10 +296,14 @@ describe("hand-written guidance", () => {
       expect(perCommand.length).toBeGreaterThan(6);
       expect(perCommand.some((m) => m.label === "get_invocations")).toBe(true);
       expect(perCommand.some((m) => m.label === "auth status")).toBe(true);
+      expect(placeholders.length).toBeGreaterThan(8);
+      expect(placeholders.some((m) => m.label === "get_job_logs")).toBe(true);
+      expect(placeholders.some((m) => m.label === "get_workflow_input_template")).toBe(true); // a wrapped span
       for (const m of named) expect(ops.has(m[1]!), m[1]).toBe(true);
       for (const m of flagged) expect(flags.has(m[0]), m[0]).toBe(true);
       for (const m of authed) expect(auth.has(m[1]!), m[1]).toBe(true);
       for (const m of perCommand) expect(m.allowed.has(m.flag), `${m.label} ${m.flag}`).toBe(true);
+      for (const m of placeholders) expect(m.positionals.has(m.name), `${m.label} <${m.name}>`).toBe(true);
     });
   });
 
