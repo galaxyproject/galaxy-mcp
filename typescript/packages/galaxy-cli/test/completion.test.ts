@@ -441,7 +441,9 @@ describe("gxy completion <shell>", () => {
 
     const ps = completionScript("powershell", "gxy");
     expect(ps).toContain("Register-ArgumentCompleter -Native -CommandName 'gxy'");
-    expect(ps).toContain("& $words[0] __complete -- @rest");
+    // The `--` is quoted: bare, a .ps1 shim never receives it.
+    expect(ps).toContain("& $words[0] __complete '--' @rest");
+    expect(ps).not.toMatch(/__complete -- /);
   });
 
   it("is written for the bin it was run as: galaxy-cli completes galaxy-cli", async () => {

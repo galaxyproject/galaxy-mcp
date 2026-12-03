@@ -232,7 +232,12 @@ Register-ArgumentCompleter -Native -CommandName '${name}' -ScriptBlock {
     $rest = @(if ($words.Count -gt 1) { $words[1..($words.Count - 1)] })
     $rest = @($rest | ForEach-Object { if ($_ -eq '') { $empty } else { $_ } })
 
-    $out = @(& $words[0] __complete -- @rest 2>$null)
+    # The \`--\` is quoted so that it is a string argument. Bare, PowerShell's binder takes it as the
+    # end-of-parameters marker and drops it when \`${name}\` is a .ps1 script (npm's \`${name}.ps1\`
+    # shim, which forwards \`$args\`), so the program would get the words with no \`--\` before them.
+    # A native command or a .cmd gets the same \`--\` either way. The same word inside \`@rest\` is
+    # not affected, because splatted elements are values and not syntax.
+    $out = @(& $words[0] __complete '--' @rest 2>$null)
     if ($out.Count -eq 0) { return }
     $directive = 0
     if (-not [int]::TryParse($out[-1].TrimStart(':'), [ref]$directive)) { return }

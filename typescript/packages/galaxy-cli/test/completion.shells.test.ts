@@ -19,7 +19,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execa } from "execa";
 import { buildBins } from "./support/gxy-bins";
@@ -567,6 +567,23 @@ foreach ($c in @(${lines.map(([id, line]) => `[pscustomobject]@{ id = '${id}'; l
   it.skipIf(!ok)("completes galaxy-cli when it is the one that printed the script", async () => {
     const got = await run("galaxy-cli", [["top", "galaxy-cli au"]]);
     expect(got.get("top")!.values).toEqual(["auth"]);
+  });
+
+  // npm installs a global program as a .cmd and a .ps1 shim, and PowerShell prefers the .ps1. It
+  // forwards \`$args\`, and a bare \`--\` never gets into \`$args\`: the binder takes it as the end of
+  // parameters. Without the \`--\`, the flags in the line would be read as flags of \`__complete\`.
+  it.skipIf(!ok)("works when the program is a .ps1 shim that forwards $args, as npm's is", async () => {
+    const dir = join(dirname(bin), "shim");
+    mkdirSync(dir, { recursive: true });
+    const js = join(dirname(bin), "dist", "gxy.js");
+    writeFileSync(
+      join(dir, "gxy.ps1"),
+      `#!/usr/bin/env pwsh\n& '${process.execPath.replace(/'/g, "''")}' '${js.replace(/'/g, "''")}' $args\nexit $LASTEXITCODE\n`,
+    );
+    const prelude = `$env:${pathKey} = '${dir.replace(/'/g, "''")}' + [System.IO.Path]::PathSeparator + $env:${pathKey}
+if ((Get-Command gxy | Select-Object -First 1).CommandType -ne 'ExternalScript') { throw 'gxy is not the .ps1 shim' }`;
+    const got = await run("gxy", CASES.map((c) => [c.id, c.line]), prelude);
+    for (const c of CASES) check(c, noSpaceOnly(got.get(c.id)!.values));
   });
 });
 
