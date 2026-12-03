@@ -481,6 +481,54 @@ describe("Galaxy", () => {
   });
 });
 
+describe("a check that throws", () => {
+  // `now` is read right after the Galaxy answers, outside the check's own error handling, so it
+  // makes `checkTarget` throw and the run fall back to one finding per Galaxy.
+  const throwAfterFetch = (): { now: () => Date; fetched: () => void } => {
+    let asked = false;
+    return {
+      now: () => {
+        if (asked) throw new Error("clock exploded");
+        return NOW;
+      },
+      fetched: () => {
+        asked = true;
+      },
+    };
+  };
+  const fallbackIds = async (stored: ReturnType<typeof login>[], users: Record<string, string>): Promise<{ normal: string[]; fallback: string[] }> => {
+    const inner = galaxyFetch({ users });
+    const normal = await runJson(doctorHarness({ stored, fetch: inner, now: () => NOW }));
+    const clock = throwAfterFetch();
+    const broken = await runJson(
+      doctorHarness({
+        stored,
+        now: clock.now,
+        fetch: async (input, init) => {
+          clock.fetched();
+          return inner(input, init);
+        },
+      }),
+    );
+    const failed = broken.rows.filter((r) => r.status === "fail" && r.summary.startsWith("the check failed unexpectedly"));
+    return { normal: normal.rows.map((r) => r.id).filter((id) => /^reach\b/.test(id)), fallback: failed.map((r) => r.id) };
+  };
+
+  it("is reported under the id the Galaxy's own reach check has, with one Galaxy", async () => {
+    const { normal, fallback } = await fallbackIds([login({ token: "tok-aaaaaaaa" })], { "tok-aaaaaaaa": "ann" });
+    expect(normal).toEqual(["reach"]);
+    expect(fallback).toEqual(normal);
+  });
+  it("is reported under the id the Galaxy's own reach check has, with several", async () => {
+    const { normal, fallback } = await fallbackIds(
+      [login({ token: "tok-aaaaaaaa" }), login({ baseUrl: OTHER, token: "tok-bbbbbbbb" })],
+      { "tok-aaaaaaaa": "ann", "tok-bbbbbbbb": "bob" },
+    );
+    expect(normal.sort()).toEqual(["reach:dev.galaxy.example.org", "reach:other.example.org"]);
+    expect(fallback.sort()).toEqual(normal);
+  });
+});
+
 describe("Clock", () => {
   const skewed = async (ms: number) => {
     const h = doctorHarness({ stored: [login({ token: "tok-aaaaaaaa" })], now: () => NOW, fetch: galaxyFetch({ date: new Date(NOW.getTime() + ms).toUTCString(), users: { "tok-aaaaaaaa": "ann" } }) });

@@ -2,7 +2,7 @@ import { normalizeBaseUrl } from "../auth/base-url";
 import { sanitize } from "../auth/sanitize";
 import { AuthError } from "../auth/types";
 import { EX_USAGE } from "../exit";
-import { checkConfig, checkLogins, checkNode, checkPermissions, checkTarget, type Ctx } from "./checks";
+import { checkConfig, checkLogins, checkNode, checkPermissions, checkTarget, idFor, type Ctx } from "./checks";
 import { readOnceStore } from "./store";
 import type { DoctorDeps, DoctorOptions, Finding } from "./types";
 import { scrub, secs, tilde } from "./util";
@@ -139,7 +139,7 @@ export async function doctorCommand(opts: DoctorOptions, deps: DoctorDeps): Prom
     const per = await announce(
       targets.map((t) => t.display).join(", "),
       deps.timeouts.requestMs,
-      Promise.all(targets.map((t) => safely(`reach:${t.display}`, `Galaxy (${t.display})`, () => checkTarget(ctx, t, multi)))),
+      Promise.all(targets.map((t) => safely(idFor("reach", t, multi), `Galaxy (${t.display})`, () => checkTarget(ctx, t, multi)))),
     );
     if (cancelled()) return EX_INTERRUPTED;
     for (const r of per) emit(...(Array.isArray(r) ? r : [r]));

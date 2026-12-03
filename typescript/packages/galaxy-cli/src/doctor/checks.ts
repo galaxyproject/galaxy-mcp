@@ -463,7 +463,8 @@ function pickTargets(
 // ---------------------------------------------------------------------------------------------
 // 4-6. One Galaxy: reach, clock, login
 
-const idFor = (base: string, t: Target, multi: boolean): string => (multi ? `${base}:${t.display.replace(/^https?:\/\//, "")}` : base);
+/** The id a per-Galaxy check has: the bare name for one Galaxy, `name:host` for several. */
+export const idFor = (base: string, t: Target, multi: boolean): string => (multi ? `${base}:${t.display.replace(/^https?:\/\//, "")}` : base);
 const titleFor = (base: string, t: Target, multi: boolean): string => (multi ? `${base} (${t.display.replace(/^https?:\/\//, "")})` : base);
 
 interface Reach {
