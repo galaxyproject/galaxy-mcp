@@ -30,6 +30,7 @@
     "build": "tsc --noEmit && tsup && rollup -c rollup.dts.config.mjs && node scripts/check-library.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "cards:preview": "tsx watch test/preview/serve.ts",
     "parity:report": "tsx test/parity/generate.ts",
     "parity:report:print": "tsx test/parity/generate.ts --stdout"
   },
