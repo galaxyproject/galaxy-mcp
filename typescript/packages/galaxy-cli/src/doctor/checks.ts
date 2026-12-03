@@ -394,7 +394,7 @@ export async function checkConfig(
         summary: `${what}${conn.keySource === "env" ? " (exported in your environment)" : ""} is used instead of your stored login for ${sanitize(hostOf(used))}`,
         fix:
           conn.keySource === "env"
-            ? "unset GALAXY_API_KEY to use the stored login (or log in again if you meant the exported key to go)."
+            ? "Unset GALAXY_API_KEY to use the stored login, or leave it set if you meant to use that key instead."
             : conn.keySource === "flag"
               ? "Drop --api-key to use the stored login."
               : "Drop --profile to use the stored login.",

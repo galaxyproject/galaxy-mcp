@@ -74,7 +74,7 @@ describe("Configuration", () => {
     expect(r.status).toBe("warn");
     expect(r.summary).toContain("GALAXY_API_KEY");
     expect(r.summary).toContain("dev.galaxy.example.org");
-    expect(r.fix).toContain("unset GALAXY_API_KEY");
+    expect(r.fix).toBe("Unset GALAXY_API_KEY to use the stored login, or leave it set if you meant to use that key instead.");
   });
   it("does not warn when the exported key is for a Galaxy with no stored login", async () => {
     const { rows } = await config({ env: { GALAXY_URL: OTHER, GALAXY_API_KEY: "tok-aaaaaaaa" }, stored: [login()] });

@@ -267,7 +267,7 @@ summary (abridged here):
 ✓ Node.js: v22.20.0 on linux x64 (needs >=22.19)
 ✓ Configuration: https://usegalaxy.example.org (from the only stored login); key from stored login
 ! Key precedence: GALAXY_API_KEY (exported in your environment) is used instead of your stored login for usegalaxy.example.org
-  Fix: unset GALAXY_API_KEY to use the stored login (or log in again if you meant the exported key to go).
+  Fix: Unset GALAXY_API_KEY to use the stored login, or leave it set if you meant to use that key instead.
 ✓ Galaxy: Galaxy 26.1.0 at https://usegalaxy.example.org, answered in 143 ms
 ✗ Login: Galaxy did not accept the GALAXY_API_KEY
   Fix: Check GALAXY_API_KEY, or unset it to use a stored login. Make a new key in Galaxy: ...
