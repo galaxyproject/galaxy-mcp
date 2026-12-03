@@ -203,7 +203,13 @@ export class CombinedStore implements CredentialStore {
       }
     }
     const warnings = [warning, leftover].filter((w): w is string => w !== undefined);
-    return warnings.length ? { storage, warning: warnings.join(". ") } : { storage };
+    return {
+      storage,
+      ...(warnings.length ? { warning: warnings.join(". ") } : {}),
+      // `warning` alone is not enough to tell: `leftover` is about the old token, and can come
+      // with the new one in the keyring, or in the file because --insecure-storage asked for it.
+      ...(warning !== undefined ? { fellBack: true as const } : {}),
+    };
   }
 
   async delete(baseUrl: BaseUrl): Promise<boolean> {

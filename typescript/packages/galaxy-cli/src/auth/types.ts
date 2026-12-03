@@ -56,6 +56,12 @@ export interface PutResult {
    * earlier token could not be removed from the keyring and may remain there.
    */
   warning?: string;
+  /**
+   * Set when the keyring could not be used and the token went to the file instead, so `warning`
+   * has already said where the new token is. A warning without it is about something else (an
+   * earlier token left in the keyring) and says nothing of where the new one went.
+   */
+  fellBack?: true;
 }
 
 export interface CredentialStore {

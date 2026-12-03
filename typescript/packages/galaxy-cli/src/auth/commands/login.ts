@@ -109,7 +109,7 @@ function noDeviceLogin(deps: AuthDeps, baseUrl: string, why: string): AuthError 
 }
 
 /**
- * The line that says where the token went. When a storage warning has already said (the keyring
+ * The line that says where the token went. When the fallback warning has already said (the keyring
  * could not be used and the token is in a file), it only confirms the token and its expiry.
  */
 function storedMessage(
@@ -251,7 +251,9 @@ function reportLogin(
 ): void {
   if (put.warning) err(`! ${put.warning}`);
   err(`✓ Logged in to ${baseUrl} as ${sanitize(who.username)}`);
-  err(storedMessage(put.storage, expiresAt, dir, put.warning !== undefined));
+  // Only the keyring fallback's warning says where the new token went; the warning about an earlier
+  // token that could not be removed does not, so the line still has to.
+  err(storedMessage(put.storage, expiresAt, dir, put.fellBack === true));
   for (const w of tokenWarnings(expiresAt)) err(w);
 }
 
