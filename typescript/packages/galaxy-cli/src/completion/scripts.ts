@@ -141,7 +141,9 @@ ${fn}() {
         _describe -t ${name}-values '${name}' described "\${extra[@]}"
         return
     fi
-    # A directive of 4 says there are no file names to offer.
+    # A directive of 4 says there are no file names to offer. For \`--file-path=./o\`, PREFIX is the
+    # whole word, so move the \`--file-path=\` out of it first, or _files has nothing to match.
+    if [[ $PREFIX == -*=* ]]; then compset -P '*='; fi
     (( directive & 4 )) || _files
 }
 

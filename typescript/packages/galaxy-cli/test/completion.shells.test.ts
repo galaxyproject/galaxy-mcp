@@ -328,6 +328,17 @@ describe(installed("python3") ? title("bash") + " in a pseudo-terminal" : "bash 
     expect(eq).toMatch(/--inputs=@data\/inputs\.json $/);
   });
 
+  it.skipIf(!ok)("completes a path after --flag=, as it does after the flag and a space", async () => {
+    const [eq, space, quoted] = await Promise.all([
+      type("gxy download_dataset id --file-path=./pay\\t"),
+      type("gxy download_dataset id --file-path ./pay\\t"),
+      type("gxy download_dataset id --file-path='./pay\\t"),
+    ]);
+    expect(eq).toMatch(/--file-path=\.\/payload\.txt $/);
+    expect(space).toMatch(/--file-path \.\/payload\.txt $/);
+    expect(quoted).toMatch(/--file-path='\.\/payload\.txt' $/);
+  });
+
   it.skipIf(!ok)("completes a word that starts with a quote, and closes the quote", async () => {
     const [single, double, file, bare] = await Promise.all([
       type("gxy 'au\\t"),
@@ -347,7 +358,9 @@ describe(title("zsh"), () => {
   const driver = (name: string) => `
 compdef() { :; }
 _describe() { print -r -- "## describe $*"; print -rl -- "\${(@P)4}"; }
-_files() { print -r -- "## files"; }
+_files() { print -r -- "## files"; print -r -- "## prefix $PREFIX"; }
+# compset only works inside a real completion. This one does what \`compset -P '*='\` does to PREFIX.
+compset() { [[ $1 == -P && $2 == '*=' && $PREFIX == *=* ]] && PREFIX=\${PREFIX#*=}; }
 source <(${name} completion zsh)
 drive() {
   local id=$1; shift
@@ -390,6 +403,17 @@ drive() {
     expect(got.get("file")!.notes).toContain("files");
     expect(got.get("unknown")!.notes).not.toContain("files");
     expect(got.get("unknown")!.values).toEqual([]);
+  });
+
+  it.skipIf(!ok)("gives _files the path alone after --flag=, and leaves other words as they are", async () => {
+    const got = await run("gxy", [
+      ["eq", ["gxy", "download_dataset", "id", "--file-path=./o"]],
+      ["sep", ["gxy", "download_dataset", "id", "--file-path", "./o"]],
+      ["pos", ["gxy", "upload_file", "./o"]],
+    ]);
+    expect(got.get("eq")!.notes).toEqual(["files", "prefix ./o"]);
+    expect(got.get("sep")!.notes).toEqual(["files", "prefix ./o"]);
+    expect(got.get("pos")!.notes).toEqual(["files", "prefix ./o"]);
   });
 
   it.skipIf(!ok)("lists @files and asks for no space after them", async () => {
