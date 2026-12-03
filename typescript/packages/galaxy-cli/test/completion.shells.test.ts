@@ -27,6 +27,15 @@ import { buildBins } from "./support/gxy-bins";
 const installed = (shell: string): boolean => spawnSync(shell, ["--version"], { stdio: "ignore" }).status === 0;
 /** A shell that is not installed is skipped, and its tests are named so. */
 const title = (shell: string): string => (installed(shell) ? shell : `${shell} (skipped: ${shell} is not installed)`);
+/**
+ * The bash script needs bash 4 or later, as the README says. macOS's stock /bin/bash is 3.2, where
+ * `source <(...)` loads nothing, so there the bash tests are skipped rather than failing.
+ */
+const bashVersion = spawnSync("bash", ["-c", 'echo "$BASH_VERSINFO"'], { encoding: "utf8" });
+const bashMajor = bashVersion.status === 0 ? Number.parseInt(bashVersion.stdout, 10) : Number.NaN;
+const bashOk = bashMajor >= 4;
+const bashTitle =
+  bashOk || Number.isNaN(bashMajor) ? title("bash") : `bash (skipped: bash ${bashMajor} is older than 4, which the script needs)`;
 
 let bin = "";
 let work = "";
@@ -132,8 +141,8 @@ const BASH_WORDBREAKS = `$' \\t\\n"\\'@><=;|&(:'`;
 /** The same without `@`, as a person's own setting or another distribution's may be. */
 const BASH_WORDBREAKS_NO_AT = `$' \\t\\n"\\'><=;|&(:'`;
 
-describe(title("bash"), () => {
-  const ok = installed("bash");
+describe(bashTitle, () => {
+  const ok = bashOk;
   const driver = (name: string, breaks: string) => `
 source <(${name} completion bash)
 COMPOPTS=()
@@ -292,8 +301,8 @@ drive() {
  * replaces, and drops any other break character, which the script has to allow for.) It needs
  * python3, to drive the terminal.
  */
-describe(installed("python3") ? title("bash") + " in a pseudo-terminal" : "bash in a pseudo-terminal (skipped: python3 is not installed)", { timeout: 60_000 }, () => {
-  const ok = installed("bash") && installed("python3");
+describe(installed("python3") ? bashTitle + " in a pseudo-terminal" : "bash in a pseudo-terminal (skipped: python3 is not installed)", { timeout: 60_000 }, () => {
+  const ok = bashOk && installed("python3");
   const helper = fileURLToPath(new URL("./support/readline-bash.py", import.meta.url));
   /** Type `typed` (a `\t` is TAB) into an interactive bash that has sourced the script. */
   async function type(typed: string, setup = "") {
