@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { createServer, type Socket } from "node:net";
 import { fileURLToPath } from "node:url";
+import { screenOf } from "./harness";
 import { startFakeGalaxy, type Approval, type FakeGalaxy } from "../support/fake-galaxy";
 
 const pkgDir = fileURLToPath(new URL("../..", import.meta.url));
@@ -457,8 +458,13 @@ describe("auth, end to end", () => {
   }) => {
     const login = await deviceLogin(galaxy, { accessToken: CANARY, expiresIn: 0 });
     expect(login.exitCode, login.stderr).toBe(76);
-    expect(login.stderr).toContain("The token response had an unusable expires_in.");
-    expect(login.stderr).toContain("The token was revoked.");
+    expect(login.stderr).toContain(
+      `${galaxy.baseUrl} sent a login token that gxy can't use: its expiry time is missing or invalid.`,
+    );
+    expect(login.stderr).toContain(
+      `you can log in with an API key instead: gxy auth login --host ${galaxy.baseUrl} --with-token`,
+    );
+    expect(login.stderr).toContain("The token was revoked and nothing was saved.");
     expect(login.stderr).not.toContain("Logged in");
     expect(galaxy.issuedTokens()).toEqual([CANARY]);
     const revokes = galaxy.requestsTo("/oauth/revoke");
@@ -492,7 +498,8 @@ describe("auth, end to end", () => {
       tokenResponse: { id_token: idToken, refresh_token: refresh },
     });
     expect(login.exitCode, login.stderr).toBe(76);
-    expect(login.stderr).toContain("Both tokens were revoked.");
+    expect(login.stderr).toContain("its ID token failed gxy's checks");
+    expect(login.stderr).toContain("Both tokens were revoked and nothing was saved.");
     expect(login.stderr).not.toContain("Logged in");
     expect(galaxy.issuedTokens()).toEqual([CANARY]);
     const revoked = galaxy.requestsTo("/oauth/revoke").map((r) => {
@@ -715,7 +722,9 @@ describe("auth, end to end", () => {
       await chmod(path, 0o666);
       const r = await run(["auth", "token", "--host", galaxy.baseUrl]);
       expect(r.exitCode, r.stderr).toBe(65);
-      expect(r.stderr).toContain(`Refusing to use ${path}`);
+      // Under the home directory, so shown as `~/…`.
+      expect(r.stderr).toContain("Refusing to use ~/config/hosts.yml");
+      expect(r.stderr).not.toContain(path);
       expect(r.stderr).not.toContain("Unexpected error");
       expect(r.stdout).toBe("");
       expect((await stat(path)).mode & 0o777).toBe(0o666);
@@ -732,7 +741,8 @@ describe("auth, end to end", () => {
         await chmod(path, 0o200);
         const r = await run(["auth", "token", "--host", galaxy.baseUrl]);
         expect(r.exitCode, r.stderr).toBe(65);
-        expect(r.stderr).toContain(`Cannot read ${path}: permission denied`);
+        expect(r.stderr).toContain("Cannot read ~/config/hosts.yml: permission denied");
+        expect(r.stderr).not.toContain(path);
         expect(r.stderr).not.toContain("Unexpected error");
         expect(r.stdout).toBe("");
       },
@@ -1164,6 +1174,49 @@ describe("auth, end to end", () => {
         expect(r.exitCode, screen).toBe(0);
         expect(r.stdout).toContain("Logged in to");
         for (const deviceCode of galaxy.deviceCodes()) expect(r.stdout).not.toContain(deviceCode);
+      } finally {
+        child.kill();
+        await child;
+      }
+    }, 60_000);
+
+    // The terminal echoes the Enter as a newline under the countdown, which would leave a second
+    // copy of it above the cursor. The countdown is the only line of its kind on screen.
+    test("shows one countdown, not two, after Enter is typed", async ({ galaxy, home, cliEnv }) => {
+      const stub = await browserStub(home);
+      const child = onTerminal(
+        quoted(process.execPath, bins.gxy, "auth", "login", "--host", galaxy.baseUrl),
+        home,
+        cliEnv({ BROWSER: stub.path }),
+      );
+      let screen = "";
+      child.stdout.on("data", (d: Buffer) => (screen += d.toString()));
+      const countdowns = () => screenOf(screen).filter((l) => l.includes("Waiting for approval"));
+      try {
+        await vi.waitFor(
+          () => {
+            expect(countdowns()).toHaveLength(1);
+          },
+          { timeout: 15_000, interval: 20 },
+        );
+        const before = screen.length;
+        child.stdin.write("\n");
+        await vi.waitFor(
+          async () => {
+            expect(await stub.opened()).not.toBeNull();
+          },
+          { timeout: 15_000, interval: 20 },
+        );
+        // The countdown has been drawn again since Enter (a tick, or the redraw that follows it).
+        await vi.waitFor(
+          () => {
+            expect(screen.slice(before)).toContain("Waiting for approval");
+          },
+          { timeout: 15_000, interval: 20 },
+        );
+        expect(countdowns(), screen).toHaveLength(1);
+        galaxy.approve(galaxy.pendingCodes()[0]!, { expiresIn: 3600 });
+        expect((await child).exitCode, screen).toBe(0);
       } finally {
         child.kill();
         await child;

@@ -1,7 +1,8 @@
 import { createGalaxyContext, getUser } from "@galaxyproject/galaxy-ops";
 import { untilAborted } from "./abort";
 import { describeNetworkError, markAnswered } from "./network";
-import { AuthError, type BaseUrl, type WhoAmI } from "./types";
+import { withSlowNotice } from "./slow-request";
+import { AuthError, type BaseUrl, type RequestHooks, type WhoAmI } from "./types";
 import { USER_AGENT } from "./user-agent";
 
 type FetchImpl = typeof fetch;
@@ -101,13 +102,22 @@ const NOT_LOGGED_IN =
 export function createWhoami(
   fetchImpl: FetchImpl = globalThis.fetch,
   timeoutMs: number = REQUEST_TIMEOUT_MS,
+  slowAfterMs?: number,
 ) {
   const probed = new Map<string, SharedProbe>();
   return async function whoami(
     baseUrl: BaseUrl,
     token: string,
     signal?: AbortSignal,
+    hooks?: RequestHooks,
   ): Promise<WhoAmI> {
+    // The probe and the user lookup are two requests, each told about if it is slow, and each
+    // limited to `timeoutMs`.
+    const fetchNoticed = withSlowNotice(fetchImpl, {
+      limitMs: timeoutMs,
+      afterMs: slowAfterMs,
+      onSlow: hooks?.onSlowRequest,
+    });
     let probe = probed.get(baseUrl);
     if (!probe) {
       // The probe is shared, so one caller's cancel must not poison it for the next: it has its
@@ -120,7 +130,7 @@ export function createWhoami(
         settled: false,
         done: Promise.resolve(),
       };
-      shared.done = probeGalaxy(baseUrl, fetchImpl, shared.controller.signal, timeoutMs);
+      shared.done = probeGalaxy(baseUrl, fetchNoticed, shared.controller.signal, timeoutMs);
       probed.set(baseUrl, shared);
       shared.done.then(
         () => {
@@ -157,7 +167,7 @@ export function createWhoami(
           signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         });
         req.headers.set("user-agent", USER_AGENT);
-        return fetchImpl(req);
+        return fetchNoticed(req);
       },
     });
     let user: Awaited<ReturnType<typeof getUser>>;

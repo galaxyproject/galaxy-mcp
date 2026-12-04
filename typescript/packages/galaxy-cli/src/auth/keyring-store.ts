@@ -99,7 +99,7 @@ export const noKeyringBackend: KeyringBackend = {
  * (`gh:<hostname>`). The whole normalised URL rather than the host, so two path prefixes on one
  * host are two entries, as they are two keys in `hosts.yml`.
  */
-function keyringService(baseUrl: BaseUrl): string {
+export function keyringService(baseUrl: BaseUrl): string {
   return `gxy:${baseUrl}`;
 }
 
@@ -261,7 +261,9 @@ export class KeyringStore {
       const notify = this.opts.notify;
       noticeTimer = setTimeout(() => {
         this.noticed = true;
-        notify("Waiting for the system keyring (unlock it if asked)...");
+        notify(
+          `Waiting for the system keyring; unlock it if asked (gives up after ${Math.round(timeoutMs / 1000)} s)…`,
+        );
       }, this.opts.noticeAfterMs ?? NOTICE_AFTER_MS);
     }
     try {

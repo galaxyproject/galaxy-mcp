@@ -23,7 +23,9 @@ import {
   type CredentialStore,
   type LoginSummary,
   type PendingDeviceLogin,
+  type PollEvent,
   type PutResult,
+  type RequestHooks,
   type StorageKind,
   type StoredLogin,
   type TokenGrant,
@@ -69,6 +71,7 @@ export class FakeStore implements CredentialStore {
   }[] = [];
   nextStorage: StorageKind = "keyring";
   nextWarning: string | undefined;
+  nextLeftover: string | undefined;
   /**
    * False makes a `requireKeyring` put refuse, as the real store does with no keyring. The
    * wording of that refusal belongs to store.ts and is tested there, not here.
@@ -98,7 +101,14 @@ export class FakeStore implements CredentialStore {
     }
     const storage: StorageKind = opts?.insecureStorage ? "file" : this.nextStorage;
     this.logins.set(login.baseUrl, { ...login, storage });
-    return { storage, ...(this.nextWarning ? { warning: this.nextWarning } : {}) };
+    // `nextWarning` is the keyring fallback's (it says where the token went); `nextLeftover` is
+    // the warning about an earlier token that could not be removed (it says nothing of where).
+    const warnings = [this.nextWarning, this.nextLeftover].filter((w): w is string => !!w);
+    return {
+      storage,
+      ...(warnings.length ? { warning: warnings.join(". ") } : {}),
+      ...(this.nextWarning ? { fellBack: true as const } : {}),
+    };
   }
   async preflight(baseUrl: BaseUrl): Promise<void> {
     this.preflightCalls.push(baseUrl);
@@ -196,7 +206,10 @@ export class FakePending implements PendingDeviceLogin {
   constructor(now: Date) {
     this.expiresAt = new Date(now.getTime() + (14 * 60 + 52) * 1000);
   }
-  async waitForApproval(signal?: AbortSignal): Promise<TokenGrant> {
+  async waitForApproval(
+    signal?: AbortSignal,
+    _onEvent?: (event: PollEvent) => void,
+  ): Promise<TokenGrant> {
     if (this.outcome === "hang") {
       return new Promise((_, reject) => {
         signal?.addEventListener(
@@ -256,7 +269,44 @@ export class Capture {
   out = "";
   err = "";
   stdout = { write: (s: string) => void (this.out += s) };
-  stderr = { write: (s: string) => void (this.err += s) };
+  /** `isTTY` is set (by `harness({ tty: true })`) for a run on a terminal, where a status line is redrawn. */
+  stderr: { write(s: string): void; isTTY?: boolean } = {
+    write: (s: string) => void (this.err += s),
+  };
+}
+
+/**
+ * What a terminal would show for `raw` after the bytes are written: `\r` returns to the start of
+ * the line, `ESC [ 2 K` erases it, `\n` ends it. Enough to see that a redrawn status line is gone
+ * (or still there) without caring how many times it was drawn on the way. Returns the lines, the
+ * last being the one the cursor is on (empty when the output ends with a newline). `ESC [ 1 A`
+ * (up one line) is understood too, and after it the cursor is not on the last line.
+ */
+export function screenOf(raw: string): string[] {
+  const lines: string[] = [""];
+  let row = 0;
+  let col = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i]!;
+    if (c === "\n") {
+      row++;
+      if (row === lines.length) lines.push("");
+      col = 0;
+    } else if (c === "\r") {
+      col = 0;
+    } else if (c === "\x1b" && raw.startsWith("[2K", i + 1)) {
+      lines[row] = "";
+      i += 3;
+    } else if (c === "\x1b" && raw.startsWith("[1A", i + 1)) {
+      row = Math.max(0, row - 1);
+      i += 3;
+    } else {
+      const line = lines[row]!;
+      lines[row] = line.slice(0, col) + c + line.slice(col + 1);
+      col++;
+    }
+  }
+  return lines;
 }
 
 export interface Harness {
@@ -269,6 +319,8 @@ export interface Harness {
   opened: string[];
   /** Each live check, with the token it was made with, so a test can show one was skipped. */
   whoamiCalls: { baseUrl: string; token: string }[];
+  /** The `RequestHooks` each discovery and each live check was given, so a test can call them as a slow request would. */
+  hooksSeen: { discover: (RequestHooks | undefined)[]; whoami: (RequestHooks | undefined)[] };
   /**
    * What a test flips after building: the live check's answer (or its `AuthError`), whether a
    * browser can open, and discovery failing.
@@ -284,6 +336,8 @@ export interface Harness {
 export function harness(
   opts: {
     interactive?: boolean;
+    /** stderr is a terminal (it has `isTTY`), so waits are redrawn in place. Not the same as `interactive`. */
+    tty?: boolean;
     env?: Record<string, string>;
     stdinText?: string;
     stored?: StoredLogin[];
@@ -295,6 +349,7 @@ export function harness(
   for (const l of opts.stored ?? []) store.seed(l);
   const now = () => new Date(DAY);
   const cap = new Capture();
+  if (opts.tty) cap.stderr.isTTY = true;
   const stdin = new PassThrough();
   if (opts.stdinText !== undefined) {
     stdin.end(opts.stdinText);
@@ -302,6 +357,7 @@ export function harness(
   const server = new FakeServer(HOST, now());
   const opened: string[] = [];
   const whoamiCalls: { baseUrl: string; token: string }[] = [];
+  const hooksSeen: Harness["hooksSeen"] = { discover: [], whoami: [] };
   const knobs: Harness["knobs"] = {
     whoami: { username: "aioue", email: "a@example.org" },
     browserAvailable: true,
@@ -312,12 +368,14 @@ export function harness(
   };
   const deps: AuthDeps = {
     store,
-    async discover() {
+    async discover(_baseUrl, _signal, hooks) {
+      hooksSeen.discover.push(hooks);
       if (knobs.discoverError) throw knobs.discoverError;
       return server;
     },
-    async whoami(baseUrl, token) {
+    async whoami(baseUrl, token, _signal, hooks) {
       whoamiCalls.push({ baseUrl, token });
+      hooksSeen.whoami.push(hooks);
       if (knobs.whoami instanceof AuthError) throw knobs.whoami;
       return knobs.whoami;
     },
@@ -350,7 +408,7 @@ export function harness(
     io: { stdin, stdout: cap.stdout, stderr: cap.stderr, interactive: opts.interactive ?? false },
     commandName: "gxy",
   };
-  return { deps, store, server, cap, stdin, opened, whoamiCalls, knobs };
+  return { deps, store, server, cap, stdin, opened, whoamiCalls, hooksSeen, knobs };
 }
 
 /**

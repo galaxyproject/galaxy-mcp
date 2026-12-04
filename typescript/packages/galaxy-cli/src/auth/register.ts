@@ -7,6 +7,7 @@ import { tokenCommand, type TokenOptions } from "./commands/token";
 import { envCommand, SHELLS, type EnvOptions } from "./commands/env";
 import { headersCommand, type HeadersOptions } from "./commands/headers";
 import { logoutCommand, type LogoutOptions } from "./commands/logout";
+import { FORMATS } from "./commands/common";
 import { EX_SOFTWARE, EX_USAGE } from "../exit";
 import { exitQuietlyOnEpipe } from "./epipe";
 
@@ -80,6 +81,12 @@ export function registerAuth(program: Command, makeDeps: (commandName: string) =
     const g = program.opts<{ apiKey?: string; profile?: string }>();
     const name = `${commandName} auth ${action.name()}`;
     const problems: string[] = [];
+    // The operations fall back to a table for a format they do not know; a typo here would print a
+    // result nobody asked for, or not the JSON a script was waiting for, so it is refused first.
+    const format = program.opts<{ format?: string }>().format;
+    if (format !== undefined && !(FORMATS as readonly string[]).includes(format)) {
+      problems.push(`Unknown --format "${format}". Use one of: ${FORMATS.join(", ")}.`);
+    }
     if (g.profile !== undefined && action.name() === "login") {
       problems.push(
         `--profile does not apply to \`${name}\`: login takes its Galaxy from --host, --url or GALAXY_URL in the environment.`,
@@ -119,6 +126,8 @@ export function registerAuth(program: Command, makeDeps: (commandName: string) =
       process.exitCode = EX_SOFTWARE;
       return;
     }
+    // As the host, profile and key are: from the global option, when the command runs.
+    deps.format ??= program.opts<{ format?: string }>().format;
     process.exitCode = await fn(deps);
   };
 
@@ -152,7 +161,7 @@ export function registerAuth(program: Command, makeDeps: (commandName: string) =
     .addOption(host())
     .option(
       "--json",
-      "print JSON to stdout; exits 0 once the list is printed (each entry's status says how its check went)",
+      "print JSON to stdout (as --format json); exits 0 once the list is printed (each entry's status says how its check went)",
     )
     .option("--show-token", "do not mask tokens")
     .action((o: StatusOptions) =>
@@ -163,7 +172,7 @@ export function registerAuth(program: Command, makeDeps: (commandName: string) =
     .command("token")
     .description("Print the stored token (stdout)")
     .addOption(host())
-    .option("--json", "print a JSON object with the token and its expiry")
+    .option("--json", "print a JSON object with the token and its expiry (as --format json)")
     .action((o: TokenOptions) => run((deps) => tokenCommand(o, deps)));
 
   auth

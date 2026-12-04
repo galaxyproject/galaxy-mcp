@@ -14,7 +14,7 @@
 import { ReadableStream } from "node:stream/web";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { discover as discoverWith, type DiscoverOptions } from "../../src/auth/oauth";
-import type { BaseUrl, PendingDeviceLogin } from "../../src/auth/types";
+import type { BaseUrl, PendingDeviceLogin, PollEvent } from "../../src/auth/types";
 import { abortReason } from "../../src/auth/abort";
 import { answeredStatus, wasAnswered } from "../../src/auth/network";
 import { useFakeGalaxies, type FakeGalaxy } from "../support/fake-galaxy";
@@ -85,9 +85,10 @@ function startWaiting(
   pending: PendingDeviceLogin,
   net: { idle: () => boolean },
   signal?: AbortSignal,
+  onEvent?: (event: PollEvent) => void,
 ) {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  const done = pending.waitForApproval(signal);
+  const done = pending.waitForApproval(signal, onEvent);
   return {
     done,
     async tick(ms: number) {
@@ -723,5 +724,238 @@ describe("cancelling", () => {
     expect(e.message).toContain("Revoking it failed");
     expect(e.message).toContain("user preferences");
     expectNoSecrets(e, ["fake-canary-token-9", ...galaxy.deviceCodes()]);
+  });
+});
+
+// What the wait reports for the person to read (the command words it, and prints it): each failed
+// poll with the time to the next, the first answer after failures, and a `slow_down`.
+describe("what the wait reports", () => {
+  const eventsOf = () => {
+    const events: PollEvent[] = [];
+    return { events, onEvent: (e: PollEvent) => void events.push(e) };
+  };
+
+  beforeEach(async () => {
+    galaxy = await start({ interval: 0.01 });
+  });
+
+  it("reports each 5xx, with the failures so far and the wait before the next poll, then the recovery", async () => {
+    const server = await discover(url());
+    const pending = await server.startDeviceLogin();
+    galaxy.failTokenPolls(3, { status: 503 });
+    galaxy.approve(pending.userCode);
+    const { events, onEvent } = eventsOf();
+    await pending.waitForApproval(undefined, onEvent);
+    const retries = events.filter((e) => e.kind === "retry");
+    expect(retries).toHaveLength(3);
+    expect(retries.map((e) => [e.why, e.attempt, e.max])).toEqual([
+      [{ type: "status", status: 503 }, 1, 10],
+      [{ type: "status", status: 503 }, 2, 10],
+      [{ type: "status", status: 503 }, 3, 10],
+    ]);
+    // The backoff doubles from the interval (10 ms), so each line can say how long is left.
+    expect(retries.map((e) => e.delayMs)).toEqual([20, 40, 80]);
+    // The recovery comes once, after the last retry and not before it.
+    expect(events.filter((e) => e.kind === "recovered")).toHaveLength(1);
+    expect(events.at(-1)).toEqual({ kind: "recovered" });
+  });
+
+  it("reports a 429 as the status it was", async () => {
+    const server = await discover(url());
+    const pending = await server.startDeviceLogin();
+    galaxy.failTokenPolls(1, { status: 429 });
+    galaxy.approve(pending.userCode);
+    const { events, onEvent } = eventsOf();
+    await pending.waitForApproval(undefined, onEvent);
+    expect(events[0]).toMatchObject({ kind: "retry", why: { type: "status", status: 429 } });
+  });
+
+  it("reports a poll that timed out with the limit the request had", async () => {
+    const server = await discover(url(), { requestTimeoutMs: 1000 });
+    const pending = await server.startDeviceLogin();
+    galaxy.failTokenPolls(1, { hang: true });
+    galaxy.approve(pending.userCode);
+    const { events, onEvent } = eventsOf();
+    await pending.waitForApproval(undefined, onEvent);
+    expect(events[0]).toMatchObject({ kind: "retry", why: { type: "timeout", limitMs: 1000 } });
+    expect(events.at(-1)).toEqual({ kind: "recovered" });
+  });
+
+  it("reports a connection that could not be made, with the reason and no secret", async () => {
+    const server = await discover(url());
+    const pending = await server.startDeviceLogin();
+    galaxy.failTokenPolls(1, { reset: true });
+    galaxy.approve(pending.userCode);
+    const { events, onEvent } = eventsOf();
+    await pending.waitForApproval(undefined, onEvent);
+    const first = events[0];
+    expect(first).toMatchObject({ kind: "retry", why: { type: "network" } });
+    const detail = first?.kind === "retry" && first.why.type === "network" ? first.why.detail : "";
+    expect(detail).not.toBe("");
+    expectNoSecrets(events, [...galaxy.deviceCodes(), ...galaxy.issuedTokens()]);
+  });
+
+  it("reports nothing for a poll that gets the ordinary pending answer", async () => {
+    const server = await discover(url());
+    const pending = await server.startDeviceLogin();
+    const { events, onEvent } = eventsOf();
+    const done = pending.waitForApproval(undefined, onEvent);
+    await vi.waitFor(() => {
+      expect(tokenRequests()).toBeGreaterThanOrEqual(3);
+    });
+    galaxy.approve(pending.userCode);
+    await done;
+    expect(events).toEqual([]);
+  });
+
+  it("reports a recovery that is a pending answer, not only a token", async () => {
+    const server = await discover(url());
+    const pending = await server.startDeviceLogin();
+    galaxy.failTokenPolls(1, { status: 502 });
+    const { events, onEvent } = eventsOf();
+    const done = pending.waitForApproval(undefined, onEvent);
+    await vi.waitFor(() => {
+      expect(events.some((e) => e.kind === "recovered")).toBe(true);
+    });
+    galaxy.approve(pending.userCode);
+    await done;
+    expect(events.map((e) => e.kind)).toEqual(["retry", "recovered"]);
+  });
+
+  it("does not report a failure again as recovered when the next poll fails too", async () => {
+    const server = await discover(url());
+    const pending = await server.startDeviceLogin();
+    galaxy.failTokenPolls(2, { status: 500 });
+    galaxy.approve(pending.userCode);
+    const { events, onEvent } = eventsOf();
+    await pending.waitForApproval(undefined, onEvent);
+    expect(events.map((e) => e.kind)).toEqual(["retry", "retry", "recovered"]);
+  });
+
+  it("reports the new interval after slow_down, once for each", async () => {
+    galaxy = await start({ interval: 1 });
+    const { server, net } = await connect();
+    galaxy.slowDown(2);
+    const { events, onEvent } = eventsOf();
+    const w = startWaiting(await server.startDeviceLogin(), net, undefined, onEvent);
+    w.done.catch(() => undefined);
+    await w.tick(1000 + JUST_AFTER);
+    expect(events).toEqual([{ kind: "slow_down", intervalMs: 6000 }]);
+    await w.tick(6000 + JUST_AFTER);
+    expect(events).toEqual([
+      { kind: "slow_down", intervalMs: 6000 },
+      { kind: "slow_down", intervalMs: 11_000 },
+    ]);
+    galaxy.approve(galaxy.pendingCodes()[0]!);
+    await vi.advanceTimersByTimeAsync(11_000 + JUST_AFTER);
+    await expect(w.done).resolves.toBeDefined();
+  });
+
+  it("reports nine retries and no tenth when the server never recovers, then fails as before", async () => {
+    galaxy = await start({ interval: 1, deviceExpiresIn: 3600 });
+    const { server, net } = await connect();
+    galaxy.failTokenPolls(1000, { status: 503 });
+    const { events, onEvent } = eventsOf();
+    const w = startWaiting(await server.startDeviceLogin(), net, undefined, onEvent);
+    w.done.catch(() => undefined);
+    let finished = false;
+    const outcome = authErrorOf(w.done).finally(() => {
+      finished = true;
+    });
+    for (let i = 0; i < 20 && !finished; i++) await w.tick(60_000);
+    const e = await outcome;
+    expect(e.kind).toBe("network");
+    expect(e.message).toBe(
+      `${galaxy.baseUrl} answered 503 to 10 polls in a row. It may be restarting; try again in a moment.`,
+    );
+    expect(events.map((x) => (x.kind === "retry" ? x.attempt : x.kind))).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9,
+    ]);
+    expect(events.every((x) => x.kind === "retry" && x.max === 10)).toBe(true);
+  });
+
+  it("keeps waiting when the listener throws", async () => {
+    const server = await discover(url());
+    const pending = await server.startDeviceLogin();
+    galaxy.failTokenPolls(1, { status: 503 });
+    galaxy.approve(pending.userCode);
+    await expect(
+      pending.waitForApproval(undefined, () => {
+        throw new Error("stderr is closed");
+      }),
+    ).resolves.toBeDefined();
+  });
+});
+
+// A request that has not answered after a few seconds is reported once, with the limit it has. The
+// limit is `requestTimeoutMs`, so a test that lowers it shows the notice names the real one.
+describe("a request that is slow to answer", () => {
+  /** A fetch that holds each answer back for `ms`, on the real clock. */
+  const delayed =
+    (ms: number): typeof fetch =>
+    async (input, init) => {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      return fetch(input, init);
+    };
+
+  beforeEach(async () => {
+    galaxy = await start({ interval: 0.01 });
+  });
+
+  it("is reported for discovery and for the device code request, each once, with the limit", async () => {
+    const limits: number[] = [];
+    const server = await discover(url(), {
+      fetch: delayed(150),
+      slowRequestAfterMs: 40,
+      requestTimeoutMs: 20_000,
+      onSlowRequest: (l) => limits.push(l),
+    });
+    expect(limits).toEqual([20_000]);
+    await server.startDeviceLogin();
+    expect(limits).toEqual([20_000, 20_000]);
+  });
+
+  it("is not reported for requests that answer in time", async () => {
+    const limits: number[] = [];
+    const server = await discover(url(), {
+      slowRequestAfterMs: 5000,
+      onSlowRequest: (l) => limits.push(l),
+    });
+    await server.startDeviceLogin();
+    expect(limits).toEqual([]);
+  });
+
+  it("is reported for one slow poll, and only that one", async () => {
+    let polls = 0;
+    const slowFirstPoll: typeof fetch = async (input, init) => {
+      if (urlOf(input).endsWith("/oauth/token") && polls++ === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      }
+      return fetch(input, init);
+    };
+    const limits: number[] = [];
+    const server = await discover(url(), {
+      fetch: slowFirstPoll,
+      slowRequestAfterMs: 40,
+      onSlowRequest: (l) => limits.push(l),
+    });
+    const pending = await server.startDeviceLogin();
+    expect(limits).toEqual([]);
+    galaxy.approve(pending.userCode);
+    await pending.waitForApproval();
+    expect(polls).toBeGreaterThanOrEqual(1);
+    expect(limits).toEqual([30_000]);
+  });
+
+  it("is not reported for a revocation, which has a shorter limit of its own", async () => {
+    const limits: number[] = [];
+    const server = await discover(url(), {
+      fetch: delayed(150),
+      slowRequestAfterMs: 40,
+      onSlowRequest: (l) => limits.push(l),
+    });
+    limits.length = 0;
+    await server.revoke("some-token");
+    expect(limits).toEqual([]);
   });
 });

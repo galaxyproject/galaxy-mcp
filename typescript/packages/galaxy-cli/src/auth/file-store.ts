@@ -11,9 +11,11 @@ import {
   unlink,
   type FileHandle,
 } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { normalizeBaseUrl } from "./base-url";
+import { tildePath, fileAccessPhrase } from "./paths";
 import { sanitize } from "./sanitize";
 import { AuthError, type BaseUrl, type LoginSummary } from "./types";
 
@@ -100,7 +102,19 @@ export class FileStore {
     private readonly warn: (message: string) => void = () => {},
     /** Who must own the directory and file; undefined (Windows) skips the check. Injectable for tests. */
     private readonly uid: number | undefined = process.getuid?.(),
+    /** The home directory, so a path under it is shown as `~/…` (paths.ts). */
+    private readonly home: string = homedir(),
   ) {}
+
+  /** `p` as a message shows it: `~/…` under the home directory. */
+  shown(p: string): string {
+    return tildePath(p, this.home);
+  }
+
+  /** Who can read the file, for "(...)" in a message: judged against the same home as `shown`. */
+  access(): string {
+    return fileAccessPhrase(this.dir, process.platform, this.home);
+  }
 
   async get(baseUrl: BaseUrl): Promise<HostRecord | null> {
     const entry = (await this.readAll()).hosts.get(baseUrl);
@@ -141,7 +155,7 @@ export class FileStore {
   private unreadable(url: string, entry: { why: string }): Error {
     return new AuthError(
       "store",
-      `The login for ${show(url)} in ${this.path} was written by a newer version of gxy (${entry.why}), so this version leaves it as it is. Use that version, or delete the entry from the file and log in again with this one.`,
+      `The login for ${show(url)} in ${this.shown(this.path)} was written by a newer version of gxy (${entry.why}), so this version leaves it as it is. Use that version, or delete the entry from the file and log in again with this one.`,
     );
   }
 
@@ -151,7 +165,7 @@ export class FileStore {
     if (this.warned.has(key)) return;
     this.warned.add(key);
     this.warn(
-      `${this.path}: skipping the entry for ${show(url)} (${why}); it is kept in the file as it is.`,
+      `${this.shown(this.path)}: skipping the entry for ${show(url)} (${why}); it is kept in the file as it is.`,
     );
   }
 
@@ -171,8 +185,8 @@ export class FileStore {
       throw new AuthError(
         "store",
         op === "read"
-          ? `Cannot read ${this.path}: ${why}. Check that you can read it and ${this.dir}, or set GXY_CONFIG_DIR to another directory.`
-          : `Cannot write ${this.path}: ${why}. It has not been changed. Check that you can write to ${this.dir}, or set GXY_CONFIG_DIR to another directory.`,
+          ? `Cannot read ${this.shown(this.path)}: ${why}. Check that you can read it and ${this.shown(this.dir)}, or set GXY_CONFIG_DIR to another directory.`
+          : `Cannot write ${this.shown(this.path)}: ${why}. It has not been changed. Check that you can write to ${this.shown(this.dir)}, or set GXY_CONFIG_DIR to another directory.`,
         { cause: e },
       );
     }
@@ -258,7 +272,7 @@ export class FileStore {
     const refuse = (why: string) =>
       new AuthError(
         "store",
-        `Refusing to use ${this.path}: it ${why}. It would hold your login tokens, so it must be a plain file you own that only you can write.`,
+        `Refusing to use ${this.shown(this.path)}: it ${why}. It would hold your login tokens, so it must be a plain file you own that only you can write.`,
       );
     if (!st.isFile()) throw refuse("is not a regular file");
     if (st.uid !== this.uid) throw refuse("belongs to another user");
@@ -270,7 +284,9 @@ export class FileStore {
     if (mode & 0o077) {
       try {
         await fh.chmod(0o600);
-        this.warn(`${this.path} was readable by others (${mode.toString(8)}); changed it to 600.`);
+        this.warn(
+          `${this.shown(this.path)} was readable by others (${mode.toString(8)}); changed it to 600.`,
+        );
       } catch {
         // Not ours to fix (read-only mount): reading still works.
       }
@@ -340,7 +356,7 @@ export class FileStore {
   private corrupt(why: string): Error {
     return new AuthError(
       "store",
-      `${this.path} is not valid (${why}). Fix or delete it and try again; it has not been modified.`,
+      `${this.shown(this.path)} is not valid (${why}). Fix or delete it and try again; it has not been modified.`,
     );
   }
 
@@ -438,7 +454,9 @@ export class FileStore {
       if (forWrite) throw e;
       return;
     }
-    this.warn(`${this.dir} was accessible to others (${mode.toString(8)}); changed it to 700.`);
+    this.warn(
+      `${this.shown(this.dir)} was accessible to others (${mode.toString(8)}); changed it to 700.`,
+    );
   }
 
   /**
@@ -469,7 +487,7 @@ export class FileStore {
       if (problem) {
         throw new AuthError(
           "store",
-          `Refusing to use ${p}: it ${problem}. It would hold your login tokens, so it must be a plain ${what} you own. Remove it or point GXY_CONFIG_DIR somewhere else.`,
+          `Refusing to use ${this.shown(p)}: it ${problem}. It would hold your login tokens, so it must be a plain ${what} you own. Remove it or point GXY_CONFIG_DIR somewhere else.`,
         );
       }
     }

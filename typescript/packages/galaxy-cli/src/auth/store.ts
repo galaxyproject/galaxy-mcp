@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { abortReason } from "./abort";
 import { FileStore, type HostRecord } from "./file-store";
 import { KeyringStore, noKeyringBackend } from "./keyring-store";
-import { configDir, fileAccessPhrase } from "./paths";
+import { configDir } from "./paths";
 import { sanitize } from "./sanitize";
 import {
   AuthError,
@@ -12,6 +12,7 @@ import {
   type PutResult,
   type StoredLogin,
   type StorageKind,
+  withRemoved,
 } from "./types";
 
 /**
@@ -161,13 +162,13 @@ export class CombinedStore implements CredentialStore {
           // admin token is the one credential never left in plaintext as a side effect.
           throw new AuthError(
             "denied",
-            `${this.keyring.disabled ? "The system keyring is switched off by GXY_NO_KEYRING" : `No system keyring here (${why})`}, so nothing was stored. Rerun with --insecure-storage to keep it in ${this.file.path} (${fileAccessPhrase(this.file.dir)}), or use GALAXY_API_KEY for this session.${note ? ` ${note}.` : ""}`,
+            `${this.keyring.disabled ? "The system keyring is switched off by GXY_NO_KEYRING" : `No system keyring here (${why})`}, so nothing was stored. Rerun with --insecure-storage to keep it in ${this.file.shown(this.file.path)} (${this.file.access()}), or use GALAXY_API_KEY for this session.${note ? ` ${note}.` : ""}`,
             { cause: e },
           );
         }
         // Said aloud, never silent: a fallback nobody hears about is a plaintext token that the
         // user believes is in the keyring.
-        warning = `${this.keyring.disabled ? "GXY_NO_KEYRING is set" : `No system keyring available (${why})`}; token saved in plain text at ${this.file.path} (${fileAccessPhrase(this.file.dir)})${note ? `. ${note}` : ""}`;
+        warning = `${this.keyring.disabled ? "GXY_NO_KEYRING is set" : `No system keyring available (${why})`}; token saved in plain text at ${this.file.shown(this.file.path)} (${this.file.access()})${note ? `. ${note}` : ""}`;
       }
     }
     const record: HostRecord =
@@ -202,7 +203,13 @@ export class CombinedStore implements CredentialStore {
       }
     }
     const warnings = [warning, leftover].filter((w): w is string => w !== undefined);
-    return warnings.length ? { storage, warning: warnings.join(". ") } : { storage };
+    return {
+      storage,
+      ...(warnings.length ? { warning: warnings.join(". ") } : {}),
+      // `warning` alone is not enough to tell: `leftover` is about the old token, and can come
+      // with the new one in the keyring, or in the file because --insecure-storage asked for it.
+      ...(warning !== undefined ? { fellBack: true as const } : {}),
+    };
   }
 
   async delete(baseUrl: BaseUrl): Promise<boolean> {
@@ -218,6 +225,7 @@ export class CombinedStore implements CredentialStore {
       );
     }
     let leftover: unknown;
+    let secretGone = false;
     if (rec.storage === "keyring") {
       try {
         const existed = await this.keyring.delete(baseUrl, rec.username);
@@ -229,22 +237,29 @@ export class CombinedStore implements CredentialStore {
         if (!existed) {
           throw new AuthError(
             "leftover",
-            `The system keyring found no secret for ${baseUrl} (user ${sanitize(rec.username)}) to remove. It may be locked or closed, in which case the secret may remain there: unlock it and run logout again. The login record was kept for that. If the entry is really gone, delete the entry for ${baseUrl} from ${this.file.path} (or remove "gxy:${baseUrl}" for that user with your keyring's own tool)`,
+            `The system keyring found no secret for ${baseUrl} (user ${sanitize(rec.username)}) to remove. It may be locked or closed, in which case the secret may remain there: unlock it and run logout again. The login record was kept for that. If the entry is really gone, delete the entry for ${baseUrl} from ${this.file.shown(this.file.path)} (or remove "gxy:${baseUrl}" for that user with your keyring's own tool)`,
           );
         }
+        secretGone = true;
       } catch (e) {
         if (e instanceof AuthError && e.kind === "leftover") throw e;
         leftover = e;
       }
     }
     // The local record goes either way: a login that cannot be found cannot be used by mistake.
-    await this.file.delete(baseUrl);
+    try {
+      await this.file.delete(baseUrl);
+    } catch (e) {
+      // The record stays; the secret is gone only if the keyring confirmed it.
+      throw withRemoved(e, secretGone ? ["keyring"] : []);
+    }
     if (leftover) {
-      throw new AuthError(
+      const err = new AuthError(
         "leftover",
         `The login record was removed, but the system keyring could not confirm that the secret for ${baseUrl} (user ${sanitize(rec.username)}) is gone, so it may remain there: ${(leftover as Error).message}. Remove the entry "gxy:${baseUrl}" for that user with your keyring's own tool`,
         { cause: leftover },
       );
+      throw withRemoved(err, ["file"]);
     }
     return true;
   }
@@ -270,7 +285,7 @@ export function createCredentialStore(
   // eslint-disable-next-line no-restricted-properties -- the default parameter is the real environment; callers pass `deps.env`
   env: Record<string, string | undefined> = process.env,
   home: string = homedir(),
-  warn: (message: string) => void = (m) => process.stderr.write(`warning: ${m}\n`),
+  warn: (message: string) => void = (m) => process.stderr.write(`! ${m}\n`),
   opts: { interactive?: boolean; notify?: (message: string) => void } = {},
 ): CredentialStore {
   const off =
@@ -279,7 +294,7 @@ export function createCredentialStore(
     env.GXY_NO_KEYRING.toLowerCase() !== "false";
   const notify = opts.notify ?? ((m: string) => process.stderr.write(`${m}\n`));
   return new CombinedStore(
-    new FileStore(configDir(env, home), undefined, warn),
+    new FileStore(configDir(env, home), undefined, warn, undefined, home),
     new KeyringStore(off ? noKeyringBackend : undefined, undefined, {
       interactive: opts.interactive ?? false,
       notify,

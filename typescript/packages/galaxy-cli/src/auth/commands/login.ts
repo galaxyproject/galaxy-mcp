@@ -8,18 +8,28 @@ import {
   type AuthServer,
   type BaseUrl,
   type PutResult,
+  type PollEvent,
   RefusedTokenError,
+  type RequestHooks,
   type StoredLogin,
   type TokenGrant,
   type WhoAmI,
 } from "../types";
-import { fail, formatCountdown, hostOf, sanitize } from "./common";
+import { fail, hostOf, sanitize, wantsJson } from "./common";
 import { untilAborted, withDeadline } from "../abort";
 import { formatExpiry } from "../expiry";
 import { show } from "../file-store";
 import { answeredStatus, markAnswered, wasAnswered } from "../network";
 import { configDir, fileAccessPhrase } from "../paths";
 import { NoLoginHostError } from "../host";
+import { colourEnabled, paintMarks } from "../marks";
+import {
+  approvalWait,
+  canRedraw,
+  createStatusLine,
+  nextStamp,
+  type StatusLine,
+} from "../status-line";
 import { trustedVerificationUri } from "../verification-uri";
 
 export interface LoginOptions {
@@ -61,15 +71,26 @@ function safeUrl(raw: string): string {
 /** 128 + SIGINT, which is what a shell reports for a process that Ctrl-C ended. */
 const EX_INTERRUPTED = 130;
 
-/** Lines from stdin, one at a time; readline buffers what arrives between reads. */
+/**
+ * Lines from stdin, one at a time; readline buffers what arrives between reads. `arrivedAt()` is the
+ * `nextStamp()` taken when the line `next` last returned was read from stdin, which can be long
+ * before it was asked for.
+ */
 function lineReader(stdin: NodeJS.ReadableStream) {
   const rl = createInterface({ input: stdin, terminal: false });
   const lines = rl[Symbol.asyncIterator]();
+  // One stamp per line, in the order the iterator hands the lines out.
+  const stamps: number[] = [];
+  let last = 0;
+  rl.on("line", () => stamps.push(nextStamp()));
   return {
     async next(): Promise<string | null> {
       const r = await lines.next();
-      return r.done ? null : r.value;
+      if (r.done) return null;
+      last = stamps.shift() ?? nextStamp();
+      return r.value;
     },
+    arrivedAt: () => last,
     close: () => {
       rl.close();
     },
@@ -77,9 +98,9 @@ function lineReader(stdin: NodeJS.ReadableStream) {
 }
 
 /** Printed before the token is stored, so it shows even when storing is refused. */
-function adminWarning(host: string, who: WhoAmI): string | undefined {
+function adminWarning(baseUrl: string, who: WhoAmI): string | undefined {
   return who.isAdmin
-    ? `! This token carries full admin rights on ${host}. Treat it like a password.`
+    ? `! This token carries full admin rights on ${baseUrl}. Treat it like a password.`
     : undefined;
 }
 
@@ -97,16 +118,51 @@ function tokenWarnings(expiresAt: string | null): string[] {
  * It is what a person on Galaxy 26.1 sees today, which publishes no OAuth metadata, and will
  * keep seeing until the device flow ships (galaxyproject/galaxy#23645).
  */
-function noDeviceLogin(deps: AuthDeps, host: string, baseUrl: string, why: string): AuthError {
+function noDeviceLogin(deps: AuthDeps, baseUrl: string, why: string): AuthError {
   return new AuthError(
     "unsupported",
-    `${host} does not offer device login yet (${why}). Paste an API key instead: ${deps.commandName} auth login --host ${baseUrl} --with-token`,
+    `${baseUrl} does not offer device login yet (${why}). Paste an API key instead: ${deps.commandName} auth login --host ${baseUrl} --with-token`,
   );
 }
 
-function storedMessage(storage: "keyring" | "file", expiresAt: string | null, dir: string): string {
+/**
+ * The line that says where the token went. When the fallback warning has already said (the keyring
+ * could not be used and the token is in a file), it only confirms the token and its expiry.
+ */
+function storedMessage(
+  storage: "keyring" | "file",
+  expiresAt: string | null,
+  dir: string,
+  warned: boolean,
+): string {
+  const expiry = `(${expiresAt ? `expires ${formatExpiry(expiresAt)}` : "no expiry"})`;
+  if (warned) return `✓ Token stored ${expiry}`;
   const where = storage === "keyring" ? "the system keyring" : `a file ${fileAccessPhrase(dir)}`;
-  return `✓ Token stored in ${where} (${expiresAt ? `expires ${formatExpiry(expiresAt)}` : "no expiry"})`;
+  return `✓ Token stored in ${where} ${expiry}`;
+}
+
+/** The seconds a wait is told to the person in: whole, and never less than one. */
+const seconds = (ms: number): number => Math.max(1, Math.ceil(ms / 1000));
+
+/** What a person is told about one thing that happened during the wait for approval. */
+function describePollEvent(event: PollEvent, baseUrl: string): string {
+  switch (event.kind) {
+    case "slow_down":
+      return `Galaxy asked gxy to poll less often; now checking every ${seconds(event.intervalMs)} s.`;
+    case "recovered":
+      return `✓ ${baseUrl} is answering again.`;
+    case "retry": {
+      const again = `trying again in ${seconds(event.delayMs)} s (${event.attempt} of ${event.max}).`;
+      switch (event.why.type) {
+        case "status":
+          return `! ${baseUrl} answered ${event.why.status}; ${again}`;
+        case "timeout":
+          return `! ${baseUrl} did not answer within ${seconds(event.why.limitMs)} s; ${again}`;
+        case "network":
+          return `! Could not reach ${baseUrl} (${sanitize(event.why.detail)}); ${again}`;
+      }
+    }
+  }
 }
 
 /**
@@ -121,15 +177,15 @@ function storedMessage(storage: "keyring" | "file", expiresAt: string | null, di
 async function revokeAfterFailure(
   server: AuthServer,
   token: string,
-  host: string,
+  baseUrl: string,
   err: (s: string) => void,
   cancelled: boolean,
 ): Promise<boolean> {
   if (!server.supportsRevocation) {
     err(
       cancelled
-        ? `! Cancelled, but ${host} had already issued a token, and it cannot be revoked from here. Revoke it in Galaxy's user preferences.`
-        : `! ${host} issued a token that could not be kept, and it cannot be revoked from here. Revoke it in Galaxy's user preferences.`,
+        ? `! Cancelled, but ${baseUrl} had already issued a token, and it cannot be revoked from here. Revoke it in Galaxy's user preferences.`
+        : `! ${baseUrl} issued a token that could not be kept, and it cannot be revoked from here. Revoke it in Galaxy's user preferences.`,
     );
     return cancelled;
   }
@@ -137,14 +193,14 @@ async function revokeAfterFailure(
     await withDeadline((signal) => server.revoke(token, signal));
     err(
       cancelled
-        ? `Cancelled; the token ${host} had issued was revoked.`
-        : `! The token ${host} issued could not be kept, so it was revoked.`,
+        ? `Cancelled; the token ${baseUrl} had issued was revoked.`
+        : `! The token ${baseUrl} issued could not be kept, so it was revoked.`,
     );
   } catch {
     err(
       cancelled
-        ? `! Cancelled, but ${host} had issued a token and revoking it failed. Revoke it in Galaxy's user preferences.`
-        : `! ${host} issued a token that could not be kept, and revoking it failed. Revoke it in Galaxy's user preferences.`,
+        ? `! Cancelled, but ${baseUrl} had issued a token and revoking it failed. Revoke it in Galaxy's user preferences.`
+        : `! ${baseUrl} issued a token that could not be kept, and revoking it failed. Revoke it in Galaxy's user preferences.`,
     );
   }
   return cancelled;
@@ -156,9 +212,12 @@ interface LoginContext {
   opts: LoginOptions;
   signal: AbortSignal;
   baseUrl: BaseUrl;
-  host: string;
+  /** Prints a line to stderr, round a live status line if there is one. */
   err: (s: string) => void;
+  /** Where a slow request is reported. */
+  hooks: RequestHooks;
   session: LoginSession;
+  status: StatusLine;
 }
 
 /** State the front and the device flow hand to each other, and the cancel handling reads. */
@@ -183,13 +242,14 @@ async function storeLogin(
   deps: AuthDeps,
   opts: LoginOptions,
   signal: AbortSignal,
-  host: string,
+  baseUrl: string,
   who: WhoAmI,
   login: StoredLogin,
 ): Promise<PutResult> {
   signal.throwIfAborted();
-  const adminWarn = adminWarning(host, who);
-  if (adminWarn) deps.io.stderr.write(`${adminWarn}\n`);
+  const adminWarn = adminWarning(baseUrl, who);
+  if (adminWarn)
+    deps.io.stderr.write(`${paintMarks(adminWarn, colourEnabled(deps.io.stderr, deps.env))}\n`);
   return deps.store.put(login, {
     insecureStorage: opts.insecureStorage,
     ...(who.isAdmin ? { requireKeyring: true } : {}),
@@ -200,21 +260,49 @@ async function storeLogin(
 /** What a person is told once the login is kept. */
 function reportLogin(
   err: (s: string) => void,
-  host: string,
+  baseUrl: string,
   who: WhoAmI,
   put: PutResult,
   expiresAt: string | null,
   dir: string,
 ): void {
   if (put.warning) err(`! ${put.warning}`);
-  err(`✓ Logged in to ${host} as ${sanitize(who.username)}`);
-  err(storedMessage(put.storage, expiresAt, dir));
+  err(`✓ Logged in to ${baseUrl} as ${sanitize(who.username)}`);
+  // Only the keyring fallback's warning says where the new token went; the warning about an earlier
+  // token that could not be removed does not, so the line still has to.
+  err(storedMessage(put.storage, expiresAt, dir, put.fellBack === true));
   for (const w of tokenWarnings(expiresAt)) err(w);
+}
+
+/**
+ * With `--format json`, the result of a login as one object on stdout, in the field names `status
+ * --json` uses. Never the token. Everything for the person (the code, the waits, the lines above)
+ * is still on stderr: the format changes what a script can read, not what a person is told.
+ */
+function printLoginJson(
+  deps: AuthDeps,
+  baseUrl: string,
+  who: WhoAmI,
+  put: PutResult,
+  login: StoredLogin,
+): void {
+  if (!wantsJson(deps)) return;
+  deps.io.stdout.write(
+    `${JSON.stringify({
+      base_url: baseUrl,
+      username: sanitize(who.username),
+      is_admin: who.isAdmin ?? null,
+      storage: put.storage,
+      method: login.method,
+      scopes: login.scopes.map((s) => sanitize(s)),
+      expires_at: login.expiresAt,
+    })}\n`,
+  );
 }
 
 /** A key pasted on stdin, or typed at a terminal (without echo, so it stays off the screen and out of scrollback). */
 async function loginWithToken(ctx: LoginContext): Promise<number> {
-  const { deps, opts, signal, baseUrl, host, err } = ctx;
+  const { deps, opts, signal, baseUrl, err, hooks } = ctx;
   const pipeIn = `printf %s "$KEY" | ${deps.commandName} auth login --host ${baseUrl} --with-token`;
   let typed: string;
   // Whether to prompt follows stdin alone: a terminal on stdin is read in cooked mode, which
@@ -245,7 +333,19 @@ async function loginWithToken(ctx: LoginContext): Promise<number> {
     );
   if (/[\r\n]/.test(raw))
     throw new AuthError("usage", "Expected a single-line API key on stdin, got several lines.");
-  const who = await untilAborted(deps.whoami(baseUrl, raw, signal), signal);
+  let who: WhoAmI;
+  try {
+    who = await untilAborted(deps.whoami(baseUrl, raw, signal, hooks), signal);
+  } catch (e) {
+    // Whoami cannot tell a pasted key from a login token, so the words that fit a key are ours.
+    if (e instanceof AuthError && e.kind === "not_logged_in")
+      throw new AuthError(
+        "not_logged_in",
+        `${baseUrl} did not accept the API key: it may be invalid, replaced by a newer key, expired, or belong to a deactivated account. Get a current key in Galaxy under User → Preferences → Manage API Key.`,
+        { cause: e },
+      );
+    throw e;
+  }
   const login: StoredLogin = {
     baseUrl,
     username: who.username,
@@ -256,14 +356,16 @@ async function loginWithToken(ctx: LoginContext): Promise<number> {
     expiresAt: null,
     obtainedAt: deps.now().toISOString(),
   };
-  const put = await storeLogin(deps, opts, signal, host, who, login);
-  reportLogin(err, host, who, put, null, configDir(deps.env, homedir()));
+  const put = await storeLogin(deps, opts, signal, baseUrl, who, login);
+  reportLogin(err, baseUrl, who, put, null, configDir(deps.env, homedir()));
+  printLoginJson(deps, baseUrl, who, put, login);
   return 0;
 }
 
 /** The device flow (RFC 8628). */
 async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
-  const { deps, opts, signal, baseUrl, host, err, session } = ctx;
+  const { deps, opts, signal, baseUrl, err, session, status, hooks } = ctx;
+  const keyHint = `${deps.commandName} auth login --host ${baseUrl} --with-token`;
   // This flow issues a token before it can store one, so what would stop it being stored is
   // found first: a login a newer gxy wrote for this Galaxy, a `hosts.yml` that cannot be read, a
   // keyring login that GXY_NO_KEYRING stops being replaced. Otherwise a token would be issued and
@@ -271,12 +373,12 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
   await untilAborted(deps.store.preflight(baseUrl), signal);
   let server: AuthServer;
   try {
-    server = await untilAborted(deps.discover(baseUrl, signal), signal);
+    server = await untilAborted(deps.discover(baseUrl, signal, hooks), signal);
   } catch (e) {
     // Discovery says "unsupported" only when there is no usable metadata (404, not JSON), which
     // is what Galaxy 26.1 gives; `noDeviceLogin` points at `--with-token`.
     if (e instanceof AuthError && e.kind === "unsupported")
-      throw noDeviceLogin(deps, host, baseUrl, "it publishes no OAuth metadata");
+      throw noDeviceLogin(deps, baseUrl, "it publishes no OAuth metadata");
     // A Galaxy whose proxy answers 5xx for the metadata path (usegalaxy.eu) is unreachable and
     // stays 69, but a person who cannot get past it can still paste a key, as for `unsupported`.
     // Only when the server answered with a 5xx: after a DNS failure or a refused connection
@@ -291,7 +393,7 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
       throw markAnswered(
         new AuthError(
           "network",
-          `${e.message}\nIf ${host} does not offer device login yet, paste an API key instead: ${deps.commandName} auth login --host ${baseUrl} --with-token`,
+          `${e.message}\nIf it doesn't offer device login yet, paste an API key instead: ${keyHint}`,
           { cause: e },
         ),
         answeredStatus(e),
@@ -299,7 +401,7 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
     throw e;
   }
   if (!server.supportsDeviceFlow)
-    throw noDeviceLogin(deps, host, baseUrl, "it may be switched off by its admins");
+    throw noDeviceLogin(deps, baseUrl, "it may be switched off by its admins");
   const scopes = opts.scopes ?? [];
   // A cancel during discovery must not create a code on the server.
   signal.throwIfAborted();
@@ -315,13 +417,11 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
   if (verificationUri === undefined) {
     throw new AuthError(
       "protocol",
-      `${host} asked for the code to be entered at ${sanitize(pending.verificationUri)}, which is not an https page on ${host}. ` +
-        "That could send you to another site, so the login was stopped. Paste an API key instead: " +
-        `${deps.commandName} auth login --host ${baseUrl} --with-token`,
+      `${baseUrl} asked for the code to be entered at ${sanitize(pending.verificationUri)}, which is not an https page on it. ` +
+        `That could send you to another site, so the login was stopped. Paste an API key instead: ${keyHint}`,
     );
   }
 
-  err(`Requesting access to ${host}`);
   err(`  Scopes  ${scopes.length ? sanitize(scopes.join(" ")) : "server default"}`);
   err("");
   // RFC 8628 §5.4 (remote phishing): a person can be talked into approving a code they never
@@ -351,12 +451,15 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
       try {
         line = await reader.next();
       } catch {
-        if (offer.open) err("Could not read from the terminal. Open the page yourself.");
+        if (offer.open) err("! Could not read from the terminal. Open the page yourself.");
         return;
       }
       // The offer ends once approval settles: the code is spent, and Enter pressed while whoami
       // or the keyring runs (a keyring unlock prompt can last a minute) must not open its page.
       if (line === null || offerOver()) return;
+      // On a terminal the Enter was echoed under the countdown, which now shows twice (unless it
+      // was typed before the countdown began).
+      status.lineEchoed(reader.arrivedAt());
       let opened = false;
       try {
         opened = await deps.openBrowser(verificationUri);
@@ -364,40 +467,55 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
         // Reported below, as for a browser that says it did not open.
       }
       // Nothing is printed once the offer is over: this can finish after the login has.
-      if (!opened && !offerOver()) err("Could not open a browser. Open the page yourself.");
+      if (!opened && !offerOver()) err("! Could not open a browser. Open the page yourself.");
     })();
   }
-  err(
-    `Waiting for approval (code expires in ${formatCountdown(pending.expiresAt.getTime() - deps.now().getTime())})…`,
-  );
+  const countdown = approvalWait(status, pending.expiresAt, deps.now);
   let grant: TokenGrant;
   try {
-    grant = await pending.waitForApproval(signal);
+    grant = await pending.waitForApproval(signal, (event) => {
+      err(describePollEvent(event, baseUrl));
+    });
+    countdown.stop();
     offer.open = false;
   } catch (e) {
+    // First, so the line it draws is gone before anything is printed in its place.
+    countdown.stop();
     offer.open = false;
     // A cancel is otherwise only "Cancelled." (the caller's catch). But a `RefusedTokenError` from
     // the wait while the signal is aborted means the server issued a token that was refused, and
     // what became of it (revoked, or still valid and to be revoked by hand) is something the
     // person must see even though they cancelled. Any other `AuthError` is not worth printing.
-    if (e instanceof RefusedTokenError && signal.aborted)
-      err(sanitize(e.message, { keepNewlines: true }));
+    if (e instanceof RefusedTokenError) {
+      // Only the command knows what to type instead, so the way round is added here.
+      const refused = new RefusedTokenError(
+        `${e.message} This is a problem on the server's side; you can log in with an API key instead: ${keyHint}`,
+      );
+      if (signal.aborted) err(sanitize(refused.message, { keepNewlines: true }));
+      throw refused;
+    }
     throw e;
+  } finally {
+    countdown.stop();
   }
+  // The token is here. Checking it and keeping it can take a while (a keyring waiting to be
+  // unlocked), and the person should know the approval worked.
+  err("✓ Approved.");
 
   // The server has issued a token. If it cannot be checked or kept, nothing local points at
   // it, so it would stay valid (an admin's too) until it expires: take it back.
   let who: WhoAmI;
   let put: PutResult;
+  let stored: StoredLogin;
   let expiresAt: string | null;
   try {
-    who = await untilAborted(deps.whoami(baseUrl, grant.accessToken, signal), signal);
+    who = await untilAborted(deps.whoami(baseUrl, grant.accessToken, signal, hooks), signal);
     const now = deps.now();
     expiresAt =
       grant.expiresIn !== undefined
         ? new Date(now.getTime() + grant.expiresIn * 1000).toISOString()
         : null;
-    put = await storeLogin(deps, opts, signal, host, who, {
+    stored = {
       baseUrl,
       username: who.username,
       ...(who.email ? { email: who.email } : {}),
@@ -406,18 +524,28 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
       scopes: grant.scopes,
       expiresAt,
       obtainedAt: now.toISOString(),
-    });
+    };
+    put = await storeLogin(deps, opts, signal, baseUrl, who, stored);
   } catch (e) {
     session.cancelled = await revokeAfterFailure(
       server,
       grant.accessToken,
-      host,
+      baseUrl,
       err,
       signal.aborted,
     );
+    // The login token that Galaxy itself just issued, and then did not accept: as for a refused
+    // token, it is the server's fault, and a pasted key is the way round it.
+    if (e instanceof AuthError && e.kind === "not_logged_in")
+      throw new AuthError(
+        "not_logged_in",
+        `${baseUrl} did not accept the login token it just issued. This is a problem on the server's side; you can log in with an API key instead: ${keyHint}`,
+        { cause: e },
+      );
     throw e;
   }
-  reportLogin(err, host, who, put, expiresAt, configDir(deps.env, homedir()));
+  reportLogin(err, baseUrl, who, put, expiresAt, configDir(deps.env, homedir()));
+  printLoginJson(deps, baseUrl, who, put, stored);
   return 0;
 }
 
@@ -463,8 +591,12 @@ function refuseInapplicableFlags(opts: LoginOptions, deps: AuthDeps): void {
  * something that answers as a Galaxy.
  */
 export async function loginCommand(opts: LoginOptions, deps: AuthDeps): Promise<number> {
+  // Every line goes through the status line, so one printed while the approval countdown is live
+  // is put round it, not on top of it.
+  const status = createStatusLine(deps.io.stderr, canRedraw(deps.io.stderr, deps.env));
+  const colour = colourEnabled(deps.io.stderr, deps.env);
   const err = (s: string) => {
-    deps.io.stderr.write(`${s}\n`);
+    status.print(paintMarks(s, colour));
   };
   // One signal for the whole command: every step below either takes it or is raced against it.
   const signal = opts.signal ?? new AbortController().signal;
@@ -479,7 +611,7 @@ export async function loginCommand(opts: LoginOptions, deps: AuthDeps): Promise<
       if (ignored && !saidIgnored) {
         saidIgnored = true;
         err(
-          `Ignoring GALAXY_URL from .env (${safeUrl(ignored.url)}): login only uses --host, --url or GALAXY_URL from the environment.`,
+          `! Ignoring GALAXY_URL from .env (${safeUrl(ignored.url)}): login only uses --host, --url or GALAXY_URL from the environment.`,
         );
       }
     };
@@ -507,7 +639,7 @@ export async function loginCommand(opts: LoginOptions, deps: AuthDeps): Promise<
     const host = hostOf(baseUrl);
     if (ignored && !sameGalaxy(ignored.url, baseUrl)) sayIgnored();
     // Before a key is read or a code is requested: the person sees where it is going.
-    err(`Logging in to ${host}`);
+    err(`Logging in to ${baseUrl}…`);
 
     // Operations take `GALAXY_API_KEY` before any stored login (config.ts), so the login made here
     // would go unused. gh refuses to log in while `GH_TOKEN` is set; this warns and carries on.
@@ -516,7 +648,14 @@ export async function loginCommand(opts: LoginOptions, deps: AuthDeps): Promise<
         "! GALAXY_API_KEY is set and will take precedence over the login stored now. Unset it to use the stored login.",
       );
     }
-    const ctx: LoginContext = { deps, opts, signal, baseUrl, host, err, session };
+    const hooks: RequestHooks = {
+      onSlowRequest: (limitMs) => {
+        err(
+          `Still waiting for ${baseUrl} to answer (gives up after ${Math.round(limitMs / 1000)} s)…`,
+        );
+      },
+    };
+    const ctx: LoginContext = { deps, opts, signal, baseUrl, err, session, status, hooks };
     return opts.withToken ? await loginWithToken(ctx) : await loginWithDeviceFlow(ctx);
   } catch (e) {
     // A Ctrl-C at the key prompt arrives as a character in raw mode, not as SIGINT, hence
