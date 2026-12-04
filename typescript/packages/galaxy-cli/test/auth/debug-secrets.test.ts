@@ -506,7 +506,7 @@ function withoutTrace(text: string, places: Transcript["places"]): string {
       // What the clock decides: the countdown, and the expiry to the minute.
       .replace(/expires in \d+:\d\d/g, "expires in M:SS")
       .replace(/"expires_at":"[^"]+"/g, '"expires_at":"WHEN"')
-      .replace(/expires \d{4}-\d\d-\d\d \d\d:\d\d UTC/g, "expires WHEN")
+      .replace(/\d{4}-\d\d-\d\d \d\d:\d\d UTC/g, "WHEN")
   );
 }
 
