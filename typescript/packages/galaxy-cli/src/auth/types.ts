@@ -6,6 +6,7 @@
  * network, the clock or the terminal itself, so each one can be tested with fakes and
  * the real implementations are wired together in one place (`deps.ts`).
  */
+import type { Debug } from "./debug";
 
 /** The OAuth client id this CLI presents. Galaxy registers it as a public client (no secret). */
 export const CLIENT_ID = "galaxy-cli";
@@ -56,6 +57,12 @@ export interface PutResult {
    * earlier token could not be removed from the keyring and may remain there.
    */
   warning?: string;
+  /**
+   * Set when the keyring could not be used and the token went to the file instead, so `warning`
+   * has already said where the new token is. A warning without it is about something else (an
+   * earlier token left in the keyring) and says nothing of where the new one went.
+   */
+  fellBack?: true;
 }
 
 export interface CredentialStore {
@@ -100,6 +107,38 @@ export interface TokenGrant {
   scopes: string[];
 }
 
+/**
+ * Something that happened during the wait for approval, which a person should be told. The wait
+ * reports it and never prints: what to say, and where, is the command's.
+ *
+ * `retry` is one failed poll that will be tried again after `delayMs`; `attempt` of `max` failures
+ * in a row are allowed before the wait gives up. `recovered` is the first answer after one or more
+ * of those. `slow_down` is the server asking for fewer polls; `intervalMs` is the new interval.
+ */
+export type PollEvent =
+  | {
+      kind: "retry";
+      /** What went wrong, which decides the wording: an HTTP status, no answer in `limitMs`, or no connection. */
+      why:
+        | { type: "status"; status: number }
+        | { type: "timeout"; limitMs: number }
+        | { type: "network"; detail: string };
+      delayMs: number;
+      attempt: number;
+      max: number;
+    }
+  | { kind: "recovered" }
+  | { kind: "slow_down"; intervalMs: number };
+
+/**
+ * Hooks for the requests an `AuthServer` or `whoami` makes. `onSlowRequest` is called once for each
+ * request that has not answered after a few seconds, with the time the request gets in all (the
+ * limit after which it fails), so the person is told gxy is still waiting and for how long.
+ */
+export interface RequestHooks {
+  onSlowRequest?(limitMs: number): void;
+}
+
 /** A device login in progress: what to show the user, and the wait for their approval. */
 export interface PendingDeviceLogin {
   userCode: string;
@@ -108,9 +147,10 @@ export interface PendingDeviceLogin {
   expiresAt: Date;
   /**
    * Poll the token endpoint until the user approves, denies or the code expires,
-   * honouring `interval` and `slow_down`. Rejects with an `AuthError`.
+   * honouring `interval` and `slow_down`. Rejects with an `AuthError`. `onEvent` hears what a
+   * person should be told along the way (`PollEvent`).
    */
-  waitForApproval(signal?: AbortSignal): Promise<TokenGrant>;
+  waitForApproval(signal?: AbortSignal, onEvent?: (event: PollEvent) => void): Promise<TokenGrant>;
 }
 
 /** A Galaxy that issues tokens through the device flow (found by RFC 8414 discovery). */
@@ -190,9 +230,28 @@ export class AuthError extends Error {
   }
 }
 
+/** A place a login is kept: the system keyring (the token) and `hosts.yml` (the record). */
+export type StoreLocation = "keyring" | "file";
+
+/**
+ * Says on `e` what `CombinedStore.delete` had already removed when it threw, so `logout` can
+ * report that without reading the message. Returns `e`, to be thrown.
+ */
+export function withRemoved<E>(e: E, removed: readonly StoreLocation[]): E {
+  if (e instanceof Error) Object.assign(e, { removed });
+  return e;
+}
+
+/** What `withRemoved` recorded on `e`; empty when it recorded nothing (nothing was removed). */
+export function removedBy(e: unknown): readonly StoreLocation[] {
+  const r = e instanceof Error ? (e as { removed?: unknown }).removed : undefined;
+  return Array.isArray(r) ? (r as StoreLocation[]) : [];
+}
+
 /**
  * What `waitForApproval` throws when the server issued a token this client refused (a response it
- * cannot use). The tokens were revoked, or the message says to revoke them by hand, so a caller
+ * cannot use). The tokens were revoked, or the message says to revoke them by hand (a response
+ * with no access token has none to take back), so a caller
  * that is cancelled still has to show it: the person is told something they must act on. The kind
  * is always `protocol`. It never carries the token, and never a cause.
  */
@@ -215,8 +274,8 @@ interface AuthIo {
   stdin: NodeJS.ReadableStream;
   /** Machine-readable output only: a token, a JSON object. */
   stdout: { write(s: string): void };
-  /** Everything meant for a person. */
-  stderr: { write(s: string): void };
+  /** Everything meant for a person. `isTTY` is set on a terminal, where a status line can be redrawn. */
+  stderr: { write(s: string): void; isTTY?: boolean };
   /** stdin and stderr are both terminals, so it is safe to prompt. */
   interactive: boolean;
 }
@@ -228,15 +287,21 @@ export interface AuthDeps {
   store: CredentialStore;
   /**
    * RFC 8414 discovery against the Galaxy at `baseUrl`. Rejects with an `AuthError`. `signal`
-   * cancels discovery only: each later call on the server takes its own.
+   * cancels discovery only: each later call on the server takes its own. `hooks` hear the slow
+   * requests of discovery and of every later call on the server it returns.
    */
-  discover(baseUrl: BaseUrl, signal?: AbortSignal): Promise<AuthServer>;
+  discover(baseUrl: BaseUrl, signal?: AbortSignal, hooks?: RequestHooks): Promise<AuthServer>;
   /**
    * Ask Galaxy whose token this is (`GET /api/users/current` through galaxy-ops' `get_user`).
    * Rejects with `AuthError("not_logged_in")` when Galaxy refuses the token or answers with
    * the anonymous user (no username), which is what it does for a session without a valid key.
    */
-  whoami(baseUrl: BaseUrl, token: string, signal?: AbortSignal): Promise<WhoAmI>;
+  whoami(
+    baseUrl: BaseUrl,
+    token: string,
+    signal?: AbortSignal,
+    hooks?: RequestHooks,
+  ): Promise<WhoAmI>;
   /**
    * Which Galaxy a command means: `--host`/`--url`, the `--profile` URL, `GALAXY_URL` (env, then
    * `.env`), then the only stored login (see `pickHost`). With `purpose: "login"` only the
@@ -275,7 +340,15 @@ export interface AuthDeps {
   canOpenBrowser(): boolean;
   now(): Date;
   env: Record<string, string | undefined>;
+  /** The `GXY_DEBUG` trace (debug.ts). Absent means off, as in the tests' fakes. */
+  debug?: Debug;
   io: AuthIo;
+  /**
+   * The global `--format` (table, json or text), read when the command runs. `json` makes the
+   * commands that have a result print it as one JSON object on stdout; everything for a person
+   * stays on stderr, as it is without it.
+   */
+  format?: string;
   /** The name the user typed (`gxy` or `galaxy-cli`), for messages like "run gxy auth login". */
   commandName: string;
 }

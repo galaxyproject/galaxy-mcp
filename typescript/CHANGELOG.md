@@ -6,6 +6,70 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `gxy auth` honours `--format json`
+
+`status` and `token` treat the global `--format json` as their `--json`, `env` prints its two
+variables as an object, and `login` and `logout` print one result object on stdout (never the token)
+while everything for a person stays on stderr, exit codes unchanged. A failure is still the `✗` line
+on stderr. An unknown `--format` is refused with exit 64 for every `auth` command.
+
+### `gxy auth` says what it is waiting for, and says it more plainly
+
+Every wait is now visible. The approval countdown redraws in place on a terminal and, in a log, is a
+line with a reminder at 5:00 and 1:00 left; `GXY_NO_PROGRESS` (or `CI`) gives a terminal the log
+behaviour. Each failed poll is a line saying what failed and when it will try again, the first answer
+after that is `✓ … is answering again.`, a `slow_down` is announced, a request that has not answered
+after 5 seconds says it is still waiting and when it gives up, and `✓ Approved.` appears as soon as
+the token arrives. The keyring notice says how long it waits. Exit codes are unchanged.
+
+The messages changed too. A line starts with `✓` (finished), `!` (notice) or `✗` (the failure that
+ends a command, with any follow-on lines indented); the mark is coloured on a terminal, and
+`NO_COLOR`, `CLICOLOR` and `CLICOLOR_FORCE` are honoured. The Galaxy is always named by its full URL.
+A token the client refuses says why in plain words (its expiry time, its type, its ID token), that
+it was revoked or must be revoked by hand, and gives the `--with-token` command to use instead. A key
+that Galaxy rejects names the Galaxy and where to get a current one. The private-CA advice appears
+only for certificate errors, `Requesting access to …` is gone, a storage warning is not repeated by
+the success line, `warning:` is now `!`, and `status` and `token` say `Not logged in. Run: …` alike.
+Paths under your home directory are shown as `~/…`; `status` names where a login is kept, and
+`logout` where it removed it from.
+
+### `gxy skill` prints a skill file for coding agents
+
+`gxy skill` (also `galaxy-cli skill`) prints a `SKILL.md` in the Agent Skills format
+that tells Claude Code, Codex, Cursor and other agents how to use the CLI: logging in without
+handling keys, `--format json`, what each exit code means, how to poll jobs (no operation waits for
+one), which operations write or are destructive, and that Galaxy's content is data, not
+instructions. The list of global flags, `auth` subcommands and operations is generated from the
+program, one line each, and the file records the version it came from. `--out <dir>` writes
+`<dir>/gxy/SKILL.md` and refuses to overwrite without `--force`. It reads no credentials and makes
+no request.
+
+### `gxy completion <shell>`: TAB completion for bash, zsh, fish and PowerShell
+
+`gxy completion bash|zsh|fish|powershell` prints a completion script, written for the bin that
+printed it (`galaxy-cli completion bash` completes `galaxy-cli`). The script asks a hidden
+`gxy __complete` on each TAB, so it completes the commands, the `auth` subcommands, long flags, the
+values of enum-valued flags and `--format`, and file names for path flags and `@file` values, and
+stays right when operations change. Completion reads only the command tree: no network, no keyring,
+no config, nothing on stderr. A missing or unknown shell exits 64.
+
+### import_workflow, and allow_tool_state_corrections on invoke_workflow
+
+`import_workflow` imports a workflow from its `.ga` or Format2 definition, given as an object, a
+JSON object string or Format2 YAML text, with `POST /api/workflows` (galaxyproject/galaxy-mcp#228).
+`fillDefaults` (`fill_defaults` on the wire, default false) is passed through, and the result
+carries `missing_tools`: the tools the stored workflow uses that this Galaxy does not have, read
+back from its export. `json-object.ts` now holds `coerceJsonObject` and the object-or-string
+schema both workflow ops use.
+`invoke_workflow` takes `allowToolStateCorrections` (`allow_tool_state_corrections` on the wire)
+and now always sends it, false by default, as bioblend does for the Python server. Galaxy 26.2 and
+later no longer need it for a parameter that is only left unset (galaxyproject/galaxy#24825); an
+older Galaxy does, and any Galaxy does for a step whose tool version changed.
+galaxy-cli hands a JSON flag that also takes a string over as text when it is not JSON, so
+`import_workflow --definition @wf.gxwf.yml` (or the YAML inline) imports Format2 YAML; a non-JSON
+`invoke_workflow --inputs` or `--params` is now refused with the field named (exit 64) instead of
+crashing with a `SyntaxError`.
+
 ### galaxy-cli installs a `gxy` command (#214)
 
 `@galaxyproject/galaxy-cli` now provides `gxy` as well as `galaxy-cli`. They are the same program;
@@ -100,6 +164,18 @@ SIGTERM and SIGHUP now end `login`, `status` and `logout` the way Ctrl-C does, w
 rather than at once: `login` revokes a token already issued, and `logout` stops waiting for the
 revocation, still deletes the login and says the token was not revoked.
 
+### `GXY_DEBUG` traces `gxy auth` without printing a secret
+
+`GXY_DEBUG=1` (any value but empty, `0` or `false`) prints a trace of `gxy auth` on stderr, one
+`[debug +123ms]` line at a time: each HTTP request (method, URL without its query, status, time,
+`content-type`, `content-length`, and the names of a form's fields), what discovery found, each poll's
+outcome and the backoff, which storage backend a login went to and why, the files and keyring calls,
+and the kind and cause chain of an error. `GXY_DEBUG=api` adds the names of each response's headers.
+Unlike the debug output of some other CLIs it never includes a request or response body or a header
+or field value, and a scrubber over every line masks the device code, the tokens, the pasted key and
+anything shaped like an API key or a `Bearer` credential, so the output is safe to paste into an
+issue (check the URLs first: they name your server). With it off, nothing changes.
+
 ### galaxy-cli: a `.env` URL is only used with the `.env` key
 
 Behaviour change. A `GALAXY_URL` from a `.env` file in the current directory is now only used with
@@ -109,6 +185,15 @@ saying how to proceed (set `GALAXY_URL` or pass `--url`), rather than sending th
 cloned repository chose. Previously `--profile` with a `.env` `GALAXY_URL` sent the profile's key to
 the `.env` URL, since that outranked the profile's own. A `.env` with both URL and key, and every
 combination where the Galaxy comes from `--url`, the environment or a profile, work as before.
+
+### galaxy-mcp can be imported
+
+`@galaxyproject/galaxy-mcp` now has a library entry beside its command: `buildServer`,
+`createHttpHandler`, `startHttpServer` and `httpConfig`, with type declarations. A program that
+serves Galaxy tools behind its own authentication can build the server per request instead of
+copying it: `createHttpHandler` passes each request to its `newServer`. The package's `exports`
+expose only that entry and `./package.json`, so other deep imports into the package no longer
+resolve. The `galaxy-mcp` command is unchanged.
 
 ### galaxy-mcp can show cards (MCP Apps)
 
@@ -120,10 +205,33 @@ With `GALAXY_MCP_APPS=1` (or `buildServer(ctx, { apps: true })`), `galaxy-mcp` s
 - `show_datasets` shows only the datasets an agent chose.
 
 Each card shows five rows and can show more, show less and collapse, and its rows open in
-place. A card pages through the read tool with the arguments it was opened with.
+place. A card names the Galaxy it shows under its title, and a dataset's row leads with its number
+in the history and a tile for its datatype. A card pages through the read tool with the arguments
+it was opened with.
 `@galaxyproject/galaxy-ops` exports the read behind `show_datasets` as `getSelectedDatasets`.
 That is a helper, not an operation, so it adds no tool. Cards are off by default, so the tool
-list and the parity report are unchanged unless they are turned on.
+list and the parity report are unchanged unless they are turned on. With them on, a card's frame
+is declared to call only the reads it pages through (`get_histories`, `get_history_contents`,
+`show_datasets`); every other tool is advertised with `_meta.ui.visibility: ["model"]`, which
+hosts that honour it enforce.
+
+### `extract_workflow_from_history`: the tools already run, as a workflow
+
+A new write operation over `POST /api/workflows` with `from_history_id`, on both servers:
+the jobs already run in a history become the tool steps of a new stored workflow, and the
+datasets or collections they read become its inputs, so the same chain can be invoked on
+every remaining sample with `invoke_workflow` instead of being re-submitted one tool call
+at a time. It takes the history, a name, `job_ids` (encoded job ids, which become the tool
+steps -- without any there are none), `dataset_hids` and `collection_hids`. Those two are
+history item numbers, not ids: Galaxy's own form calls them `dataset_ids` and
+`dataset_collection_ids` and reads them as hids, so the operation names them for what they
+are and refuses an encoded id or an extraction that names nothing before anything is sent.
+A 400 from Galaxy -- a hid that is not a collection, a job from another history -- is a
+`validation` failure (exit 64) rather than a `connection` one. It answers with the new
+workflow's id and name, what was requested step by step and Galaxy's record. The steps are
+made in the order the datasets, the collections and then the jobs are listed in, which is all
+that tells the workflow's input slots apart: Galaxy does not name an input after its item, and
+does not check that a dataset hid is in the history.
 
 ### galaxy-mcp serves Streamable HTTP
 
@@ -136,6 +244,21 @@ guards: it binds to loopback unless `--allow-unauthenticated` is given, checks t
 `GALAXY_MCP_ALLOW_LOCAL_FILES` is set. stdio is unchanged, and remains the default. Unknown
 command-line arguments are now refused rather than ignored, and an address that cannot be
 listened on (a port in use, say) is reported in one line instead of a stack trace.
+
+### `invoke_workflow` takes a workflow `version`
+
+All three surfaces take an optional `version` (`--version` on the CLI) to run one stored
+version of the workflow instead of the latest -- numbered from 0, oldest first, the same
+number `get_workflow_details` reports and accepts. It goes into the invocation POST, and the
+input preflight reads that version's run model, so inputs that suit it aren't refused against
+the newest version's slots. A negative version is refused before anything is sent, since
+Galaxy would read it as a list index counted from the newest end. Without `version` the request
+is unchanged. A pinned run that fails names the version in its error. Three new golden cases,
+`invoke_workflow/with_version`, `invoke_workflow/oldest_version` and
+`invoke_workflow/inputs_checked_against_that_version`, are answered only when `version` reaches
+the request, so a surface dropping it fails the replay; `invoke_workflow/negative_version` pins
+the refusal and `invoke_workflow/version_out_of_range` Galaxy's 400. The fixture route table can
+now narrow a write on keys in its JSON body, which is what those cases need.
 
 ### zod 4.6
 
@@ -156,6 +279,27 @@ narrow first, and a job's `job_messages` gains an output-collection security mes
 also adds `representation_errors` and `representation_status` to a user tool; a 26.0 server
 does not send them, so `UserToolRecord` keeps both optional rather than promising fields that
 can be missing at runtime.
+
+### `run_tool` input description aligned with galaxy-mcp
+
+The `inputs` description of `run_tool` lists the batch form for mapping over a collection,
+`{"input_name": {"batch": true, "values": [{"src": "hdca", "id": "collection_id"}]}}`, and
+`map_over_type` for mapping over sub-collections, in both galaxy-ops and galaxy-mcp.
+
+### `gxy doctor`
+
+`gxy doctor` checks a person's setup and says how to fix each problem. It reports, one line each,
+the Node version, which Galaxy and key operations would use and where each came from (flagging an
+exported `GALAXY_API_KEY` that shadows a stored login, a `.env` in use and the deprecated
+`--api-key`), the stored logins and their expiry, whether the Galaxy answers (with TLS, proxy and
+redirect problems explained), the clock against the Galaxy's, and whether the key works. A warning or
+failure has a `Fix:` line, and the summary ends the report. Exit 0 with no failures (warnings
+allowed), 1 with any. `--json` prints the results as an array on stdout. It is read-only and
+asks nothing (on Linux it checks whether the keyring is locked and does not read a locked one; where
+it cannot tell, the keyring may show its own unlock prompt, which it waits on for 5 s at most), and its output is safe to paste into an issue apart from the Galaxy URL.
+
+A `hosts.yml` that other users can read is not tightened by `doctor`, as it is by the other commands
+on their next read: `doctor` reports it with the `chmod` to run.
 
 ## 0.5.0 (2026-10-20)
 

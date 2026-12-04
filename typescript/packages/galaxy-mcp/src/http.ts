@@ -132,8 +132,11 @@ function plain(res: ServerResponse, status: number, text: string, headers: Recor
 
 export interface HttpServerOptions extends HttpGuards {
   path: string;
-  /** A fresh MCP server for one request. */
-  newServer: () => McpServer;
+  /**
+   * A fresh MCP server for one request. It receives the request, so an embedder can build it for
+   * that request's caller, for example from a credential its own authentication checked.
+   */
+  newServer: (req: IncomingMessage) => McpServer;
 }
 
 export function createHttpHandler(options: HttpServerOptions) {
@@ -162,13 +165,16 @@ export function createHttpHandler(options: HttpServerOptions) {
     // Stateless: no session to resume a stream on (GET) or to end (DELETE).
     if (req.method !== "POST") return plain(res, 405, "Method Not Allowed", { allow: "POST" });
 
-    const server = options.newServer();
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    let server: McpServer | undefined;
     res.on("close", () => {
       void transport.close();
-      void server.close();
+      void server?.close();
     });
     try {
+      // Inside the try: an embedder may refuse a caller by throwing here, and that must answer
+      // this request with an error rather than end the process.
+      server = options.newServer(req);
       await server.connect(transport);
       await transport.handleRequest(req, res);
     } catch (error) {

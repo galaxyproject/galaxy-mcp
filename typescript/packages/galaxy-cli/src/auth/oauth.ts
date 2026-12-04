@@ -1,8 +1,10 @@
 import * as client from "openid-client";
 import type { ReadableStreamDefaultReader } from "node:stream/web";
 import { isLoopback } from "./base-url";
-import { describeNetworkError, isTlsError, markAnswered } from "./network";
+import { describeUrl, noDebug, pollOutcome, type Debug } from "./debug";
+import { describeNetworkError, isTlsError, markAnswered, rootCause } from "./network";
 import { sanitize } from "./sanitize";
+import { withSlowNotice } from "./slow-request";
 import { isPlainToken } from "./token-shape";
 import {
   AuthError,
@@ -10,6 +12,7 @@ import {
   type AuthServer,
   type BaseUrl,
   type PendingDeviceLogin,
+  type PollEvent,
   RefusedTokenError,
   type TokenGrant,
 } from "./types";
@@ -41,6 +44,16 @@ export interface DiscoverOptions {
    * is not a positive finite number means the default, and see `requestTimeoutOf` for the rest.
    */
   requestTimeoutMs?: number;
+  /** The `GXY_DEBUG` trace; none means off. Takes the device code and tokens as they are known, to mask them. */
+  debug?: Debug;
+  /**
+   * Told, once per request, when a request has gone `slowRequestAfterMs` without an answer, with
+   * the limit it gets in all (`requestTimeoutMs`). Covers discovery and every call on the server
+   * it returns except revocations, which have a shorter limit of their own.
+   */
+  onSlowRequest?: (limitMs: number) => void;
+  /** How long a request is unanswered before `onSlowRequest` hears of it. Default 5000; for tests. */
+  slowRequestAfterMs?: number;
 }
 
 /**
@@ -392,8 +405,13 @@ export async function discover(
   }
   const clientId = options.clientId || CLIENT_ID;
 
-  const baseFetch = options.fetch ?? withUserAgent();
   const requestTimeoutMs = requestTimeoutOf(options.requestTimeoutMs);
+  const rawFetch = options.fetch ?? withUserAgent();
+  const baseFetch = withSlowNotice(rawFetch, {
+    limitMs: requestTimeoutMs,
+    afterMs: options.slowRequestAfterMs,
+    onSlow: options.onSlowRequest,
+  });
   let config: client.Configuration;
   try {
     config = await client.discovery(url, clientId, undefined, client.None(), {
@@ -442,6 +460,11 @@ export async function discover(
   }
   const supportsRevocation = typeof meta.revocation_endpoint === "string";
   const minIntervalMs = options.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS;
+  const debug = options.debug ?? noDebug;
+  debug.log(
+    "oauth",
+    `discovered issuer ${describeUrl(meta.issuer)}; device endpoint ${meta.device_authorization_endpoint ? describeUrl(meta.device_authorization_endpoint) : "none"}, token endpoint ${meta.token_endpoint ? describeUrl(meta.token_endpoint) : "none"}, revocation endpoint ${meta.revocation_endpoint ? describeUrl(meta.revocation_endpoint) : "none"}`,
+  );
 
   /**
    * A configuration whose requests are cancelled by `signal`. One per call, because
@@ -451,9 +474,10 @@ export async function discover(
   const scoped = (
     signal: AbortSignal | undefined,
     capture?: TokenCapture,
+    notice = true,
   ): client.Configuration => {
     const c = new client.Configuration(meta, clientId, undefined, client.None());
-    const guarded = guardedFetch(baseFetch, signal);
+    const guarded = guardedFetch(notice ? baseFetch : rawFetch, signal);
     c[client.customFetch] =
       capture && typeof meta.token_endpoint === "string"
         ? capturingTokenResponses(guarded, meta.token_endpoint, capture)
@@ -475,7 +499,10 @@ export async function discover(
     try {
       // RFC 7009 §2.1: the hint saves the server working out which kind of token this is. A
       // token that is already dead still gets a 200 (§2.2), so a late logout is not an error.
-      await client.tokenRevocation(scoped(signal), token, { token_type_hint: hint });
+      // No slow-request notice: a revocation has a limit of its own, shorter than the notice's.
+      await client.tokenRevocation(scoped(signal, undefined, false), token, {
+        token_type_hint: hint,
+      });
     } catch (err) {
       if (signal?.aborted) throw signal.reason ?? err;
       throw mapError(err, "revoke", baseUrl, requestTimeoutMs);
@@ -492,15 +519,20 @@ export async function discover(
    *
    * The revokes have a deadline of their own, shared, and take no signal from the caller: if a
    * Ctrl-C ended the login, the tokens must still be taken back (see `AuthServer.revoke`). The
-   * error carries no cause and never a token: `reason` is one of our messages or the library's
-   * fixed strings (see `reasonOf`), never the response body, so it is not scrubbed for the tokens.
+   * error carries no cause and never a token: `reason` is one of a fixed set (`Refusal`), never the
+   * response body, so it is not scrubbed for the tokens.
    */
-  const refuseTokens = async (issued: IssuedTokens, reason: string): Promise<RefusedTokenError> => {
+  const refuseTokens = async (
+    issued: IssuedTokens,
+    reason: Refusal,
+  ): Promise<RefusedTokenError> => {
+    debug.register(issued.accessToken, issued.refreshToken);
+    debug.log("oauth", `refusing the issued token: ${REFUSAL_TEXT[reason]}`);
     const several = issued.refreshToken !== undefined;
     const byHand = `revoke ${several ? "them" : "it"} in Galaxy's user preferences`;
     let outcome: string;
     if (!supportsRevocation) {
-      outcome = `${baseUrl} publishes no revocation endpoint, so ${byHand}.`;
+      outcome = `${baseUrl} publishes no revocation endpoint, so ${byHand}. Nothing was saved.`;
     } else {
       const control = new AbortController();
       const timer = setTimeout(() => {
@@ -522,14 +554,14 @@ export async function discover(
       outcome =
         failed.length === 0
           ? several
-            ? "Both tokens were revoked."
-            : "The token was revoked."
+            ? "Both tokens were revoked and nothing was saved."
+            : "The token was revoked and nothing was saved."
           : several
-            ? `Revoking the ${failed.join(" and the ")} failed, so ${byHand}.`
-            : `Revoking it failed, so ${byHand}.`;
+            ? `Revoking the ${failed.join(" and the ")} failed, so ${byHand}. Nothing was saved.`
+            : `Revoking it failed, so ${byHand}. Nothing was saved.`;
     }
     return new RefusedTokenError(
-      `${baseUrl} issued ${several ? "tokens" : "an access token"} that this client cannot use. ${sanitize(reason)} ${outcome}`,
+      `${baseUrl} sent ${several ? "login tokens" : "a login token"} that gxy can't use: ${REFUSAL_TEXT[reason]}. ${outcome}`,
     );
   };
 
@@ -555,6 +587,11 @@ export async function discover(
         if (startSignal?.aborted) throw startSignal.reason ?? err;
         throw mapError(err, "device", baseUrl, requestTimeoutMs);
       }
+      debug.register(response.device_code);
+      debug.log(
+        "oauth",
+        `device code issued, expires in ${response.expires_in} s, server interval ${response.interval ?? "not given"} s`,
+      );
       // The page must be where the person can safely be sent, whoever receives this. The code
       // already exists on the server, so this ends the login rather than hiding the page.
       const verificationUri = trustedVerificationUri(response.verification_uri, baseUrl);
@@ -578,7 +615,16 @@ export async function discover(
         userCode: response.user_code,
         verificationUri,
         expiresAt,
-        async waitForApproval(signal) {
+        async waitForApproval(signal, onEvent) {
+          // What the person should be told is reported, never printed here. A listener that
+          // throws must not end the wait it is only watching.
+          const emit = (event: PollEvent) => {
+            try {
+              onEvent?.(event);
+            } catch {
+              /* a notice that fails is not worth failing the wait for */
+            }
+          };
           // openid-client's default deadline is expires_in, but giving it a signal replaces
           // that, so the deadline is ours: either the caller aborts or the code expires.
           // A plain timer, cleared below, rather than `AbortSignal.timeout`: tests can fake it.
@@ -608,6 +654,7 @@ export async function discover(
           let failures = 0;
           let lastFailure = "";
           let delayMs = intervalMs;
+          debug.log("oauth", `polling every ${intervalMs} ms (floor ${minIntervalMs} ms)`);
           const expired = (cause: unknown) =>
             new AuthError(
               "expired",
@@ -644,22 +691,28 @@ export async function discover(
                   device_code: response.device_code,
                 });
               } catch (err) {
+                debug.log("oauth", `poll: ${pollOutcome(err)}`);
                 // A 2xx the library refused (an unknown `token_type`, an `id_token` that fails its
                 // checks) can still hold a token the server has issued, whatever the library's
                 // error holds. It is read from the response captured at the fetch (`TokenCapture`)
                 // and comes before the cancel and deadline checks: the token exists whatever the
                 // person did next. A timed-out read has no complete body to find a token in.
                 const issued = isRequestTimeout(err) ? undefined : await issuedTokensIn(capture);
-                if (issued !== undefined) throw await refuseTokens(issued, reasonOf(err));
+                if (issued !== undefined) throw await refuseTokens(issued, refusalOf(err));
                 if (signal?.aborted) throw signal.reason ?? err;
                 if (deadline.aborted) throw expired(err);
                 if (
                   err instanceof client.ResponseBodyError &&
                   (err.error === "authorization_pending" || err.error === "slow_down")
                 ) {
-                  if (err.error === "slow_down") intervalMs += 5000;
+                  if (failures > 0) emit({ kind: "recovered" });
+                  if (err.error === "slow_down") {
+                    intervalMs += 5000;
+                    emit({ kind: "slow_down", intervalMs });
+                  }
                   failures = 0;
                   delayMs = intervalMs;
+                  debug.log("oauth", `next poll in ${delayMs} ms`);
                   continue;
                 }
                 // Anything else ends the wait. RFC 8628 §3.5 says `access_denied` and `expired_token`
@@ -677,23 +730,43 @@ export async function discover(
                   transient,
                   Math.min(60_000, intervalMs * 2 ** failures),
                 );
+                debug.log(
+                  "oauth",
+                  `transient failure ${failures} of ${MAX_CONSECUTIVE_TRANSIENT_FAILURES}; server asked for at least ${transient} ms, next poll in ${delayMs} ms`,
+                );
+                emit({
+                  kind: "retry",
+                  why: whyFailed(err, requestTimeoutMs),
+                  delayMs,
+                  attempt: failures,
+                  max: MAX_CONSECUTIVE_TRANSIENT_FAILURES,
+                });
                 continue;
               } finally {
                 // On every path, success included, so no tee'd stream is held between polls.
                 releaseCapture(capture);
               }
+              debug.register(tokens.access_token, tokens.refresh_token, tokens.id_token);
+              debug.log(
+                "oauth",
+                `poll: token issued, expires_in ${typeof tokens.expires_in === "number" ? tokens.expires_in : "not given"}, refresh token ${tokens.refresh_token ? "present" : "absent"}`,
+              );
               // Past here a token came back. If it cannot be used, it is revoked, not dropped: it
               // is a live credential the person never saw. `toGrant` is the one place that decides
               // whether a token is usable, so any check added there goes through this too.
+              if (failures > 0) emit({ kind: "recovered" });
               try {
                 return toGrant(tokens, requested);
               } catch (err) {
+                const reason = err instanceof Unusable ? err.reason : "unreadable";
                 const issued = tokensOfBody(tokens);
-                if (issued === undefined) throw err;
-                throw await refuseTokens(
-                  issued,
-                  err instanceof AuthError ? err.message : "The token response could not be read.",
-                );
+                // No token in it to take back (a response with no access token): the person is
+                // still told that the server's answer was no use.
+                if (issued === undefined)
+                  throw new RefusedTokenError(
+                    `${baseUrl} sent a login token that gxy can't use: ${REFUSAL_TEXT[reason]}. Nothing was saved.`,
+                  );
+                throw await refuseTokens(issued, reason);
               }
             }
           } finally {
@@ -745,28 +818,65 @@ function tokensOfBody(body: unknown): IssuedTokens | undefined {
   };
 }
 
+/** Why a token response is no use to this client, in the few ways it can be. */
+type Refusal = "no_token" | "bad_token" | "expiry" | "token_type" | "id_token" | "unreadable";
+
+/** What each `Refusal` says to a person, after "gxy can't use:". */
+const REFUSAL_TEXT: Record<Refusal, string> = {
+  no_token: "the response had no access token",
+  bad_token: "the access token has spaces or characters gxy cannot store",
+  expiry: "its expiry time is missing or invalid",
+  token_type: "its token type is not one gxy supports",
+  id_token: "its ID token failed gxy's checks",
+  unreadable: "the response was not in a form gxy can read",
+};
+
+/** `toGrant` refusing a response, with the reason. Never carries the token. */
+class Unusable extends AuthError {
+  constructor(readonly reason: Refusal) {
+    super("protocol", REFUSAL_TEXT[reason]);
+    this.name = "Unusable";
+  }
+}
+
 /**
  * Why openid-client rejected a token response, from its own messages. They are fixed strings that
  * name the property at fault (`"response" body "expires_in" property must be a number`) and never
- * hold the body, so nothing here can carry a token.
+ * hold the body, so reading them cannot reveal a token, and only the `Refusal` they map to is kept.
  */
-function reasonOf(err: unknown): string {
-  const inner =
-    err instanceof Error && err.cause instanceof Error ? messageOf(err.cause) : undefined;
-  const text = err instanceof Error ? `${messageOf(err)}${inner ? `: ${inner}` : ""}` : "";
-  return `The token response was refused (${text || "no reason given"}).`;
+function refusalOf(err: unknown): Refusal {
+  const text: string[] = [];
+  for (let e: unknown = err, i = 0; e instanceof Error && i < 5; e = e.cause, i++)
+    text.push(e.message);
+  const all = text.join(" ");
+  if (/token_type/.test(all)) return "token_type";
+  if (/expires_in/.test(all)) return "expiry";
+  if (/id_token|ID Token|JWT/.test(all)) return "id_token";
+  if (/access_token/.test(all)) return "no_token";
+  return "unreadable";
+}
+
+/** The part of a failed poll that the person is told, kept apart from how it is worded. */
+function whyFailed(
+  err: unknown,
+  requestTimeoutMs: number,
+): Extract<PollEvent, { kind: "retry" }>["why"] {
+  const response = responseOf(err);
+  if (response && retryableStatus(response)) return { type: "status", status: response.status };
+  if (isRequestTimeout(err)) return { type: "timeout", limitMs: requestTimeoutMs };
+  return {
+    type: "network",
+    detail: err instanceof Error ? messageOf(rootCause(err)) : "unknown error",
+  };
 }
 
 function toGrant(tokens: client.TokenEndpointResponse, requested: string[]): TokenGrant {
   if (typeof tokens.access_token !== "string" || !tokens.access_token) {
-    throw new AuthError("protocol", "The token response had no access token.");
+    throw new Unusable("no_token");
   }
   if (!isPlainToken(tokens.access_token)) {
     // Never echo it: it is a secret, and it is not a token we can use.
-    throw new AuthError(
-      "protocol",
-      "The token response carried an access token with whitespace or non-ASCII characters, so it was not used.",
-    );
+    throw new Unusable("bad_token");
   }
   // RFC 6749 §5.1: `scope` is omitted when it equals what was requested.
   const scopes =
@@ -777,10 +887,17 @@ function toGrant(tokens: client.TokenEndpointResponse, requested: string[]): Tok
   let expiresIn: number | undefined;
   if (rawExpiresIn !== undefined && rawExpiresIn !== null) {
     if (typeof rawExpiresIn !== "number" || !Number.isFinite(rawExpiresIn) || rawExpiresIn <= 0) {
-      throw new AuthError("protocol", "The token response had an unusable expires_in.");
+      throw new Unusable("expiry");
     }
     expiresIn = Math.min(rawExpiresIn, MAX_TOKEN_LIFETIME_S);
   }
+  // A `refresh_token`, if the server sends one, is not kept. Galaxy's token endpoint issues none
+  // (galaxyproject/galaxy#24830), so a device login lasts until `expires_in`, then needs `gxy auth
+  // login` again. It is not revoked either: RFC 7009 §2.1 lets a server invalidate the access tokens
+  // of the same grant when their refresh token is revoked, which would end the login just made. If
+  // Galaxy starts issuing them, this is where to keep one (stored like the access token), refresh
+  // shortly before expiry and on a 401, and offer an opt-in like gh's `gxy auth login --expiring`.
+  // A refused token is still revoked along with its refresh token (`refuseTokens`).
   return {
     accessToken: tokens.access_token,
     ...(expiresIn !== undefined ? { expiresIn } : {}),

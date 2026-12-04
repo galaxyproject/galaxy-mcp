@@ -43,6 +43,7 @@ describe("storing a login", () => {
       expect(res.storage).toBe("file");
       expect(res.warning).toMatch(/No system keyring.*plain text/);
       expect(res.warning).toContain(file.path);
+      expect(res.fellBack).toBe(true);
       expect(await store.get(HOST)).toEqual({ ...fakeLogin(), storage: "file" });
     },
   );
@@ -254,6 +255,19 @@ describe("replacing a login", () => {
     expect(put.storage).toBe("file");
     expect(put.warning).toMatch(/^The earlier token for .* may still be in the system keyring/);
     expect(put.warning).not.toMatch(/plain text/);
+    // Not the fallback's warning, so it does not say where the new token went.
+    expect(put.fellBack).toBeUndefined();
+  });
+
+  it("returns the leftover warning without fellBack when the new token landed in the keyring", async () => {
+    await store.put(fakeLogin());
+    kr.mode = "undeletable";
+    const put = await store.put(fakeLogin({ username: "bob", token: SECOND_TOKEN }));
+    expect(put.storage).toBe("keyring");
+    expect(put.warning).toMatch(
+      /^The earlier token for .* \(user aioue\) may still be in the system keyring/,
+    );
+    expect(put.fellBack).toBeUndefined();
   });
 
   it("removes the old keyring entry when the username changes", async () => {

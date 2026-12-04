@@ -11,8 +11,11 @@ import { applyInputs } from "./flags-apply";
 import { buildInput, inCliNames, keptPositionals } from "./flags";
 import { render, type Format } from "./render";
 import { exitCodeFor, exitCodeForAuthError, EX_USAGE, EX_SOFTWARE, EX_NOPERM } from "./exit";
+import { registerSkill } from "./skill";
 import { registerAuth } from "./auth/register";
+import { registerCompletion } from "./completion/register";
 import { createAuthDeps } from "./auth/deps";
+import { registerDoctor } from "./doctor/register";
 import { AuthError, type AuthDeps } from "./auth/types";
 
 export interface CliDeps {
@@ -47,9 +50,12 @@ export function buildProgram(deps: CliDeps = {}): Command {
     deps.makeAuthDeps ??
       ((name) =>
         createAuthDeps(name, () =>
-          program.opts<{ url?: string; apiKey?: string; profile?: string }>(),
+          program.opts<{ url?: string; apiKey?: string; profile?: string; format?: string }>(),
         )),
   );
+
+  registerSkill(program);
+  registerDoctor(program);
 
   for (const op of allOperations) {
     const cmd = program.command(op.name).description(inCliNames(describeOperation(op), op.input));
@@ -116,5 +122,6 @@ export function buildProgram(deps: CliDeps = {}): Command {
       }
     });
   }
+  registerCompletion(program);
   return program;
 }

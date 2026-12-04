@@ -9,7 +9,7 @@ import {
   runWithEnvelope,
   type GalaxyContext,
 } from "@galaxyproject/galaxy-ops";
-import { registerCard, type CardSpec } from "./apps/card-page.js";
+import { galaxyLabel, registerCard, type CardSpec } from "./apps/card-page.js";
 import { datasetsCard, historiesCard, historyCard } from "./apps/cards.js";
 import { LaxArgumentsTransport } from "./lax-transport.js";
 import { inWireNames, toOperationInput, wireShape } from "./wire-names.js";
@@ -169,6 +169,18 @@ const readCards: { name: string; operation: string; card: CardSpec; guidance: st
 ];
 
 /**
+ * With the cards on, a card's frame can call this server's tools. A card only pages through and
+ * reopens the reads its own definition names, so every other tool is kept to the model: a fault in
+ * a card's page can then reach nothing that writes. The list is read off the cards, so a card
+ * that pages through another tool is allowed that tool by being defined.
+ */
+const CARD_CALLABLE = new Set(
+  [...readCards.map(({ card }) => card), datasetsCard]
+    .flatMap((card) => [card.pageTool, card.openTool])
+    .filter((tool): tool is string => tool !== undefined),
+);
+
+/**
  * One MCP server over one Galaxy context. The context is passed in rather than built here so
  * servers can share it, along with the Galaxy version it caches.
  */
@@ -182,13 +194,16 @@ export function buildServer(ctx: GalaxyContext, { allowLocalFiles = true, apps =
     const { shape, object, toInput } = wireShape(op);
     shapes.set(name, shape);
     const description = inWireNames(describeOperation(op), op.input);
+    const meta = apps && !CARD_CALLABLE.has(name)
+      ? { ...extra._meta, ui: { ...(extra._meta?.["ui"] as Record<string, unknown> | undefined), visibility: ["model"] } }
+      : extra._meta;
     server.registerTool(
       name,
       {
         description: extra.guidance ? `${extra.guidance}\n\n${description}` : description,
         inputSchema: object,
         annotations: annotations[op.name],
-        ...(extra._meta && { _meta: extra._meta }),
+        ...(meta && { _meta: meta }),
       },
       async (args: unknown) => {
         const input = toOperationInput(args as Record<string, unknown>, toInput);
@@ -203,11 +218,11 @@ export function buildServer(ctx: GalaxyContext, { allowLocalFiles = true, apps =
   for (const op of allOperations) register(op.name, op);
   if (apps) {
     for (const { name, operation, card, guidance } of readCards) {
-      registerCard(server, name, card);
+      registerCard(server, name, card, galaxyLabel(ctx.baseUrl));
       const op = allOperations.find((candidate) => candidate.name === operation)!;
       register(name, op, { guidance, _meta: { ui: { resourceUri: card.uri } } });
     }
-    registerCard(server, "show_datasets", datasetsCard);
+    registerCard(server, "show_datasets", datasetsCard, galaxyLabel(ctx.baseUrl));
     shapes.set("show_datasets", showDatasetsShape);
     server.registerTool(
       "show_datasets",

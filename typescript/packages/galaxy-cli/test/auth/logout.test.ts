@@ -28,7 +28,7 @@ describe("auth logout", () => {
     expect(await logoutCommand({}, h.deps)).toBe(0);
     expect(h.server.revoked).toEqual([FAKE_TOKEN]);
     expect(await h.store.get(HOST)).toBeNull();
-    expect(h.cap.err).toContain("Revoked the token on dev.galaxy.example.org");
+    expect(h.cap.err).toContain("Revoked the token on https://dev.galaxy.example.org");
     expect(h.cap.out).toBe("");
     expect(h.cap.err).not.toContain(FAKE_TOKEN);
   });
@@ -131,7 +131,7 @@ describe("auth logout", () => {
     expect(await logoutCommand({}, h.deps)).toBe(0);
     expect(discovered).toBe(0);
     expect(await h.store.get(HOST)).toBeNull();
-    expect(h.cap.err).toContain("✓ Removed the stored login for dev.galaxy.example.org");
+    expect(h.cap.err).toContain("✓ Removed the stored login for https://dev.galaxy.example.org");
     expect(h.cap.err).not.toMatch(/stays valid|Could not revoke/);
   });
 
@@ -164,7 +164,7 @@ describe("auth logout", () => {
     expect(h.server.revoked).toEqual([]);
     expect(await h.store.get(HOST)).toBeNull();
     expect(h.cap.out).toBe("");
-    expect(h.cap.err).toContain("✓ Removed the stored API key for dev.galaxy.example.org");
+    expect(h.cap.err).toContain("✓ Removed the stored API key for https://dev.galaxy.example.org");
     expect(h.cap.err).toContain("not revoked");
     expect(h.cap.err).toContain("user preferences");
     expect(h.cap.err).not.toContain(FAKE_TOKEN);
@@ -191,7 +191,7 @@ describe("auth logout", () => {
         expect(await logoutCommand({}, h.deps)).toBe(0);
         expect(h.server.revoked).toEqual([]);
         expect(await h.store.list()).toEqual([]);
-        expect(h.cap.err).toContain("Removed the stored login for dev.galaxy.example.org");
+        expect(h.cap.err).toContain("Removed the stored login for https://dev.galaxy.example.org");
         expect(h.cap.err).toMatch(/Could not revoke the token on the server.*could not be read/);
         expect(h.cap.err).toContain("stays valid until it expires (2026-11-06 18:42 UTC)");
         expect(h.cap.err).not.toContain(FAKE_TOKEN);
@@ -212,7 +212,9 @@ describe("auth logout", () => {
     const h = harness({ stored: [fakeLogin()] });
     h.store.delete = async () => false;
     expect(await logoutCommand({}, h.deps)).toBe(0);
-    expect(h.cap.err).toContain("Not logged in to dev.galaxy.example.org; nothing to remove.");
+    expect(h.cap.err).toContain(
+      "Not logged in to https://dev.galaxy.example.org; nothing to remove.",
+    );
     expect(h.cap.err).not.toContain("Removed");
     expect(h.cap.err).not.toContain("not revoked");
   });
@@ -291,8 +293,47 @@ describe("logout with the Galaxy down, over the real store", () => {
     expect(h.cap.err).not.toContain(FAKE_TOKEN);
     // No tick for a removal that did not happen, and the revoke line is kept.
     expect(h.cap.err).not.toContain("✓ Removed");
-    expect(h.cap.err).toContain("Could not remove the stored login for dev.galaxy.example.org");
+    expect(h.cap.err).toContain(
+      "Could not remove the stored login for https://dev.galaxy.example.org",
+    );
     expect(h.cap.err).toContain("Could not revoke the token on the server");
+  });
+
+  const json = (h: ReturnType<typeof logoutHarness>) => {
+    h.deps.format = "json";
+    return () => JSON.parse(h.cap.out) as Record<string, unknown>;
+  };
+
+  it("with --format json, says the record was removed when the keyring will not confirm the delete", async () => {
+    await store.put(fakeLogin());
+    keyring.mode = "undeletable";
+    const h = logoutHarness();
+    const out = json(h);
+    expect(await logoutCommand({}, h.deps)).toBe(1);
+    expect(await file.list()).toEqual([]);
+    expect(out()).toMatchObject({ base_url: HOST, revoked: false, removed: ["file"] });
+  });
+
+  it("with --format json, says nothing was removed when the keyring finds no secret and the record is kept", async () => {
+    await store.put(fakeLogin());
+    keyring.data.clear();
+    const h = logoutHarness();
+    const out = json(h);
+    expect(await logoutCommand({}, h.deps)).toBe(1);
+    expect(await file.list()).toHaveLength(1);
+    expect(out()).toMatchObject({ revoked: false, removed: [] });
+  });
+
+  it("with --format json, says only the keyring secret was removed when the record cannot be deleted", async () => {
+    await store.put(fakeLogin());
+    file.delete = async () => {
+      throw new Error("disk full");
+    };
+    const h = logoutHarness();
+    const out = json(h);
+    expect(await logoutCommand({}, h.deps)).toBe(1);
+    expect(keyring.data.size).toBe(0);
+    expect(out()).toMatchObject({ removed: ["keyring"] });
   });
 
   // Switched off is not broken: rerunning without GXY_NO_KEYRING removes both, so removing only

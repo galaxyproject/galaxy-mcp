@@ -135,14 +135,16 @@ describe("discover", () => {
     expect(galaxy.requestsTo("/oauth/device_authorization")).toHaveLength(0);
   });
 
-  it("is a network error, naming the CA setting and not the proxy, when nothing is listening", async () => {
+  it("is a network error, naming neither the CA setting nor the proxy, when nothing is listening", async () => {
     const dead = await startFakeGalaxy();
     const deadUrl = dead.baseUrl as BaseUrl;
     await dead.close();
     const e = await authErrorOf(discover(deadUrl));
     expect(e.kind).toBe("network");
     expect(e.message).not.toContain("NODE_USE_ENV_PROXY");
-    expect(e.message).toContain("NODE_EXTRA_CA_CERTS");
+    // A refused connection is not a certificate problem, so the CA advice would only mislead.
+    expect(e.message).not.toContain("NODE_EXTRA_CA_CERTS");
+    expect(e.message).toBe(`Could not reach ${deadUrl}: connect ECONNREFUSED ${deadUrl.slice(7)}.`);
     // Nothing answered, so the proxy hint fits.
     expect(wasAnswered(e)).toBe(false);
     expect(answeredStatus(e)).toBeUndefined();
@@ -296,7 +298,9 @@ describe("device login", () => {
     const server = await discover(url());
     const pending = await server.startDeviceLogin();
     galaxy.approve(pending.userCode, { expiresIn: 0 });
-    expect((await authErrorOf(pending.waitForApproval())).message).toContain("unusable expires_in");
+    expect((await authErrorOf(pending.waitForApproval())).message).toContain(
+      "sent a login token that gxy can't use: its expiry time is missing or invalid.",
+    );
   });
 
   it("refuses an expires_in that is not a number", async () => {
@@ -845,26 +849,43 @@ describe("a token that is issued but cannot be used", () => {
     return { e, revocations: galaxy.requestsTo("/oauth/revoke") };
   }
 
-  const bad: [what: string, approval: Approval][] = [
-    ["an unknown token_type", { tokenResponse: { token_type: "mac" } }],
-    ["a non-numeric expires_in", { tokenResponse: { expires_in: "abc" } }],
-    ["whitespace in the token", { accessToken: "tok en" }],
+  const bad: [what: string, approval: Approval, why: string][] = [
+    [
+      "an unknown token_type",
+      { tokenResponse: { token_type: "mac" } },
+      "its token type is not one gxy supports",
+    ],
+    [
+      "a non-numeric expires_in",
+      { tokenResponse: { expires_in: "abc" } },
+      "its expiry time is missing or invalid",
+    ],
+    [
+      "whitespace in the token",
+      { accessToken: "tok en" },
+      "the access token has spaces or characters gxy cannot store",
+    ],
   ];
 
-  it.each(bad)("with %s is revoked, then refused as a protocol error", async (_what, approval) => {
-    const { e, revocations } = await refused({ approval });
-    const token = approval.accessToken ?? TOKEN;
-    expect(e).toBeInstanceOf(RefusedTokenError);
-    expect(e).toBeInstanceOf(AuthError);
-    expect(e.name).toBe("RefusedTokenError");
-    expect(e.kind).toBe("protocol");
-    expect(e.message).toContain("The token was revoked.");
-    expect(revocations).toHaveLength(1);
-    expect(revocations[0]!.form.token).toBe(token);
-    expect(galaxy.isTokenValid(token)).toBe(false);
-    expect(e.cause).toBeUndefined();
-    expectNoSecrets(e, [token, ...galaxy.deviceCodes()]);
-  });
+  it.each(bad)(
+    "with %s is revoked, then refused as a protocol error",
+    async (_what, approval, why) => {
+      const { e, revocations } = await refused({ approval });
+      const token = approval.accessToken ?? TOKEN;
+      expect(e).toBeInstanceOf(RefusedTokenError);
+      expect(e).toBeInstanceOf(AuthError);
+      expect(e.name).toBe("RefusedTokenError");
+      expect(e.kind).toBe("protocol");
+      expect(e.message).toBe(
+        `${galaxy.baseUrl} sent a login token that gxy can't use: ${why}. The token was revoked and nothing was saved.`,
+      );
+      expect(revocations).toHaveLength(1);
+      expect(revocations[0]!.form.token).toBe(token);
+      expect(galaxy.isTokenValid(token)).toBe(false);
+      expect(e.cause).toBeUndefined();
+      expectNoSecrets(e, [token, ...galaxy.deviceCodes()]);
+    },
+  );
 
   // RFC 6749 §5.1: the response may carry a refresh token, and RFC 7009 §2 says servers MUST
   // support revoking it. It could mint a new access token, so it is taken back as well.
@@ -877,7 +898,7 @@ describe("a token that is issued but cannot be used", () => {
     it("revokes both, each with its own hint, and shows neither", async () => {
       const { e, revocations } = await refused({ approval });
       expect(e.kind).toBe("protocol");
-      expect(e.message).toContain("Both tokens were revoked.");
+      expect(e.message).toContain("Both tokens were revoked and nothing was saved.");
       expect(revocations.map((r) => [r.form.token, r.form.token_type_hint])).toEqual(
         expect.arrayContaining([
           [TOKEN, "access_token"],
@@ -916,7 +937,7 @@ describe("a token that is issued but cannot be used", () => {
         approval: { tokenResponse: { token_type: "mac", refresh_token: value } },
       });
       // A non-string refresh token is a bad response too, and is refused the same way.
-      expect(e.message).toContain("The token was revoked.");
+      expect(e.message).toContain("The token was revoked and nothing was saved.");
       expect(revocations).toHaveLength(1);
       expect(revocations[0]!.form.token).toBe(TOKEN);
     });
@@ -925,7 +946,7 @@ describe("a token that is issued but cannot be used", () => {
       const { e, revocations } = await refused({
         approval: { accessToken: "tok en", tokenResponse: { refresh_token: REFRESH } },
       });
-      expect(e.message).toContain("Both tokens were revoked.");
+      expect(e.message).toContain("Both tokens were revoked and nothing was saved.");
       expect(revocations).toHaveLength(2);
       expectNoSecrets(e, ["tok en", REFRESH, ...galaxy.deviceCodes()]);
     });
@@ -976,7 +997,7 @@ describe("a token that is issued but cannot be used", () => {
     const e = await authErrorOf(pending.waitForApproval(ctrlC.signal));
     expect(ctrlC.signal.aborted).toBe(true);
     expect(e.kind).toBe("protocol");
-    expect(e.message).toContain("The token was revoked.");
+    expect(e.message).toContain("The token was revoked and nothing was saved.");
     expect(galaxy.isTokenValid(TOKEN)).toBe(false);
   });
 
@@ -1037,7 +1058,7 @@ describe("a token that is issued but cannot be used", () => {
       const revocations = galaxy.requestsTo("/oauth/revoke");
       expect(e).toBeInstanceOf(RefusedTokenError);
       expect(e.kind).toBe("protocol");
-      expect(e.message).toContain("Both tokens were revoked.");
+      expect(e.message).toContain("Both tokens were revoked and nothing was saved.");
       expect(revocations.map((r) => [r.form.token, r.form.token_type_hint])).toEqual(
         expect.arrayContaining([
           [TOKEN, "access_token"],
@@ -1060,7 +1081,7 @@ describe("a token that is issued but cannot be used", () => {
       });
       const e = await authErrorOf(pending.waitForApproval());
       expect(e).toBeInstanceOf(RefusedTokenError);
-      expect(e.message).toContain("The token was revoked.");
+      expect(e.message).toContain("The token was revoked and nothing was saved.");
       expect(galaxy.requestsTo("/oauth/revoke")).toHaveLength(1);
       expect(galaxy.isTokenValid(TOKEN)).toBe(false);
       expectNoSecrets(e, [TOKEN, ...galaxy.deviceCodes()]);

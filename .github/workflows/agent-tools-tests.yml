@@ -70,6 +70,11 @@ jobs:
       - name: Format check (Prettier)
         run: pnpm format:check
 
+      # The completion tests run the generated scripts in real shells and skip a shell that
+      # is not installed. ubuntu-latest has bash and pwsh, but not zsh or fish.
+      - name: Install zsh and fish
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh fish
+
       - name: Test
         run: pnpm -r test
 

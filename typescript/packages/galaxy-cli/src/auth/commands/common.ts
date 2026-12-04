@@ -1,8 +1,10 @@
 import { exitCodeForAuthError, EX_SOFTWARE } from "../../exit";
+import { colourEnabled, paintMarks } from "../marks";
 import { describeExpiry, isExpired } from "../expiry";
 import { NoHostError } from "../host";
 import { wasAnswered } from "../network";
-import { fileAccessPhrase } from "../paths";
+import { keyringService } from "../keyring-store";
+import { fileAccessPhrase, hostsFile, tildePath } from "../paths";
 import { sanitize } from "../sanitize";
 import {
   AuthError,
@@ -14,6 +16,14 @@ import {
 
 export { sanitize };
 
+/** What `--format` may be, as the operations list it. */
+export const FORMATS = ["table", "json", "text"] as const;
+
+/** Whether a command should print its result as JSON: its own `--json`, or the global `--format json`. */
+export function wantsJson(deps: AuthDeps, flag?: boolean): boolean {
+  return flag === true || deps.format === "json";
+}
+
 const PROXY_VARS = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY"] as const;
 
 /**
@@ -21,13 +31,24 @@ const PROXY_VARS = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "A
  * process started, so with one set and the flag off a failure to reach the server is probably the
  * proxy being ignored (not one where the server answered: `markAnswered`). Names the variable, never its value: a proxy URL can carry credentials.
  */
-function proxyHint(env: AuthDeps["env"]): string | undefined {
+export function proxyHint(env: AuthDeps["env"]): string | undefined {
   if (env.NODE_USE_ENV_PROXY === "1") return undefined;
   const name = PROXY_VARS.find((v) => env[v]);
   return (
     name &&
     `${name} is set, but Node ignores it unless NODE_USE_ENV_PROXY=1 is also set (Node 22.21+ or 24+).`
   );
+}
+
+/**
+ * The message that ends a failed command, marked `✗` on its first line, with the lines after it
+ * (a hint on what to do instead) indented to line up under the text. The mark is added here, once,
+ * and not in each message, so `AuthError.message` stays plain. `first` is false for a block that
+ * carries on a message already printed, which is indented throughout.
+ */
+function failureBlock(text: string, first = true): string {
+  const lines = text.split("\n").map((line, i) => (i === 0 && first ? `✗ ${line}` : `  ${line}`));
+  return `${lines.join("\n")}\n`;
 }
 
 /**
@@ -40,14 +61,21 @@ function proxyHint(env: AuthDeps["env"]): string | undefined {
  * person typed or a server did, so it is 70 (EX_SOFTWARE).
  */
 export function fail(deps: AuthDeps, e: unknown): number {
+  deps.debug?.error(e);
+  const colour = colourEnabled(deps.io.stderr, deps.env);
+  const write = (block: string) => {
+    deps.io.stderr.write(paintMarks(block, colour));
+  };
   if (e instanceof AuthError) {
-    deps.io.stderr.write(`${sanitize(e.message, { keepNewlines: true })}\n`);
+    write(failureBlock(sanitize(e.message, { keepNewlines: true })));
     const hint = e.kind === "network" && !wasAnswered(e) ? proxyHint(deps.env) : undefined;
-    if (hint) deps.io.stderr.write(`${sanitize(hint)}\n`);
+    if (hint) write(failureBlock(sanitize(hint), false));
     return exitCodeForAuthError(e.kind);
   }
-  deps.io.stderr.write(
-    `Unexpected error: ${sanitize(e instanceof Error ? e.message : String(e), { keepNewlines: true })}\n`,
+  write(
+    failureBlock(
+      `Unexpected error: ${sanitize(e instanceof Error ? e.message : String(e), { keepNewlines: true })}`,
+    ),
   );
   return EX_SOFTWARE;
 }
@@ -87,10 +115,21 @@ export function maskToken(token: string): string {
   return token.length > 12 ? `${"*".repeat(8)}${token.slice(-4)}` : "*".repeat(8);
 }
 
-export function describeStorage(kind: StorageKind, dir?: string): string {
+/**
+ * Where a login is kept, for `status` and `doctor`: the file by its path (`~/…` under the home
+ * directory), or the keyring by the entry's service name (`gxy:<url>`), so a person can find it.
+ * `platform` is the machine's, unless a caller (doctor) holds its own to be judged by.
+ */
+export function describeStorage(
+  kind: StorageKind,
+  baseUrl: BaseUrl,
+  dir: string,
+  home: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
   return kind === "keyring"
-    ? "system keyring"
-    : `plaintext file (${dir === undefined ? "readable only by you" : fileAccessPhrase(dir)})`;
+    ? `system keyring (${keyringService(baseUrl)})`
+    : `plaintext file ${tildePath(hostsFile(dir), home)} (${fileAccessPhrase(dir, platform, home)})`;
 }
 
 /**
@@ -108,7 +147,7 @@ export async function requireLogin(deps: AuthDeps, explicitHost?: string): Promi
     if (e instanceof NoHostError)
       throw new AuthError(
         "not_logged_in",
-        `Not logged in; run ${deps.commandName} auth login --host <url>`,
+        `Not logged in. Run: ${deps.commandName} auth login --host <url>`,
         { cause: e },
       );
     throw e;

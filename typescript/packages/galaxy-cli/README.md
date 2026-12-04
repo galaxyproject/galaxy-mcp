@@ -230,6 +230,34 @@ exits non-zero.
 | `GXY_CONFIG_DIR` | Where `hosts.yml` lives (see above). A relative path is ignored, so the file does not follow the working directory |
 | `GXY_OAUTH_CLIENT_ID` | The OAuth client id presented to the Galaxy during login (default `galaxy-cli`), for a Galaxy that registers clients by name |
 | `GXY_NO_KEYRING` | `1` never touches the system keyring: tokens go to `hosts.yml`, with a warning. Use it on a box whose keyring is broken or locked, to skip the wait. A login already stored in the keyring then cannot be read (`auth token` exits 77, `auth status` shows "token unavailable"), and `auth login` and `auth logout` for it refuse (exit 64) until you rerun them without `GXY_NO_KEYRING` |
+| `GXY_DEBUG` | Any value but empty, `0` or `false` turns on a trace of `gxy auth` on stderr (see below). `GXY_DEBUG=api` also names each response's headers |
+| `GXY_NO_PROGRESS` | Set to anything but empty or `0`, `auth login` does not redraw the approval countdown in place, even on a terminal, and prints the `Still waiting for approval` reminders instead (for a screen reader, or a terminal that keeps every redraw). `CI` set to anything but empty, `0` or `false` does the same |
+| `NO_COLOR` | Set to anything but empty, the `✓`, `!` and `✗` marks are not coloured ([no-color.org](https://no-color.org)). It beats `CLICOLOR_FORCE` |
+| `CLICOLOR`, `CLICOLOR_FORCE` | `CLICOLOR=0` turns the colour off. `CLICOLOR_FORCE` set to anything but empty or `0` turns it on even when stderr is not a terminal. Without either, the marks are coloured only on a terminal whose `TERM` is not `dumb` |
+
+#### Debugging with `GXY_DEBUG`
+
+`GXY_DEBUG=1 gxy auth login --host https://galaxy.example.org` prints, on stderr, one line for each
+thing `auth` does, each starting `[debug +123ms]` (the milliseconds since the command began), so
+`2>debug.log` collects them and stdout stays what a script expects (`gxy auth token` still prints
+only the token). It shows:
+
+- each HTTP request: the method, the URL without its query, the status, the time taken, and the
+  `content-type` and `content-length` the response gave (with `GXY_DEBUG=api`, also the names of its
+  headers); for a form, the names of its fields. Where a redirect points, and `Retry-After`, are shown;
+- the OAuth flow: what discovery found, the poll interval, the outcome of each poll (`authorization_pending`,
+  `slow_down`, `HTTP 503`), how long it will back off, and why a token was refused;
+- storage: where the config directory is, which backend a login went to and why, the name and time
+  of each keyring call and when one timed out, and the path of each file read or written;
+- an error's kind (`AuthError kind=network`) and the class names and codes down its causes.
+
+It never shows a secret. No request or response body is read or printed, no header's value, and no
+form field's value; only their names. As well, each line is scrubbed before it is written: the
+device code, every token the server issues, the key you paste and anything the keyring returns are
+masked (also URL-encoded, JSON-escaped or base64-encoded), and so is anything shaped like a Galaxy
+API key (32 or more hex digits), a JWT or a `Bearer` credential. The output is therefore safe to
+paste into an issue, but read the URLs first: they name your Galaxy server, and the file paths name
+your home directory (shown as `~`). With it on, the approval countdown is printed as lines, as with `GXY_NO_PROGRESS`, so that the trace is not drawn over.
 
 Behind a proxy, set `NODE_USE_ENV_PROXY=1` along with `HTTPS_PROXY` (and `NO_PROXY` for a Galaxy on
 your own network). Node's `fetch` ignores the proxy variables without it, and reads it only at
@@ -242,6 +270,53 @@ switch off certificate checks.
 ```bash
 printf %s "$KEY" | NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://proxy.example.org:3128 NO_PROXY=localhost gxy auth login --host https://galaxy.example.org --with-token
 ```
+
+### What you see while it works
+
+Every line `gxy auth` prints for a person goes to stderr, and starts with a mark you can scan for:
+`✓` for something finished (`✓ Logged in to https://galaxy.example.org as ada`, `✓ Approved.`),
+`!` for something to notice (a retry, a warning, a token kept in plain text) and `✗` for the failure
+that ends a command, whose follow-on lines are indented under it. A wait has no mark and ends with
+`…`. Only the mark is coloured (green, yellow, red), and only on a terminal; see the variables below.
+
+Whenever `gxy` is waiting, it says what for, how long it will wait at most, and what happens next,
+and it does not go quiet for more than about five seconds:
+
+- **Approval.** `Waiting for approval (code expires in 9:59)…` counts down in place on a terminal.
+  In a log, a pipe or with `GXY_NO_PROGRESS` it is printed once, with
+  `Still waiting for approval (code expires in 5:00)…` at 5:00 and 1:00 left. Approval ends it with
+  `✓ Approved.`, before the check of the token and the keyring that follow.
+- **A poll that fails** (a 5xx or 429, a timeout, no connection) gets one line before the wait for
+  the next try: `! http://127.0.0.1:41303 answered 503; trying again in 8 s (3 of 10).` After ten in a
+  row `login` gives up with the same message and exit code as before. The first answer afterwards is
+  `✓ http://127.0.0.1:41303 is answering again.`
+- **`slow_down`.** `Galaxy asked gxy to poll less often; now checking every 10 s.`
+- **A slow request.** One that has not answered after 5 seconds gets
+  `Still waiting for http://127.0.0.1:44725 to answer (gives up after 30 s)…`, with the limit that
+  request really has (30 s for the OAuth requests, 15 s for the check of a key).
+- **The keyring.** `Waiting for the system keyring; unlock it if asked (gives up after 60 s)…`
+
+A path under your home directory is shown as `~/…`. `gxy auth status` says where each login is kept
+(`Storage  plaintext file ~/.config/gxy/hosts.yml (readable only by you)`, or
+`Storage  system keyring (gxy:https://galaxy.example.org)`), and `logout` says what it removed it from.
+
+### `--format json` for `gxy auth`
+
+The global `--format` (`table`, `json` or `text`) applies to `gxy auth` where a command has a result.
+Anything else is refused with exit 64 before the command runs. With `--format json`, stdout carries
+one JSON object (or list) and stderr is unchanged: a login still shows its code and its waits, and
+a failure is still the `✗` line on stderr with the same exit code, with nothing on stdout.
+
+| Command | `--format json` |
+| --- | --- |
+| `status` | the same as `--json` (a list; exits 0 once it is printed) |
+| `token` | the same as `--json`: `{"version":1,"base_url":…,"token":…,"token_type":"x-api-key","expires_at":…}` |
+| `env` | `{"GALAXY_URL":…,"GALAXY_API_KEY":…}` instead of shell syntax (`--shell` is then unused) |
+| `headers` | no change: it is always JSON |
+| `login` | on success, `{"base_url":…,"username":…,"is_admin":…,"storage":"keyring"\|"file","method":"device"\|"pasted","scopes":[…],"expires_at":…}`. Never the token |
+| `logout` | `{"base_url":…,"revoked":true\|false\|null,"removed":["keyring","file"],"warnings":[…]}`; `revoked` is true when the server revoked the token, false when it should have been and was not (the server was unreachable, offers no revocation, or the stored token could not be read), and null when there was nothing to revoke (a pasted key, which is never revoked, or a device token that had already expired); `removed` lists what was actually removed, which on a failed delete (exit 1) can be only `["file"]` (the keyring would not confirm the secret is gone), only `["keyring"]`, or `[]` |
+
+`table` and `text` are today's human output.
 
 ### Keeping tokens away from agents
 
@@ -290,6 +365,107 @@ headers` prints the token only for the stored login of that very Galaxy. Without
 refuses (exit 77) rather than fall back to the only stored login, which would hand that token to
 whichever server asked. `--host` may agree with the server but never stands in for it, and
 `--profile` does not apply. Use `gxy auth token` to print a token yourself.
+
+## Using gxy from coding agents
+
+`gxy skill` prints a skill file (a `SKILL.md`, the open [Agent Skills](https://agentskills.io/specification)
+format) that teaches a coding agent how to use `gxy` well: logging in without handling keys, `--format json`,
+what each exit code means, how to wait for jobs, which operations change things, and treating Galaxy's
+content as data rather than instructions. It ends with every command, built from the installed
+program, so it cannot list one that does not exist.
+
+```bash
+gxy skill --out .claude/skills     # project: .claude/skills/gxy/SKILL.md, for Claude Code
+gxy skill --out ~/.claude/skills   # you, in every project
+gxy skill --out .agents/skills     # Codex and Cursor read this one (Cursor reads .claude/skills too)
+gxy skill > SKILL.md               # or print it and put it wherever your agent looks
+```
+
+`--out <dir>` writes `<dir>/gxy/SKILL.md` (`<dir>/galaxy-cli/SKILL.md` if you ran `galaxy-cli`),
+creating the directories, and refuses to overwrite a file unless you add `--force` (which writes a temporary file
+and renames it over the old one, and still refuses a symbolic link at that path). For an agent
+without skills support, add a line to its `AGENTS.md` (or `CLAUDE.md`) telling it to read that file
+before working with Galaxy.
+
+The file records the `gxy` version it came from. After upgrading `gxy`, run the command again. It
+makes no network request and reads no credentials, so it is safe to run anywhere.
+
+## Shell completion
+
+`gxy completion <shell>` prints a script that adds TAB completion of `gxy` to bash, zsh, fish or
+PowerShell. It completes commands (including `auth`'s), long flags, and the values of flags that take
+a fixed set (`--format table|json|text`, `get_history_contents --order`), and then file names for the
+flags that take a path and for `--inputs @file.json`. It offers nothing for free text such as ids and names.
+
+Install it once. For `galaxy-cli`, put that name where `gxy` is: each script completes the program
+that printed it.
+
+| Shell | Install |
+| --- | --- |
+| bash (4 or later) | `source <(gxy completion bash)` in `~/.bashrc`, or `gxy completion bash > ~/.local/share/bash-completion/completions/gxy` with the bash-completion package |
+| zsh | `gxy completion zsh > "${fpath[1]}/_gxy"` and start a new shell (completion must be on: `autoload -U compinit; compinit` in `~/.zshrc`), or `source <(gxy completion zsh)` in `~/.zshrc` after `compinit` |
+| fish | `gxy completion fish > ~/.config/fish/completions/gxy.fish` |
+| PowerShell | `gxy completion powershell \| Out-String \| Invoke-Expression` in your profile (`$PROFILE`) |
+
+The script doesn't list the commands. Each TAB runs `gxy __complete`, a hidden command that reads
+the command tree and prints the matches, so a new operation or flag completes after an upgrade with
+nothing to regenerate. It starts Node, so a TAB takes about 70 to 90 ms; it never reads your
+logins or calls Galaxy. An unknown shell is a usage error (exit 64).
+
+`--inputs @file.json` completes the file name in every shell, with one catch in PowerShell, which
+reads a bare `@name` as a splat and offers variable names instead. There, type the value in quotes
+(`--inputs '@in` then TAB), or with an equals sign (`--inputs=@in`); both work for any path. An
+unquoted `@data/in` works too, but not `@./x`, `@../x`, `@~/x` or `@/x`, because PowerShell drops the
+`@` before the script sees the word. A name with a space in it, or one that is a bare `@name`, is
+offered in quotes.
+
+## Troubleshooting: gxy doctor
+
+`gxy doctor` checks your setup and says how to fix each problem, like `brew doctor` or `flutter
+doctor`. It makes one line per check on stderr, a `Fix:` under each warning or failure, and a
+summary (abridged here):
+
+```text
+✓ Node.js: v22.20.0 on linux x64 (needs >=22.19)
+✓ Configuration: https://usegalaxy.example.org (from the only stored login); key from stored login
+! Key precedence: GALAXY_API_KEY (exported in your environment) is used instead of your stored login for usegalaxy.example.org
+  Fix: Unset GALAXY_API_KEY to use the stored login, or leave it set if you meant to use that key instead.
+✓ Galaxy: Galaxy 26.1.0 at https://usegalaxy.example.org, answered in 143 ms
+✗ Login: Galaxy did not accept the GALAXY_API_KEY
+  Fix: Check GALAXY_API_KEY, or unset it to use a stored login. Make a new key in Galaxy: ...
+7 checks, 1 warning, 1 problem
+```
+
+What it checks, each on its own and with a time limit, so one that fails or hangs does not stop the
+rest:
+
+| Check (`--json` id)                | What it looks at                                                                                          |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Node.js (`node`)                   | The running Node against `engines` (>=22.19), and the platform.                                           |
+| Configuration (`config`)           | Which Galaxy and which key an operation would use, and where each came from, by the order under [Which key and which Galaxy an operation uses](#which-key-and-which-galaxy-an-operation-uses). Extra lines when an exported `GALAXY_API_KEY` or `--api-key` or `--profile` key shadows a stored login (`config.shadowed-login`), when a `.env` is used (`config.dotenv`), and for the deprecated `--api-key` (`config.api-key-flag`). |
+| Stored logins (`logins`)           | Each login's Galaxy, storage, method and expiry; a warning for one that has expired or expires within 24 hours, or whose token cannot be read from the keyring (on Linux it first checks whether the keyring is locked and does not read a locked one; if it cannot tell, it waits at most 5 s for the keyring, which may show its own unlock prompt, and carries on without it). `GXY_NO_KEYRING` is respected. |
+| Credential file (`credential-file`) | Whether `hosts.yml` and its directory are private to you. Unlike other commands, `doctor` does not tighten a loose mode: it tells you the `chmod`. |
+| Galaxy (`reach`)                   | `GET /api/version` with no key: the version, the round trip, and TLS, proxy and redirect problems, using the same wording as `auth login`. Plain `http://` to another machine is a warning (it is fine for one on this machine). |
+| Clock (`clock`)                    | The Galaxy's `Date` header against your clock; more than 60 s apart is a warning, since token expiry and TLS depend on it. |
+| Login (`login`)                    | `GET /api/users/current` with the key the configuration chose, reporting the username and never the key. For plain `http://` to another machine it sends nothing, and warns that your `gxy` commands would send the key unencrypted. |
+
+`gxy doctor` checks the Galaxy that operations would use. With none chosen (several logins stored and
+no `--url` or `GALAXY_URL`), it checks each stored login. `--host <url>` checks that one instead; with
+several to check, the ids are suffixed with the host (`reach:usegalaxy.example.org`).
+
+- **Exit code.** 0 when no check fails (warnings are allowed), 1 when any does, 64 for a `--host` that
+  is not an address, 130 for Ctrl-C.
+- **`--json`.** Prints an array of `{id, status, summary, detail?, fix?}` to stdout, where `status` is
+  `ok`, `warn`, `fail` or `skip`. The exit code is the same.
+- **Read only.** It writes nothing, repairs nothing, logs in to nothing and asks you nothing. On Linux
+  a locked system keyring is not read, so no unlock prompt appears: `doctor` says it is locked. Where it
+  cannot tell (no `busctl`, say), the keyring may show its own unlock prompt while `doctor` reads a
+  token, but `doctor` does not wait for an answer past 5 s: it says the keyring did not answer, and goes on. Each
+  token is read once per run.
+- **Safe to paste.** The output is fit for a public issue apart from the Galaxy URL: it never prints
+  a key, token or `Authorization` header (every key it handled is also scrubbed from the text,
+  including base64 forms), and paths under your home show as `~/…`. A Galaxy URL's credentials and
+  query are left out too.
 
 ## Documentation
 

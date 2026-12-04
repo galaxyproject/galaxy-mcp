@@ -1,7 +1,11 @@
+import { homedir } from "node:os";
 import { withDeadline } from "../abort";
 import { checkExpiry, formatExpiry } from "../expiry";
-import { AuthError, type AuthDeps, type StoredLogin } from "../types";
-import { fail, hostOf, sanitize } from "./common";
+import { colourEnabled, paintMarks } from "../marks";
+import { keyringService } from "../keyring-store";
+import { configDir, hostsFile, tildePath } from "../paths";
+import { AuthError, removedBy, type AuthDeps, type StoredLogin } from "../types";
+import { fail, sanitize, wantsJson } from "./common";
 
 export interface LogoutOptions {
   host?: string;
@@ -45,12 +49,23 @@ function raceAbort(p: Promise<string | null>, signal: AbortSignal): Promise<stri
  * deleted, the token is reported as unrevoked, and the command ends with 130.
  */
 export async function logoutCommand(opts: LogoutOptions, deps: AuthDeps): Promise<number> {
+  const colour = colourEnabled(deps.io.stderr, deps.env);
+  // The notices a person is told (`! …`), kept for the JSON result as well.
+  const warnings: string[] = [];
   const err = (s: string) => {
-    deps.io.stderr.write(`${s}\n`);
+    if (s.startsWith("! ")) warnings.push(s.slice(2));
+    deps.io.stderr.write(`${paintMarks(s, colour)}\n`);
+  };
+  /** With `--format json`, the one result object on stdout; the lines above stay on stderr. */
+  const result = (baseUrl: string, revoked: boolean | null, removed: string[]) => {
+    if (!wantsJson(deps)) return;
+    deps.io.stdout.write(
+      `${JSON.stringify({ base_url: baseUrl, revoked, removed, warnings: warnings.map((w) => sanitize(w)) })}\n`,
+    );
   };
   try {
     const baseUrl = await deps.resolveHost(opts.host);
-    const host = hostOf(baseUrl);
+    const host = baseUrl;
     // The record (no secret) decides whether there is anything to remove. Reading the token is
     // only needed to revoke it, and must not stand between the person and removing the record:
     // the keyring may be down or the secret gone, which is when cleaning up matters most.
@@ -60,6 +75,7 @@ export async function logoutCommand(opts: LogoutOptions, deps: AuthDeps): Promis
       // not "nothing to remove": `get` says so, and it ends here with its error rather than a 0.
       await deps.store.get(baseUrl);
       err(`Not logged in to ${host}; nothing to remove.`);
+      result(baseUrl, null, []);
       return 0;
     }
     let login: StoredLogin | null = null;
@@ -104,26 +120,37 @@ export async function logoutCommand(opts: LogoutOptions, deps: AuthDeps): Promis
     // too: a secret that may remain in the keyring is something the person must know.
     let deleteProblem: string | null = null;
     let removed = false;
+    // What the store says it had removed when it threw; nothing, if it says nothing.
+    let removedBeforeFailing: string[] = [];
     try {
       removed = await deps.store.delete(baseUrl);
     } catch (e) {
       // Refused before anything was removed (the keyring is switched off): a usage error, not a
       // half-done logout.
       if (e instanceof AuthError && e.kind === "usage") throw e;
+      removedBeforeFailing = [...removedBy(e)];
       deleteProblem = sanitize(e instanceof Error ? e.message : String(e), { keepNewlines: true });
     }
     // Another logout can remove the entry between the list and here; then there is nothing left
     // to report as removed.
     if (!removed && !deleteProblem) {
       err(`Not logged in to ${host}; nothing to remove.`);
+      result(baseUrl, null, []);
       return 0;
     }
 
+    // Where it was removed from: the file always (every login has its record there), and for a
+    // login whose token was in the keyring, the keyring entry too.
+    const file = tildePath(hostsFile(configDir(deps.env, homedir())), homedir());
+    const removedFrom =
+      summary.storage === "keyring"
+        ? `the system keyring (${keyringService(baseUrl)}) and ${file}`
+        : file;
     // The removal line says what happened to the stored login: a tick only when it is gone.
     const removal = (what: string) =>
       deleteProblem
         ? `! Could not remove the stored ${what} for ${host}.`
-        : `✓ Removed the stored ${what} for ${host}`;
+        : `✓ Removed the stored ${what} for ${host} from ${removedFrom}`;
     if (summary.method === "pasted") {
       err(removal("API key"));
       err(
@@ -143,12 +170,18 @@ export async function logoutCommand(opts: LogoutOptions, deps: AuthDeps): Promis
         );
       }
     }
+    // `revoked` is true when the server revoked it, false when it had to be and was not (or could
+    // not be), and null where there was nothing to revoke: a pasted key is never revoked, and an
+    // expired device token has nothing left to take back.
+    const revokedResult = summary.method === "pasted" || alreadyExpired ? null : revoked;
     if (deleteProblem) {
       // The secret may still be in the keyring, so this is a failure (1) even though the record
       // is gone.
       err(`! ${deleteProblem}`);
+      result(baseUrl, revokedResult, removedBeforeFailing);
       return 1;
     }
+    result(baseUrl, revokedResult, summary.storage === "keyring" ? ["keyring", "file"] : ["file"]);
     return interrupted() ? EX_INTERRUPTED : 0;
   } catch (e) {
     return fail(deps, e);
