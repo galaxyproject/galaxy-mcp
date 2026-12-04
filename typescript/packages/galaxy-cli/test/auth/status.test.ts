@@ -9,7 +9,7 @@ import { createWhoami } from "../../src/auth/whoami";
 import { normalizeBaseUrl } from "../../src/auth/base-url";
 import { AuthError } from "../../src/auth/types";
 import { describeKeyReport, keySourceFor, type GlobalFlags, type Sources } from "../../src/config";
-import { FAKE_TOKEN, HOST, OTHER, SOON, fakeLogin, harness, makeTokenUnreadable } from "./harness";
+import { FAKE_TOKEN, HOST, OTHER, fakeLogin, harness, makeTokenUnreadable } from "./harness";
 
 const expiredLogin = () => fakeLogin({ expiresAt: "2026-11-06T09:00:00.000Z" });
 const twoLogins = () =>
@@ -17,14 +17,14 @@ const twoLogins = () =>
 
 describe("auth status", () => {
   it("shows a live check, storage, method, scopes, time left and a masked token, on stderr", async () => {
-    const h = harness({ stored: [fakeLogin({ expiresAt: SOON })] });
+    const h = harness({ stored: [fakeLogin()] });
     expect(await statusCommand({}, h.deps)).toBe(0);
     expect(h.cap.out).toBe("");
-    expect(h.cap.err).toContain("dev.galaxy.example.org");
+    expect(h.cap.err).toContain("https://dev.galaxy.example.org");
     expect(h.cap.err).toContain("Logged in as aioue");
     expect(h.cap.err).toMatch(/Storage\s+system keyring/);
-    expect(h.cap.err).toMatch(/Method\s+pasted API key/);
-    expect(h.cap.err).toMatch(/Scopes\s+full access \(API key\)/);
+    expect(h.cap.err).toMatch(/Method\s+device login/);
+    expect(h.cap.err).toMatch(/Scopes\s+histories:read tools:run/);
     expect(h.cap.err).toMatch(/Expires\s+in 7h/);
     // The token is masked: only its last four characters show.
     expect(h.cap.err).not.toContain(FAKE_TOKEN);
@@ -42,7 +42,7 @@ describe("auth status", () => {
   });
 
   it("says 'no expiry' and 'pasted' for a pasted key", async () => {
-    const h = harness({ stored: [fakeLogin()] });
+    const h = harness({ stored: [fakeLogin({ method: "pasted", scopes: [], expiresAt: null })] });
     await statusCommand({}, h.deps);
     expect(h.cap.err).toMatch(/Expires\s+no expiry/);
     expect(h.cap.err).toMatch(/Method\s+pasted API key/);
@@ -51,13 +51,13 @@ describe("auth status", () => {
   it("lists every stored login, or just the one with --host", async () => {
     const all = twoLogins();
     await statusCommand({}, all.deps);
-    expect(all.cap.err).toContain("dev.galaxy.example.org");
-    expect(all.cap.err).toContain("other.example.org");
+    expect(all.cap.err).toContain("https://dev.galaxy.example.org");
+    expect(all.cap.err).toContain("https://other.example.org");
 
     const one = twoLogins();
     await statusCommand({ host: OTHER }, one.deps);
-    expect(one.cap.err).not.toContain("dev.galaxy.example.org");
-    expect(one.cap.err).toContain("other.example.org");
+    expect(one.cap.err).not.toContain("https://dev.galaxy.example.org");
+    expect(one.cap.err).toContain("https://other.example.org");
   });
 
   // An expiry the clock already shows needs no request to find out, so none is made: `whoamiCalls`
@@ -221,13 +221,13 @@ describe("auth status", () => {
   it("with nothing stored, says so and exits 77", async () => {
     const h = harness();
     expect(await statusCommand({}, h.deps)).toBe(77);
-    expect(h.cap.err).toContain("No stored logins");
+    expect(h.cap.err).toBe("Not logged in. Run: gxy auth login --host <url>\n");
   });
 
   it("with --host and no login for it, says so, names the login command, and exits 77", async () => {
     const h = harness({ stored: [fakeLogin()] });
     expect(await statusCommand({ host: OTHER }, h.deps)).toBe(77);
-    expect(h.cap.err).toContain("Not logged in to other.example.org");
+    expect(h.cap.err).toContain("Not logged in to https://other.example.org");
     expect(h.cap.err).toContain(`gxy auth login --host ${OTHER}`);
     expect(h.whoamiCalls).toEqual([]);
   });
@@ -267,7 +267,7 @@ describe("auth status", () => {
       const h = harness({ stored: [fakeLogin({ method: "pasted", scopes: [], expiresAt: null })] });
       h.knobs.whoami = { username: "root", isAdmin: true };
       await statusCommand({}, h.deps);
-      expect(h.cap.err).toContain("full admin rights on dev.galaxy.example.org");
+      expect(h.cap.err).toContain("full admin rights on https://dev.galaxy.example.org");
       expect(h.cap.err).toContain("no expiry");
     });
   });
@@ -282,7 +282,7 @@ describe("auth status", () => {
         return { username: "bob", isAdmin: false };
       };
       expect(await statusCommand({ timeoutMs: 50 }, h.deps)).toBe(1);
-      expect(h.cap.err).toMatch(/No answer from dev\.galaxy\.example\.org within/);
+      expect(h.cap.err).toMatch(/No answer from https:\/\/dev\.galaxy\.example\.org within/);
       expect(h.cap.err).toContain("Logged in as bob");
     });
 
@@ -305,7 +305,9 @@ describe("auth status", () => {
       answers.get(HOST)!({ username: "aioue" });
       expect(await p).toBe(0);
       const err = h.cap.err;
-      expect(err.indexOf("dev.galaxy.example.org")).toBeLessThan(err.indexOf("other.example.org"));
+      expect(err.indexOf("https://dev.galaxy.example.org")).toBeLessThan(
+        err.indexOf("https://other.example.org"),
+      );
       expect(err.indexOf("Logged in as aioue")).toBeLessThan(err.indexOf("Logged in as bob"));
     });
 
@@ -368,7 +370,7 @@ describe("auth status", () => {
         base_url: HOST,
         username: "aioue",
         storage: "keyring",
-        method: "pasted",
+        method: "device",
         status: "expired",
       });
       expect(h.cap.out).not.toContain(FAKE_TOKEN);
@@ -460,14 +462,14 @@ describe("auth status", () => {
         const h = twoLogins();
         makeTokenUnreadable(h, [HOST], how);
         expect(await statusCommand({}, h.deps)).toBe(1);
-        expect(h.cap.err).toContain("dev.galaxy.example.org");
+        expect(h.cap.err).toContain("https://dev.galaxy.example.org");
         expect(h.cap.err).toContain("token unavailable:");
         // No source is named for a token nobody can read, as an operation could not use it either.
         expect(h.cap.err).toContain(
           "Key used by operations: none (the stored token cannot be read)",
         );
         expect(h.cap.err).toContain("Key used by operations: stored login");
-        expect(h.cap.err).toContain("other.example.org");
+        expect(h.cap.err).toContain("https://other.example.org");
         expect(h.cap.err).toContain("Logged in as"); // the other host was still checked
         expect(h.whoamiCalls.map((c) => c.baseUrl)).toEqual([OTHER]);
       },

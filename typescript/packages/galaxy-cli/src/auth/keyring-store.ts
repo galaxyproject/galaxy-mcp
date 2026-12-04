@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import type { Debug } from "./debug";
 import type { BaseUrl } from "./types";
 
 /**
@@ -99,7 +100,7 @@ export const noKeyringBackend: KeyringBackend = {
  * (`gh:<hostname>`). The whole normalised URL rather than the host, so two path prefixes on one
  * host are two entries, as they are two keys in `hosts.yml`.
  */
-function keyringService(baseUrl: BaseUrl): string {
+export function keyringService(baseUrl: BaseUrl): string {
   return `gxy:${baseUrl}`;
 }
 
@@ -115,7 +116,8 @@ function keyringService(baseUrl: BaseUrl): string {
  * write may have created the item with an empty secret, and the retry replaces it (`set` creates
  * with replace=true), so no empty item is left.
  */
-const TRANSIENT_SESSION_ERROR = /Client public key size is invalid|Crypto error: Unpad Error|Can't find session/i;
+const TRANSIENT_SESSION_ERROR =
+  /Client public key size is invalid|Crypto error: Unpad Error|Can't find session/i;
 
 /**
  * `dbus-secret-service` gives every D-Bus call 2 s (`new_proxy`). A busy gnome-keyring can store
@@ -150,6 +152,8 @@ interface KeyringStoreOptions {
   /** Where the "waiting for the keyring" notice goes (stderr); none means no notice. */
   notify?: (message: string) => void;
   noticeAfterMs?: number;
+  /** The `GXY_DEBUG` trace: where a call timed out. (Each call's own line is `debugKeyring`'s, wrapped by `store.ts`.) */
+  debug?: Debug;
 }
 
 /**
@@ -246,6 +250,7 @@ export class KeyringStore {
 
   private async attempt<T>(what: string, fn: (o: CallOptions) => Promise<T>): Promise<T> {
     if (this.wedged) {
+      this.opts.debug?.log("keyring", `${what} skipped: an earlier call timed out`);
       throw new KeyringUnavailableError(
         `The system keyring did not answer earlier, so a ${what} was not tried.`,
         { timedOut: true },
@@ -260,7 +265,9 @@ export class KeyringStore {
       const notify = this.opts.notify;
       noticeTimer = setTimeout(() => {
         this.noticed = true;
-        notify("Waiting for the system keyring (unlock it if asked)...");
+        notify(
+          `Waiting for the system keyring; unlock it if asked (gives up after ${Math.round(timeoutMs / 1000)} s)…`,
+        );
       }, this.opts.noticeAfterMs ?? NOTICE_AFTER_MS);
     }
     try {
@@ -279,7 +286,10 @@ export class KeyringStore {
       return await Promise.race([run, timeout]);
     } catch (e) {
       if (e instanceof KeyringUnavailableError) {
-        if (e.timedOut) this.wedged = true;
+        if (e.timedOut) {
+          this.wedged = true;
+          this.opts.debug?.log("keyring", `${what} timed out (limit ${timeoutMs} ms)`);
+        }
         throw e;
       }
       throw new KeyringUnavailableError(
@@ -340,6 +350,7 @@ const CHILD_ENV_KEYS = [
   "SYSTEMROOT",
 ];
 
+// eslint-disable-next-line no-restricted-properties -- the default parameter is the real environment; callers pass `deps.env`
 export function childEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
   for (const k of CHILD_ENV_KEYS) if (source[k] !== undefined) out[k] = source[k];

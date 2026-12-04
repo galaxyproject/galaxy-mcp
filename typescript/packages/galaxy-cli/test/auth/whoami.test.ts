@@ -5,7 +5,8 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import { createWhoami, probeGalaxy } from "../../src/auth/whoami";
-import { wasAnswered } from "../../src/auth/network";
+import { discover } from "../../src/auth/oauth";
+import { answeredStatus, wasAnswered } from "../../src/auth/network";
 import { startFakeGalaxy, useFakeGalaxies, type FakeGalaxy } from "../support/fake-galaxy";
 import type { BaseUrl } from "../../src/auth/types";
 import { version } from "../../package.json";
@@ -108,6 +109,7 @@ describe("whoami", () => {
       galaxy.setUsersCurrentStatus(status);
       const e = await authErrorOf(createWhoami()(base(), "fake-token-xyz"));
       expect([e.kind, wasAnswered(e)], `HTTP ${status}`).toEqual(["network", true]);
+      expect(answeredStatus(e), `HTTP ${status}`).toBe(status);
     }
     const down = await authErrorOf(createWhoami(tlsFailure)(base(), "fake-token-xyz"));
     expect([down.kind, wasAnswered(down)]).toEqual(["network", false]);
@@ -256,14 +258,16 @@ describe("version probe before the token is sent", () => {
 });
 
 describe("network and TLS failures", () => {
-  it("an unreachable host is a network error naming the CA setting and not the proxy", async () => {
+  it("an unreachable host is a network error that names neither the CA setting nor the proxy", async () => {
     const dead = await startFakeGalaxy();
     const url = dead.baseUrl as BaseUrl;
     await dead.close();
     const e = await authErrorOf(probeGalaxy(url));
     expect(e.kind).toBe("network");
     expect(e.message).not.toContain("NODE_USE_ENV_PROXY");
-    expect(e.message).toContain("NODE_EXTRA_CA_CERTS");
+    // A refused connection has nothing to do with certificates, so the CA advice would mislead.
+    expect(e.message).not.toContain("NODE_EXTRA_CA_CERTS");
+    expect(e.message).toMatch(/^Could not reach http:\/\/127\.0\.0\.1:\d+: .*ECONNREFUSED.*\.$/);
   });
 
   it("a certificate failure in the version probe names NODE_EXTRA_CA_CERTS", async () => {
@@ -301,18 +305,57 @@ describe("network and TLS failures", () => {
   });
 });
 
-// So a Galaxy admin can tell `gxy` from other clients in their logs (user-agent.ts). The expected value is
+// So a Galaxy admin can tell `gxy` from a browser in their logs (user-agent.ts). The expected value is
 // built from package.json, not from the constant under test, so a change to the string's shape fails.
 describe("User-Agent", () => {
-  it("is gxy/<package version> (galaxy-cli) on whoami and the probe", async () => {
+  it("is gxy/<package version> (galaxy-cli) on whoami, the probe and every OAuth call", async () => {
     const token = galaxy.issueToken();
     await createWhoami()(base(), token);
+    const server = await discover(base());
+    const pending = await server.startDeviceLogin();
+    galaxy.approve(pending.userCode);
+    await pending.waitForApproval();
+    await server.revoke(token);
 
     const paths = galaxy.requests.map((r) => new URL(r.url, "http://x").pathname);
-    for (const expected of ["/api/version", "/api/users/current"]) {
+    for (const expected of [
+      "/api/version",
+      "/api/users/current",
+      "/oauth/device_authorization",
+      "/oauth/token",
+      "/oauth/revoke",
+    ]) {
       expect(paths).toContain(expected);
     }
     for (const r of galaxy.requests)
       expect(r.headers["user-agent"], r.url).toBe(`gxy/${version} (galaxy-cli)`);
+  });
+});
+
+// A request that has not answered after a few seconds is reported once, with the limit it has. The
+// thresholds are shortened here so the test runs in real time; the 5 s is tested with fake timers
+// in status-line.test.ts.
+describe("a slow answer", () => {
+  const slowFetch =
+    (ms: number): typeof fetch =>
+    async (input, init) => {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      return fetch(input, init);
+    };
+
+  it("is reported once for each request that is slow, with the limit the live check has", async () => {
+    const limits: number[] = [];
+    const whoami = createWhoami(slowFetch(150), 12_000, 40);
+    await whoami(base(), galaxy.issueToken(), undefined, { onSlowRequest: (l) => limits.push(l) });
+    // The version probe and the user lookup are two requests, and both were slow.
+    expect(limits).toEqual([12_000, 12_000]);
+  });
+
+  it("is not reported when the answers come quickly, and needs no hook", async () => {
+    const limits: number[] = [];
+    const whoami = createWhoami(undefined, 12_000, 5000);
+    await whoami(base(), galaxy.issueToken(), undefined, { onSlowRequest: (l) => limits.push(l) });
+    expect(limits).toEqual([]);
+    await createWhoami(slowFetch(80), 12_000, 20)(base(), galaxy.issueToken());
   });
 });

@@ -73,6 +73,35 @@ There is no OAuth on this server yet, so every caller acts with the configured
 The older HTTP+SSE transport the Python server also offers (`--transport sse`) is deprecated
 in MCP and not provided here.
 
+## Use as a library
+
+A program that builds the server itself, for example to serve it behind its own
+authentication, imports it instead of running the command:
+
+```ts
+import { createGalaxyContext } from "@galaxyproject/galaxy-ops";
+import { buildServer, createHttpHandler } from "@galaxyproject/galaxy-mcp";
+
+const handle = createHttpHandler({
+  path: "/mcp",
+  allowedHosts: new Set(["mcp.example.org"]),
+  allowedOrigins: new Set(),
+  newServer: (req) =>
+    buildServer(createGalaxyContext({ baseUrl: "https://usegalaxy.org", apiKey: keyFor(req) }), {
+      allowLocalFiles: false,
+    }),
+});
+```
+
+`buildServer` returns an MCP server for one Galaxy context, and `createHttpHandler` answers
+Streamable HTTP requests with the Host and Origin checks above. `newServer` is called once per
+request with that request, so an embedder can build the server for the caller its own
+authentication identified (`keyFor` above stands for that lookup). Turn away a caller it cannot
+identify with its own 401 before the request reaches the handler: a throw from `newServer` is
+answered with 500 and logged as a failure. The package also exports `startHttpServer`, `httpConfig`,
+`HttpStartupError`, `toolNames`, `toolAnnotations` and the `ALLOW_LOCAL_FILES_ENV` and `APPS_ENV`
+variable names, with their types.
+
 ## Cards (MCP Apps)
 
 With `GALAXY_MCP_APPS=1` the server also offers cards for
@@ -95,7 +124,9 @@ A card shows five rows, and Show more reveals rows it already holds before it fe
 Show less hides rows again, and Collapse leaves only the header with the card's scope and count. Rows
 open into their details within the card, and Full screen appears where the host offers it. A card is a
 self-contained page with no external resources. It reads only through tool calls the host relays,
-so it never holds a Galaxy credential. Hosts without MCP Apps just see the `show_*` tools' results.
+so it never holds a Galaxy credential, and the server declares that it may call only the reads it
+pages through; hosts that honour `_meta.ui.visibility` enforce this. Hosts
+without MCP Apps just see the `show_*` tools' results.
 
 ## Tool arguments
 

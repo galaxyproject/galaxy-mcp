@@ -7,7 +7,7 @@ import { describe, it, expect } from "vitest";
 import { tokenCommand } from "../../src/auth/commands/token";
 import { envCommand, quoteFor } from "../../src/auth/commands/env";
 import { headersCommand } from "../../src/auth/commands/headers";
-import { DAY, FAKE_TOKEN, HOST, OTHER, SOON, asHelperFor, fakeLogin, harness } from "./harness";
+import { DAY, FAKE_TOKEN, HOST, OTHER, asHelperFor, fakeLogin, harness } from "./harness";
 
 type H = ReturnType<typeof harness>;
 const commands: [string, (h: H) => Promise<number>][] = [
@@ -26,7 +26,7 @@ describe("auth token", () => {
   });
 
   it("--json prints the versioned object", async () => {
-    const h = harness({ stored: [fakeLogin({ expiresAt: SOON })] });
+    const h = harness({ stored: [fakeLogin()] });
     await tokenCommand({ json: true }, h.deps);
     expect(h.cap.out.endsWith("\n")).toBe(true);
     expect(JSON.parse(h.cap.out)).toEqual({
@@ -34,12 +34,12 @@ describe("auth token", () => {
       base_url: HOST,
       token: FAKE_TOKEN,
       token_type: "x-api-key",
-      expires_at: SOON,
+      expires_at: "2026-11-06T18:42:00.000Z",
     });
   });
 
   it("--json has expires_at null for a pasted key", async () => {
-    const h = harness({ stored: [fakeLogin()] });
+    const h = harness({ stored: [fakeLogin({ method: "pasted", expiresAt: null, scopes: [] })] });
     await tokenCommand({ json: true }, h.deps);
     expect((JSON.parse(h.cap.out) as { expires_at?: unknown }).expires_at).toBeNull();
   });
@@ -77,7 +77,10 @@ describe.each(commands)("%s when there is nothing to hand out", (_name, run) => 
     const h = harness();
     expect(await run(h)).toBe(77);
     expect(h.cap.out).toBe("");
-    expect(h.cap.err).toContain("gxy auth login --host");
+    // The same words as `status` says when nothing is stored (`headers` already knows its server).
+    expect(h.cap.err).toMatch(
+      /^✗ Not logged in(?: to \S+)?\. Run: gxy auth login --host (?:<url>|\S+)\n$/,
+    );
   });
 
   it("exits 77, as about to expire, for a login with under a minute left", async () => {
@@ -146,7 +149,8 @@ describe("auth env", () => {
   describe("quoting", () => {
     // `auth env` output is meant to be evaluated, so a real `sh` is the judge here: the expectation
     // comes from what sh makes of the quoting, not from the code that wrote it.
-    it("survives a real sh, whatever the value holds", () => {
+    // Windows has no `sh` on its PATH.
+    it.skipIf(process.platform === "win32")("survives a real sh, whatever the value holds", () => {
       const value = `it's "x" $HOME \`id\` \\ end`;
       expect(execFileSync("sh", ["-c", `printf %s ${quoteFor("sh", value)}`]).toString()).toBe(
         value,
