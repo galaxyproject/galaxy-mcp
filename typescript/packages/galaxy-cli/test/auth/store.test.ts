@@ -43,6 +43,7 @@ describe("storing a login", () => {
       expect(res.storage).toBe("file");
       expect(res.warning).toMatch(/No system keyring.*plain text/);
       expect(res.warning).toContain(file.path);
+      expect(res.fellBack).toBe(true);
       expect(await store.get(HOST)).toEqual({ ...fakeLogin(), storage: "file" });
     },
   );
@@ -142,6 +143,7 @@ describe("saying why the keyring was not used", () => {
   it("does not let the keyring's own text drive the terminal", async () => {
     kr.set = () => Promise.reject(new Error("locked\u001b[2J\u0007"));
     const w = (await store.put(fakeLogin())).warning ?? "";
+    // eslint-disable-next-line no-control-regex -- the assertion is that no control character is left
     expect(w).not.toMatch(/[\u0000-\u001f]/);
     expect(w).toContain("locked[2J");
   });
@@ -226,7 +228,9 @@ describe("replacing a login", () => {
       await store.put(fakeLogin());
       const before = await readFile(file.path, "utf8");
       const off = new CombinedStore(file, new KeyringStore(noKeyringBackend, 50));
-      const err = (await off.put(fakeLogin({ token: SECOND_TOKEN }), { insecureStorage }).catch((e: unknown) => e)) as Error;
+      const err = (await off
+        .put(fakeLogin({ token: SECOND_TOKEN }), { insecureStorage })
+        .catch((e: unknown) => e)) as Error;
       expect(err).toMatchObject({ kind: "usage" });
       expect(err.message).toBe(
         `The login for ${HOST} (user aioue) keeps its token in the system keyring, which GXY_NO_KEYRING switches off, so nothing was stored: replacing it now would leave that token behind. Rerun without GXY_NO_KEYRING.`,
@@ -251,6 +255,19 @@ describe("replacing a login", () => {
     expect(put.storage).toBe("file");
     expect(put.warning).toMatch(/^The earlier token for .* may still be in the system keyring/);
     expect(put.warning).not.toMatch(/plain text/);
+    // Not the fallback's warning, so it does not say where the new token went.
+    expect(put.fellBack).toBeUndefined();
+  });
+
+  it("returns the leftover warning without fellBack when the new token landed in the keyring", async () => {
+    await store.put(fakeLogin());
+    kr.mode = "undeletable";
+    const put = await store.put(fakeLogin({ username: "bob", token: SECOND_TOKEN }));
+    expect(put.storage).toBe("keyring");
+    expect(put.warning).toMatch(
+      /^The earlier token for .* \(user aioue\) may still be in the system keyring/,
+    );
+    expect(put.fellBack).toBeUndefined();
   });
 
   it("removes the old keyring entry when the username changes", async () => {

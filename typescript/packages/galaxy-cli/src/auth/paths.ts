@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { isAbsolute, join, win32 } from "node:path";
+import { isAbsolute, join, posix, win32 } from "node:path";
 
 /**
  * Where `gxy` keeps its files: `$GXY_CONFIG_DIR`, else `$XDG_CONFIG_HOME/gxy`, else
@@ -17,6 +17,33 @@ export function configDir(env: Record<string, string | undefined>, home: string)
   const xdg = env.XDG_CONFIG_HOME;
   if (xdg && isAbsolute(xdg)) return join(xdg, "gxy");
   return join(home, ".config", "gxy");
+}
+
+/** The credential file inside the config directory `dir`. */
+export function hostsFile(dir: string): string {
+  return join(dir, "hosts.yml");
+}
+
+/**
+ * `path` as it is shown to a person: `~/…` when it lies under their home directory, as it is
+ * otherwise. Whole path components only, so `/home/tomx` is not under `/home/tom`; the home
+ * directory itself is `~`. A home of `/` (or none) is not worth abbreviating to. Windows paths
+ * compare without regard to case and keep their own separator. Platform and home are parameters so
+ * tests need no other machine.
+ */
+export function tildePath(
+  path: string,
+  home: string = homedir(),
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const flavour = platform === "win32" ? win32 : posix;
+  const sep = flavour.sep;
+  const base = home.length > 1 ? home.replace(/[\\/]+$/, "") : home;
+  if (base === "" || base === "/" || base === sep) return path;
+  const fold = (p: string) => (platform === "win32" ? p.toLowerCase() : p);
+  if (fold(path) === fold(base)) return "~";
+  if (fold(path).startsWith(fold(base) + sep)) return `~${path.slice(base.length)}`;
+  return path;
 }
 
 /**

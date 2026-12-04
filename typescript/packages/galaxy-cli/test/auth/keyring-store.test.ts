@@ -198,7 +198,10 @@ describe("KeyringStore with a person at the terminal", () => {
     expect(await s.get(baseUrl, "alice")).toBe("late");
     expect(await s.get(baseUrl, "alice")).toBe("late");
     expect(notes).toHaveLength(1);
-    expect(notes[0]).toMatch(/waiting for the system keyring.*unlock/i);
+    // Plain, one line, and with the limit it really has (here 8 s) so the person knows how long it waits.
+    expect(notes[0]).toBe(
+      "Waiting for the system keyring; unlock it if asked (gives up after 8 s)…",
+    );
   });
 
   it("keeps the short timeout when nobody can answer, and says nothing", async () => {
@@ -613,6 +616,7 @@ describe.skipIf(process.platform !== "linux")("real child against a bus that nev
           server.listen(sock, res);
         });
       } catch {
+        // eslint-disable-next-line vitest/no-disabled-tests -- a skip decided at run time, not a disabled test
         ctx.skip(); // no unix sockets here; reported as skipped, not as a pass
       }
       // The store runs in a separate process, so a hang shows as a process that never exits (the 8 s

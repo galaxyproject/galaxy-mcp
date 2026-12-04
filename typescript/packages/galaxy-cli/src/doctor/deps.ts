@@ -28,7 +28,7 @@ export function createDoctorDeps(
   const home = homedir();
   const dir = configDir(env, home);
   const storeWarnings: string[] = [];
-  const file = new FileStore(dir, undefined, (m) => storeWarnings.push(m), process.getuid?.(), false);
+  const file = new FileStore(dir, undefined, (m) => storeWarnings.push(m), process.getuid?.(), home, undefined, false);
   const keyring = new KeyringStore(isKeyringOff(env) ? noKeyringBackend : lockGuarded(nativeBackend(), () => probeKeyringLocked()), undefined, {
     interactive: false,
     notify: () => {},

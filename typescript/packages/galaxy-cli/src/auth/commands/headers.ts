@@ -1,6 +1,6 @@
 import { normalizeBaseUrl } from "../base-url";
 import { AuthError, type AuthDeps, type BaseUrl } from "../types";
-import { fail, hostOf, requireLoginAt } from "./common";
+import { fail, requireLoginAt } from "./common";
 
 export interface HeadersOptions {
   host?: string;
@@ -65,7 +65,7 @@ export async function headersCommand(opts: HeadersOptions, deps: AuthDeps): Prom
       if (named !== target) {
         throw new AuthError(
           "not_logged_in",
-          `Refusing to print a token: --host ${hostOf(named)} is not the server Claude Code is connecting to (${hostOf(target)}).`,
+          `Refusing to print a token: --host ${named} is not the server Claude Code is connecting to (${target}).`,
         );
       }
     }

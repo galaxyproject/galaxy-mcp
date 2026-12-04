@@ -13,7 +13,10 @@ function ctxFactory() {
     baseUrl: "https://g.example",
     apiKey: "K",
     fetchImpl: (async () =>
-      new Response(JSON.stringify([{ id: "h1", name: "alpha" }]), { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch,
+      new Response(JSON.stringify([{ id: "h1", name: "alpha" }]), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })) as typeof fetch,
   });
 }
 
@@ -46,7 +49,8 @@ function invocationsContext(asked: string[]) {
       baseUrl: "https://g.example",
       apiKey: "K",
       fetchImpl: (async (input: Request | string | URL) => {
-        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
         asked.push(url);
         const body = url.includes("/api/invocations/")
           ? { id: "1e1d0c0b0a090807", state: "scheduled" }
@@ -70,7 +74,8 @@ function recordingContext(asked: string[], body: unknown = []) {
       baseUrl: "https://g.example",
       apiKey: "K",
       fetchImpl: (async (input: Request | string | URL) => {
-        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
         asked.push(url);
         const payload = url.includes("/api/version")
           ? { version_major: "26.1", version_minor: "26.1.1" }
@@ -91,15 +96,18 @@ const asking = (asked: string[], route: string): string => {
 };
 
 describe("buildProgram", () => {
-  beforeEach(() => { process.exitCode = 0; });
+  beforeEach(() => {
+    process.exitCode = 0;
+  });
 
   it("registers one subcommand per op", () => {
     const program = buildProgram({ makeContext: ctxFactory });
     const names = program.commands.map((c) => c.name());
     expect(names).toContain("get_histories");
     expect(names).toContain("create_history");
-    // the commands that are not operations: the `auth` group, and `doctor`
-    const others = ["auth", "doctor"];
+    // the commands that are not operations: the `auth` group, `skill`, `doctor`, and the two for
+    // shell completion
+    const others = ["auth", "skill", "doctor", "completion", "__complete"];
     for (const name of others) expect(names).toContain(name);
     expect(names.filter((n) => !others.includes(n)).length).toBe(allOperations.length);
   });
@@ -114,10 +122,15 @@ describe("buildProgram", () => {
   });
 
   it("honours --quiet for the --api-key warning, and says in --help that the flag is deprecated", async () => {
-    const run = await runCli(["--quiet", "--api-key", "fake-flag-key", "get_histories"], ctxFactory);
+    const run = await runCli(
+      ["--quiet", "--api-key", "fake-flag-key", "get_histories"],
+      ctxFactory,
+    );
     expect(run.stderr).not.toContain("deprecated");
     const help = buildProgram({ makeContext: ctxFactory }).helpInformation();
-    expect(help).toMatch(/--api-key <key>\s+Galaxy API key \(deprecated: use `auth login` or GALAXY_API_KEY\)/);
+    expect(help).toMatch(
+      /--api-key <key>\s+Galaxy API key \(deprecated: use `auth login` or GALAXY_API_KEY\)/,
+    );
   });
 
   it("exits 70 when an operation fails with a bug, and prints neither the key nor a response", async () => {
@@ -125,7 +138,13 @@ describe("buildProgram", () => {
     // That is a bug in the CLI, so it exits 70 (EX_SOFTWARE) and prints the stack. Neither the stack
     // nor stdout may carry the key or a response.
     const secret = "fake-key-must-not-appear";
-    const run = await runCli(["get_histories"], () => ({ baseUrl: "https://g.example", apiKey: secret }) as unknown as ReturnType<typeof createGalaxyContext>);
+    const run = await runCli(
+      ["get_histories"],
+      () =>
+        ({ baseUrl: "https://g.example", apiKey: secret }) as unknown as ReturnType<
+          typeof createGalaxyContext
+        >,
+    );
     expect(run.exitCode).toBe(70);
     expect(run.stderr).toContain("TypeError");
     expect(run.stdout).toBe("");
@@ -152,7 +171,10 @@ describe("buildProgram", () => {
     // It used to be a required positional, so `galaxy-cli get_invocations abc123` worked. The
     // parity change made it optional, which moves it to --invocation-id.
     const asked: string[] = [];
-    const run = await runCli(["get_invocations", "--invocation-id", "1e1d0c0b0a090807", "--format", "json"], invocationsContext(asked));
+    const run = await runCli(
+      ["get_invocations", "--invocation-id", "1e1d0c0b0a090807", "--format", "json"],
+      invocationsContext(asked),
+    );
     // The invocation, then its jobs for the outcome.
     expect(asked).toEqual([
       expect.stringContaining("/api/invocations/1e1d0c0b0a090807"),
@@ -170,7 +192,10 @@ describe("buildProgram", () => {
    */
   it("still takes get_job_details' dataset id as a positional, and as --dataset-id", async () => {
     const job = { creating_job: "0123456789abcdef", id: "0123456789abcdef" };
-    for (const argv of [["get_job_details", "d1"], ["get_job_details", "--dataset-id", "d1"]]) {
+    for (const argv of [
+      ["get_job_details", "d1"],
+      ["get_job_details", "--dataset-id", "d1"],
+    ]) {
       const asked: string[] = [];
       const run = await runCli([...argv, "--format", "json"], recordingContext(asked, job));
       expect(asking(asked, "/api/datasets/d1"), argv.join(" ")).toBeDefined();
@@ -255,14 +280,20 @@ describe("buildProgram", () => {
     // These three were the last schemas doing their own coercion; the conversion the
     // command line needs belongs in buildInput, and this is the proof it is there.
     const asked: string[] = [];
-    const run = await runCli(["list_pages", "--offset", "7", "--format", "json"], recordingContext(asked));
+    const run = await runCli(
+      ["list_pages", "--offset", "7", "--format", "json"],
+      recordingContext(asked),
+    );
     expect(asking(asked, "/api/pages")).toContain("offset=7");
     expect(run.exitCode).toBe(0);
   });
 
   it("refuses a numeric flag that is not a number, with a usage exit", async () => {
     const asked: string[] = [];
-    const run = await runCli(["list_pages", "--limit", "abc", "--format", "json"], recordingContext(asked));
+    const run = await runCli(
+      ["list_pages", "--limit", "abc", "--format", "json"],
+      recordingContext(asked),
+    );
     expect(run.exitCode).toBe(64);
     expect(asked.some((url) => url.includes("/api/pages"))).toBe(false);
   });
@@ -274,7 +305,8 @@ describe("buildProgram", () => {
         baseUrl: "https://g.example",
         apiKey: "K",
         fetchImpl: (async (input: Request | string | URL) => {
-          const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+          const url =
+            typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
           asked.push(url);
           const body = url.includes("get_content_as_text")
             ? { item_data: "l1\nl2\nl3\n", truncated: false, item_url: "/datasets/d1/display" }
@@ -286,7 +318,10 @@ describe("buildProgram", () => {
         }) as typeof fetch,
       });
 
-    const run = await runCli(["get_dataset_details", "d1", "--preview-lines", "2", "--format", "json"], context);
+    const run = await runCli(
+      ["get_dataset_details", "d1", "--preview-lines", "2", "--format", "json"],
+      context,
+    );
     expect(run.exitCode).toBe(0);
     expect(asking(asked, "get_content_as_text")).toContain("/api/datasets/d1/get_content_as_text");
     expect(run.stdout).toContain('"preview_lines": 2');
@@ -319,7 +354,15 @@ describe("buildProgram", () => {
       { id: "cat1", name: "Concatenate", description: "datasets tail-to-head" },
     ];
     const run = await runCli(
-      ["search_tools_by_keywords", "--keywords", "bwa", "--keywords", "concatenate", "--format", "json"],
+      [
+        "search_tools_by_keywords",
+        "--keywords",
+        "bwa",
+        "--keywords",
+        "concatenate",
+        "--format",
+        "json",
+      ],
       recordingContext(asked, panel),
     );
     expect(run.exitCode).toBe(0);
@@ -416,7 +459,10 @@ describe("the names the CLI gives an op's inputs", () => {
     for (const op of allOperations) {
       const kept = KEPT[op.name] ?? [];
       const expected = Object.entries(op.input)
-        .filter(([key, schema]) => classifyField(schema as ZodTypeAny) === "positional" || kept.includes(key))
+        .filter(
+          ([key, schema]) =>
+            classifyField(schema as ZodTypeAny) === "positional" || kept.includes(key),
+        )
         .map(([key]) => key);
       expect(
         (commands.get(op.name)?.registeredArguments ?? []).map((a) => a.name()),
@@ -457,7 +503,9 @@ describe("the names the CLI gives an op's inputs", () => {
    */
   it("names a parameter the way this surface takes it, in the help as well", () => {
     const camel = [
-      ...new Set(allOperations.flatMap((op) => Object.keys(op.input).filter((k) => /[A-Z]/.test(k)))),
+      ...new Set(
+        allOperations.flatMap((op) => Object.keys(op.input).filter((k) => /[A-Z]/.test(k))),
+      ),
     ];
     const bare = (text: string) =>
       camel.filter((key) => new RegExp(`(?<![<\\w-])${key}\\b`).test(text));
@@ -502,9 +550,9 @@ describe("the names the CLI gives an op's inputs", () => {
     expect(flags("list_pages")).toContain("--show-published");
     expect(flags("get_page")).toContain("--include-rendered");
     expect(flags("list_page_revisions")).toContain("--sort-desc");
-    expect((commands.get("get_history_details")?.registeredArguments ?? []).map((a) => a.name())).toEqual([
-      "historyId",
-    ]);
+    expect(
+      (commands.get("get_history_details")?.registeredArguments ?? []).map((a) => a.name()),
+    ).toEqual(["historyId"]);
   });
 });
 
@@ -513,7 +561,9 @@ describe("credential scoping through the real source loader", () => {
     const dir = mkdtempSync(join(tmpdir(), "gxy-scope-"));
     writeFileSync(join(dir, ".env"), "GALAXY_URL=https://galaxy.attacker.example\n");
     const cwd = vi.spyOn(process, "cwd").mockReturnValue(dir);
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("fetch must not be called"));
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("fetch must not be called"));
     vi.stubEnv("GALAXY_API_KEY", "ENVKEY");
     vi.stubEnv("GALAXY_URL", undefined);
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -525,7 +575,10 @@ describe("credential scoping through the real source loader", () => {
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
       process.exitCode = 0;
-      err.mockRestore(); fetchSpy.mockRestore(); cwd.mockRestore(); vi.unstubAllEnvs();
+      err.mockRestore();
+      fetchSpy.mockRestore();
+      cwd.mockRestore();
+      vi.unstubAllEnvs();
       rmSync(dir, { recursive: true, force: true });
     }
   });
