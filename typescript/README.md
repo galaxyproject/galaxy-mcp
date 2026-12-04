@@ -161,9 +161,10 @@ The process exit code reflects the outcome, following `sysexits.h` conventions:
 | `65` | Tool request rejected, or a `gxy auth` login store (`hosts.yml`) that cannot be used |
 | `69` | Connection / server unavailable |
 | `70` | Software error or job failure |
-| `76` | The connected Galaxy is too old for the operation, or an address `gxy auth login` refuses (it does not answer as a Galaxy, or is plain `http://` to another machine) |
+| `76` | The connected Galaxy is too old for the operation, or an address `gxy auth login` refuses (it does not answer as a Galaxy, is plain `http://` to another machine, or has no device login) |
 | `77` | Authentication failure (bad/missing API key, no usable stored login), or a key that is not `.env`'s for a Galaxy only `.env` names |
 | `130` | A `gxy auth` command cancelled with Ctrl-C |
+| `143`, `129` | `gxy auth login`, `status` or `logout` ended by SIGTERM or SIGHUP, after cleaning up as for Ctrl-C |
 
 ### Examples
 
@@ -510,6 +511,7 @@ pnpm -r test         # vitest
 pnpm depcruise       # enforce the surface -> core import boundary
 pnpm -r build        # tsup -> dist/
 pnpm parity:report   # regenerate PARITY.md (see below)
+pnpm cards:preview   # the MCP Apps cards in a browser, on sample data (no host, no Galaxy)
 ```
 
 ### Parity with the Python server

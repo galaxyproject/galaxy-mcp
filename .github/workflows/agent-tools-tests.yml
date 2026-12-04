@@ -64,6 +64,9 @@ jobs:
       - name: Type check
         run: pnpm -r typecheck
 
+      - name: Format check (Prettier)
+        run: pnpm format:check
+
       - name: Test
         run: pnpm -r test
 

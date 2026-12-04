@@ -8,7 +8,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { afterEach, beforeEach } from "vitest";
+import { inspect } from "node:util";
+import { afterEach, beforeEach, expect } from "vitest";
 import { normalizeBaseUrl } from "../../src/auth/base-url";
 import { FileStore } from "../../src/auth/file-store";
 import { resolveHost } from "../../src/auth/host";
@@ -17,12 +18,17 @@ import { CombinedStore } from "../../src/auth/store";
 import {
   AuthError,
   type AuthDeps,
+  type AuthServer,
   type BaseUrl,
   type CredentialStore,
   type LoginSummary,
+  type PendingDeviceLogin,
+  type PollEvent,
   type PutResult,
+  type RequestHooks,
   type StorageKind,
   type StoredLogin,
+  type TokenGrant,
   type WhoAmI,
 } from "../../src/auth/types";
 
@@ -33,18 +39,15 @@ export const OTHER: BaseUrl = normalizeBaseUrl("https://other.example.org");
 /** Obviously fake. */
 export const FAKE_TOKEN = "fake-token-0123456789abcdef";
 
-/** About eight hours after `DAY`: for tests that need a login with an expiry (`expiresAt: SOON`). */
-export const SOON = "2026-11-06T18:42:00.000Z";
-
-/** A stored pasted-key login for `HOST`, with no expiry; `over` replaces any field. */
+/** A stored device login for `HOST` that expires about eight hours after `DAY`; `over` replaces any field. */
 export function fakeLogin(over: Partial<StoredLogin> = {}): StoredLogin {
   return {
     baseUrl: HOST,
     username: "aioue",
     token: FAKE_TOKEN,
-    method: "pasted",
-    scopes: [],
-    expiresAt: null,
+    method: "device",
+    scopes: ["histories:read", "tools:run"],
+    expiresAt: "2026-11-06T18:42:00.000Z",
     obtainedAt: DAY,
     ...over,
   };
@@ -68,6 +71,7 @@ export class FakeStore implements CredentialStore {
   }[] = [];
   nextStorage: StorageKind = "keyring";
   nextWarning: string | undefined;
+  nextLeftover: string | undefined;
   /**
    * False makes a `requireKeyring` put refuse, as the real store does with no keyring. The
    * wording of that refusal belongs to store.ts and is tested there, not here.
@@ -75,6 +79,9 @@ export class FakeStore implements CredentialStore {
   keyringAvailable = true;
   /** Set to make `put` throw this instead (a failed write). */
   putError: Error | undefined;
+  /** Set to make `preflight` throw this: what `put` would refuse for before any token exists. */
+  preflightError: Error | undefined;
+  preflightCalls: string[] = [];
 
   seed(login: StoredLogin, storage: StorageKind = "keyring"): this {
     this.logins.set(login.baseUrl, { ...login, storage });
@@ -94,7 +101,18 @@ export class FakeStore implements CredentialStore {
     }
     const storage: StorageKind = opts?.insecureStorage ? "file" : this.nextStorage;
     this.logins.set(login.baseUrl, { ...login, storage });
-    return { storage, ...(this.nextWarning ? { warning: this.nextWarning } : {}) };
+    // `nextWarning` is the keyring fallback's (it says where the token went); `nextLeftover` is
+    // the warning about an earlier token that could not be removed (it says nothing of where).
+    const warnings = [this.nextWarning, this.nextLeftover].filter((w): w is string => !!w);
+    return {
+      storage,
+      ...(warnings.length ? { warning: warnings.join(". ") } : {}),
+      ...(this.nextWarning ? { fellBack: true as const } : {}),
+    };
+  }
+  async preflight(baseUrl: BaseUrl): Promise<void> {
+    this.preflightCalls.push(baseUrl);
+    if (this.preflightError) throw this.preflightError;
   }
   async delete(baseUrl: BaseUrl) {
     return this.logins.delete(baseUrl);
@@ -172,6 +190,75 @@ export function realStore(
 }
 
 /**
+ * A device login waiting for approval. `outcome` is what `waitForApproval` ends with: a grant, an
+ * `AuthError` it throws, or `"hang"`, which stays pending until the caller's signal aborts, as the
+ * real wait does on Ctrl-C. The user code is the example RFC 8628 §3.2 gives.
+ */
+export class FakePending implements PendingDeviceLogin {
+  userCode = "WDJB-MJHT";
+  verificationUri = "https://dev.galaxy.example.org/login/device";
+  expiresAt: Date;
+  outcome: TokenGrant | AuthError | "hang" = {
+    accessToken: FAKE_TOKEN,
+    expiresIn: 28_680,
+    scopes: ["histories:read"],
+  };
+  constructor(now: Date) {
+    this.expiresAt = new Date(now.getTime() + (14 * 60 + 52) * 1000);
+  }
+  async waitForApproval(
+    signal?: AbortSignal,
+    _onEvent?: (event: PollEvent) => void,
+  ): Promise<TokenGrant> {
+    if (this.outcome === "hang") {
+      return new Promise((_, reject) => {
+        signal?.addEventListener(
+          "abort",
+          () => {
+            reject(new Error("aborted"));
+          },
+          { once: true },
+        );
+        if (signal?.aborted) reject(new Error("aborted"));
+      });
+    }
+    if (this.outcome instanceof AuthError) throw this.outcome;
+    return this.outcome;
+  }
+}
+
+/**
+ * An `AuthServer` that records instead of speaking OAuth. `startedWith` holds the scopes each
+ * device login asked for (`undefined` when it sent none, which is not the same as `[]`), and
+ * `revoked` the tokens it was asked to revoke, so a test can show a token was taken back or was
+ * left alone. `revokeError` makes a revoke fail. The real protocol is tested against the fake
+ * Galaxy in oauth.test.ts.
+ */
+export class FakeServer implements AuthServer {
+  issuer: string;
+  supportsDeviceFlow = true;
+  supportsRevocation = true;
+  startedWith: (string[] | undefined)[] = [];
+  revoked: string[] = [];
+  revokeError: Error | undefined;
+  pending: FakePending;
+  constructor(baseUrl: string, now: Date) {
+    this.issuer = baseUrl;
+    this.pending = new FakePending(now);
+  }
+  async startDeviceLogin(scopes?: string[]) {
+    this.startedWith.push(scopes);
+    return this.pending;
+  }
+  async revoke(token: string, signal?: AbortSignal) {
+    // As the real one does: a revocation handed a signal that has already aborted never goes out.
+    if (signal?.aborted) throw new Error("revocation aborted before it was sent");
+    if (this.revokeError) throw this.revokeError;
+    this.revoked.push(token);
+  }
+}
+
+/**
  * What a command wrote, kept as two strings. Commands write through `deps.io` and never to
  * `console`, so nothing needs spying on and each run's output is its own. stdout and stderr stay
  * apart because that split is the contract: stdout is what a script consumes (a token, `env`
@@ -182,18 +269,63 @@ export class Capture {
   out = "";
   err = "";
   stdout = { write: (s: string) => void (this.out += s) };
-  stderr = { write: (s: string) => void (this.err += s) };
+  /** `isTTY` is set (by `harness({ tty: true })`) for a run on a terminal, where a status line is redrawn. */
+  stderr: { write(s: string): void; isTTY?: boolean } = {
+    write: (s: string) => void (this.err += s),
+  };
+}
+
+/**
+ * What a terminal would show for `raw` after the bytes are written: `\r` returns to the start of
+ * the line, `ESC [ 2 K` erases it, `\n` ends it. Enough to see that a redrawn status line is gone
+ * (or still there) without caring how many times it was drawn on the way. Returns the lines, the
+ * last being the one the cursor is on (empty when the output ends with a newline). `ESC [ 1 A`
+ * (up one line) is understood too, and after it the cursor is not on the last line.
+ */
+export function screenOf(raw: string): string[] {
+  const lines: string[] = [""];
+  let row = 0;
+  let col = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i]!;
+    if (c === "\n") {
+      row++;
+      if (row === lines.length) lines.push("");
+      col = 0;
+    } else if (c === "\r") {
+      col = 0;
+    } else if (c === "\x1b" && raw.startsWith("[2K", i + 1)) {
+      lines[row] = "";
+      i += 3;
+    } else if (c === "\x1b" && raw.startsWith("[1A", i + 1)) {
+      row = Math.max(0, row - 1);
+      i += 3;
+    } else {
+      const line = lines[row]!;
+      lines[row] = line.slice(0, col) + c + line.slice(col + 1);
+      col++;
+    }
+  }
+  return lines;
 }
 
 export interface Harness {
   deps: AuthDeps;
   store: FakeStore;
+  server: FakeServer;
   cap: Capture;
   stdin: PassThrough;
+  /** The URLs the command asked the browser opener to open. */
+  opened: string[];
   /** Each live check, with the token it was made with, so a test can show one was skipped. */
   whoamiCalls: { baseUrl: string; token: string }[];
-  /** What a test flips after building: the live check's answer (or its `AuthError`). */
-  knobs: { whoami: WhoAmI | AuthError };
+  /** The `RequestHooks` each discovery and each live check was given, so a test can call them as a slow request would. */
+  hooksSeen: { discover: (RequestHooks | undefined)[]; whoami: (RequestHooks | undefined)[] };
+  /**
+   * What a test flips after building: the live check's answer (or its `AuthError`), whether a
+   * browser can open, and discovery failing.
+   */
+  knobs: { whoami: WhoAmI | AuthError; browserAvailable: boolean; discoverError?: AuthError };
 }
 
 /**
@@ -204,6 +336,8 @@ export interface Harness {
 export function harness(
   opts: {
     interactive?: boolean;
+    /** stderr is a terminal (it has `isTTY`), so waits are redrawn in place. Not the same as `interactive`. */
+    tty?: boolean;
     env?: Record<string, string>;
     stdinText?: string;
     stored?: StoredLogin[];
@@ -215,20 +349,33 @@ export function harness(
   for (const l of opts.stored ?? []) store.seed(l);
   const now = () => new Date(DAY);
   const cap = new Capture();
+  if (opts.tty) cap.stderr.isTTY = true;
   const stdin = new PassThrough();
   if (opts.stdinText !== undefined) {
     stdin.end(opts.stdinText);
   }
+  const server = new FakeServer(HOST, now());
+  const opened: string[] = [];
   const whoamiCalls: { baseUrl: string; token: string }[] = [];
-  const knobs: Harness["knobs"] = { whoami: { username: "aioue", email: "a@example.org" } };
+  const hooksSeen: Harness["hooksSeen"] = { discover: [], whoami: [] };
+  const knobs: Harness["knobs"] = {
+    whoami: { username: "aioue", email: "a@example.org" },
+    browserAvailable: true,
+  };
   const env: Record<string, string | undefined> = {
     ...(opts.hostFromEnv ? { GALAXY_URL: opts.hostFromEnv } : {}),
     ...opts.env,
   };
   const deps: AuthDeps = {
     store,
-    async whoami(baseUrl, token) {
+    async discover(_baseUrl, _signal, hooks) {
+      hooksSeen.discover.push(hooks);
+      if (knobs.discoverError) throw knobs.discoverError;
+      return server;
+    },
+    async whoami(baseUrl, token, _signal, hooks) {
       whoamiCalls.push({ baseUrl, token });
+      hooksSeen.whoami.push(hooks);
       if (knobs.whoami instanceof AuthError) throw knobs.whoami;
       return knobs.whoami;
     },
@@ -244,6 +391,11 @@ export function harness(
         forLogin: purpose === "login",
       }),
     ignoredLoginHost: () => opts.ignoredLoginHost,
+    async openBrowser(url) {
+      opened.push(url);
+      return true;
+    },
+    canOpenBrowser: () => knobs.browserAvailable,
     // `GALAXY_API_KEY` outranks a stored login; flags, profiles and `.env` are not in play here.
     keySourceFor: (_baseUrl, login) =>
       env.GALAXY_API_KEY
@@ -256,7 +408,7 @@ export function harness(
     io: { stdin, stdout: cap.stdout, stderr: cap.stderr, interactive: opts.interactive ?? false },
     commandName: "gxy",
   };
-  return { deps, store, cap, stdin, whoamiCalls, knobs };
+  return { deps, store, server, cap, stdin, opened, whoamiCalls, hooksSeen, knobs };
 }
 
 /**
@@ -278,6 +430,21 @@ export function makeTokenUnreadable(
       "The token for it is in the system keyring, which is not available: no secret service",
     );
   };
+}
+
+/**
+ * Every way an error gets printed, none of which may show a secret: `util.inspect` (what
+ * `console.error(err)` and a crash report use) with every hidden property and the whole cause
+ * chain, `JSON.stringify`, `String` and the stack.
+ */
+export function expectNoSecrets(err: unknown, secrets: string[]): void {
+  const views = [
+    inspect(err, { depth: Infinity, showHidden: true }),
+    JSON.stringify(err),
+    String(err),
+    err instanceof Error ? (err.stack ?? "") : "",
+  ];
+  for (const view of views) for (const secret of secrets) expect(view).not.toContain(secret);
 }
 
 /** The `AuthError` a promise rejects with (the test fails if it resolves or rejects with anything else). */
