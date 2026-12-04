@@ -27,8 +27,8 @@ export type BaseUrl = string & { readonly __brand: "BaseUrl" };
  */
 export type StorageKind = "keyring" | "file";
 
-/** How a token was obtained. */
-type LoginMethod = "pasted";
+/** How a token was obtained, which decides whether `logout` can revoke it on the server. */
+type LoginMethod = "device" | "pasted";
 
 /** One login to one Galaxy, as stored. */
 export interface StoredLogin {
@@ -77,6 +77,14 @@ export interface CredentialStore {
     login: StoredLogin,
     opts?: { insecureStorage?: boolean; requireKeyring?: boolean; signal?: AbortSignal },
   ): Promise<PutResult>;
+  /**
+   * Reject now with what `put` would reject with for this Galaxy for a reason that exists before
+   * any token does: a `hosts.yml` that cannot be read or used, a login a newer gxy wrote, or a
+   * keyring login that GXY_NO_KEYRING stops being replaced. Changes nothing and reads no token. A
+   * flow that mints a token (the device flow) asks first, so it does not issue one that it
+   * already knows cannot be kept.
+   */
+  preflight(baseUrl: BaseUrl): Promise<void>;
   /** Remove the login for this Galaxy from every place it is kept. Returns false if there was none. */
   delete(baseUrl: BaseUrl): Promise<boolean>;
   /** Every stored login, without tokens, sorted by base URL. */
@@ -116,7 +124,8 @@ export interface AuthServer {
   startDeviceLogin(scopes?: string[], signal?: AbortSignal): Promise<PendingDeviceLogin>;
   /**
    * RFC 7009. Resolves when the server accepted the request. `signal` is the caller's own limit on
-   * this call.
+   * this call (see `withDeadline`): the signal that cancelled a login must not be passed here, or
+   * the token it minted could not be taken back.
    */
   revoke(token: string, signal?: AbortSignal): Promise<void>;
 }
@@ -218,6 +227,11 @@ export type KeySourceId = "flag" | "profile" | "env" | "stored" | "dotenv";
 export interface AuthDeps {
   store: CredentialStore;
   /**
+   * RFC 8414 discovery against the Galaxy at `baseUrl`. Rejects with an `AuthError`. `signal`
+   * cancels discovery only: each later call on the server takes its own.
+   */
+  discover(baseUrl: BaseUrl, signal?: AbortSignal): Promise<AuthServer>;
+  /**
    * Ask Galaxy whose token this is (`GET /api/users/current` through galaxy-ops' `get_user`).
    * Rejects with `AuthError("not_logged_in")` when Galaxy refuses the token or answers with
    * the anonymous user (no username), which is what it does for a session without a valid key.
@@ -255,6 +269,10 @@ export interface AuthDeps {
     login: StoredLogin | undefined,
     stored: readonly BaseUrl[],
   ): { id: KeySourceId | null; label: string };
+  /** Open a URL in the user's browser. Resolves false when there is no browser to open. */
+  openBrowser(url: string): Promise<boolean>;
+  /** Whether `openBrowser` has any chance (a display exists). */
+  canOpenBrowser(): boolean;
   now(): Date;
   env: Record<string, string | undefined>;
   io: AuthIo;
