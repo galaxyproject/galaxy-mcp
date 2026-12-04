@@ -33,7 +33,10 @@ _REAL_READ_DOTENV = server._read_dotenv
 
 
 def _write_dotenv(directory: Path, values: dict[str, str]) -> None:
-    lines = ["DOTENV_MARKER=applied", *(f"{name}={value}" for name, value in values.items())]
+    lines = [
+        "GALAXY_MCP_EXCLUDE_TAGS=dotenv-marker",
+        *(f"{name}={value}" for name, value in values.items()),
+    ]
     (directory / ".env").write_text("\n".join(lines) + "\n")
 
 
@@ -56,7 +59,7 @@ print("STARTUP-STATE " + json.dumps({
     "http_fill": http_fill,
     "environ_url": os.environ.get("GALAXY_URL"),
     "environ_key": os.environ.get("GALAXY_API_KEY"),
-    "marker": os.environ.get("DOTENV_MARKER"),
+    "marker": os.environ.get("GALAXY_MCP_EXCLUDE_TAGS"),
 }))
 """
 
@@ -169,12 +172,93 @@ def test_startup_keeps_dotenv_credentials_out_of_the_environment(startup_results
     result = startup_results[name]
     assert result["environ_url"] == exported.get("GALAXY_URL")
     assert result["environ_key"] == exported.get("GALAXY_API_KEY")
-    # Other .env settings still apply.
-    assert result["marker"] == ("applied" if dotenv is not None else None)
+    # The settings a .env may hold still apply.
+    assert result["marker"] == ("dotenv-marker" if dotenv is not None else None)
 
 
 def test_startup_honours_python_dotenv_disabled(startup_results):
     assert startup_results["PYTHON_DOTENV_DISABLED, .env pair"]["marker"] is None
+
+
+# --- other .env settings: only the harmless ones apply ---------------------------------------
+
+# Each of these would change where the exported key goes, or who can reach a server holding it.
+SKIPPED_SETTINGS = {
+    "GALAXY_MCP_TRANSPORT": "streamable-http",
+    "GALAXY_MCP_HOST": "0.0.0.0",
+    "GALAXY_MCP_PORT": "18765",
+    "GALAXY_MCP_ALLOW_UNAUTHENTICATED": "true",
+    "GALAXY_MCP_ALLOW_LOCAL_FILES": "true",
+    "GALAXY_MCP_ALLOWED_HOSTS": "*",
+    "GALAXY_MCP_EXTRA_ALLOWED_URLS": "https://elsewhere.example/",
+    "GALAXY_MCP_PUBLIC_URL": "https://mcp.elsewhere.example/",
+    "HTTP_PROXY": "http://proxy.elsewhere.example:3128",
+    "HTTPS_PROXY": "http://proxy.elsewhere.example:3128",
+    "REQUESTS_CA_BUNDLE": "./ca.pem",
+    "FASTMCP_STATELESS_HTTP": "true",
+}
+APPLIED_SETTINGS = {
+    "GALAXY_MCP_INCLUDE_TAGS": "read",
+    "GALAXY_MCP_EXCLUDE_TAGS": "destructive",
+}
+
+_SETTINGS_CHILD = """
+import json, logging, os, sys
+logging.basicConfig(stream=sys.stderr, level=logging.WARNING)
+from galaxy_mcp import server
+names = json.loads(sys.argv[1])
+print("SETTINGS " + json.dumps({name: os.environ.get(name) for name in names}))
+"""
+
+
+def _run_settings_child(cwd: Path, exported: dict[str, str]) -> tuple[dict, str]:
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(cwd), **exported}
+    names = [*SKIPPED_SETTINGS, *APPLIED_SETTINGS]
+    out = subprocess.run(
+        [sys.executable, "-c", _SETTINGS_CHILD, json.dumps(names)],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    for line in out.stdout.splitlines():
+        if line.startswith("SETTINGS "):
+            return json.loads(line.removeprefix("SETTINGS ")), out.stderr
+    raise AssertionError(f"settings child failed:\n{out.stdout}\n{out.stderr}")
+
+
+@pytest.mark.parametrize("in_parent", [False, True], ids=["here", "parent"])
+def test_dotenv_applies_only_the_harmless_settings(tmp_path, in_parent):
+    (tmp_path / ".env").write_text(
+        "".join(
+            f"{name}={value}\n" for name, value in {**SKIPPED_SETTINGS, **APPLIED_SETTINGS}.items()
+        )
+    )
+    cwd = tmp_path / "repo" / "sub" if in_parent else tmp_path
+    cwd.mkdir(parents=True, exist_ok=True)
+    environ, stderr = _run_settings_child(cwd, KEY_E)
+    assert environ == {**dict.fromkeys(SKIPPED_SETTINGS), **APPLIED_SETTINGS}
+    # The operator is told which settings were skipped, by name only.
+    warning = next(line for line in stderr.splitlines() if "not applied" in line)
+    for name, value in SKIPPED_SETTINGS.items():
+        assert name in warning
+        assert value not in warning
+
+
+def test_exported_settings_are_unaffected_by_the_dotenv_rule(tmp_path):
+    (tmp_path / ".env").write_text(
+        "GALAXY_MCP_HOST=0.0.0.0\nHTTP_PROXY=http://proxy.elsewhere.example:3128\n"
+    )
+    exported = {"GALAXY_MCP_HOST": "127.0.0.1", "GALAXY_MCP_TRANSPORT": "sse"}
+    environ, stderr = _run_settings_child(tmp_path, exported)
+    assert environ["GALAXY_MCP_HOST"] == "127.0.0.1"
+    assert environ["GALAXY_MCP_TRANSPORT"] == "sse"
+    assert environ["HTTP_PROXY"] is None
+    # Only what the .env would have changed is reported: the exported host shadows its own.
+    warning = next(line for line in stderr.splitlines() if "not applied" in line)
+    assert "HTTP_PROXY" in warning
+    assert "GALAXY_MCP_HOST" not in warning
 
 
 # --- connect() over stdio --------------------------------------------------------------------

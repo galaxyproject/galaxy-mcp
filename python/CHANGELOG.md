@@ -34,11 +34,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer expanded in a `.env`'s `GALAXY_URL` or `GALAXY_API_KEY`. `connect()` still reads
   `.env` again when credentials are missing, but only for those two values: it no longer
   merges the file into the environment, so it can't replace an exported `GALAXY_URL` or change
-  other settings mid-run. Other settings in `.env` (`GALAXY_MCP_*`) are applied once at startup
-  without overriding the environment; `${...}` in them now resolves from the file first. An
+  other settings mid-run. An
   exported variable shadows the `.env`'s even when empty, and `PYTHON_DOTENV_DISABLED` is
   honoured. Unchanged: `GALAXY_URL` and `GALAXY_API_KEY` both in the same `.env`, both
   exported, an exported URL with the key in `.env`, and `connect(url=..., api_key=...)`.
+- Behaviour change: besides `GALAXY_URL` and `GALAXY_API_KEY`, a `.env` now only supplies
+  `GALAXY_MCP_DISCOVERY_MODE`, `GALAXY_MCP_INCLUDE_TAGS` and `GALAXY_MCP_EXCLUDE_TAGS`, applied
+  once at startup without overriding the environment. Every other setting -- the transport,
+  host and port, `GALAXY_MCP_ALLOW_*` and `GALAXY_MCP_ALLOWED_*`,
+  `GALAXY_MCP_EXTRA_ALLOWED_URLS`, the OAuth settings, proxy and CA-bundle variables,
+  `FASTMCP_*` -- used to be copied into the environment from whichever `.env` the server found,
+  so a cloned repository could decide where requests went and who could reach the server. They
+  now have to be exported or passed as flags, and the server logs the names of the `.env`
+  settings it left out. An HTTP deployment configured through `.env` needs to export them
+  instead.
 
 ### Added
 
