@@ -285,9 +285,15 @@ describe("device login", () => {
     galaxy.approve(pending.userCode, { expiresIn: value });
     const e = await authErrorOf(pending.waitForApproval());
     expect(e.kind).toBe("protocol");
-    // The client library already rejects a negative one; zero is ours.
-    if (value === 0) expect(e.message).toContain("unusable expires_in");
     expect(e.message).not.toContain(galaxy.issuedTokens()[0]!);
+  });
+
+  // The client library already rejects a negative one; zero is ours, so only it has our wording.
+  it("says an expires_in of zero is unusable", async () => {
+    const server = await discover(url());
+    const pending = await server.startDeviceLogin();
+    galaxy.approve(pending.userCode, { expiresIn: 0 });
+    expect((await authErrorOf(pending.waitForApproval())).message).toContain("unusable expires_in");
   });
 
   it("refuses an expires_in that is not a number", async () => {
@@ -1142,6 +1148,7 @@ describe("server text in errors is sanitised", () => {
     const server = await discover(galaxy.baseUrl as BaseUrl);
     const e = await authErrorOf(server.startDeviceLogin());
     expect(e.message).toContain("bad]0;pwnedthing");
+    // eslint-disable-next-line no-control-regex -- the assertion is that no control character is left
     expect(e.message).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/);
   });
 });

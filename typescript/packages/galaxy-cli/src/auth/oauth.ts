@@ -403,6 +403,7 @@ export async function discover(
       timeout: requestTimeoutMs / 1000,
       [client.customFetch]: guardedFetch(baseFetch, options.signal),
       // The library applies this to every request; `guardedFetch` narrows it to loopback URLs.
+      // eslint-disable-next-line @typescript-eslint/no-deprecated -- deprecated only to make a security-sensitive option stand out, and here it is gated on loopback
       ...(loopback ? { execute: [client.allowInsecureRequests] } : {}),
     });
   } catch (err) {
@@ -458,6 +459,7 @@ export async function discover(
         ? capturingTokenResponses(guarded, meta.token_endpoint, capture)
         : guarded;
     c.timeout = requestTimeoutMs / 1000;
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- as above: gated on loopback, and `guardedFetch` narrows it
     if (loopback) client.allowInsecureRequests(c);
     return c;
   };
@@ -921,6 +923,7 @@ function mapError(
           return unavailable(answer.status, ASKING[phase], baseUrl, err);
         return new AuthError("protocol", `${baseUrl} answered unexpectedly (${detail}).`, cause);
       }
+      case undefined: // a ClientError without a code is the same as one with a code not listed
       default:
         return new AuthError(
           "protocol",
