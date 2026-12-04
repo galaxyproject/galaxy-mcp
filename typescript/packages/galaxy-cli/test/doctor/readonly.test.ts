@@ -9,8 +9,8 @@ import { describe, expect, it } from "vitest";
 import { FileStore } from "../../src/auth/file-store";
 import { KeyringStore } from "../../src/auth/keyring-store";
 import { CombinedStore } from "../../src/auth/store";
-import { FakeKeyring, fakeLogin, useTempDir } from "../auth/harness";
-import { doctorHarness } from "./harness";
+import { FakeKeyring, useTempDir } from "../auth/harness";
+import { doctorHarness, fakeLogin } from "./harness";
 import { galaxyFetch, HOST, row, runJson } from "./helpers";
 
 const tmp = useTempDir("gxy-doctor-");
@@ -29,7 +29,7 @@ describe("a read-only look at hosts.yml", () => {
     await seed(dir, 0o644);
     const before = await readFile(join(dir, "hosts.yml"), "utf8");
     const warnings: string[] = [];
-    const reader = new FileStore(dir, undefined, (m) => warnings.push(m), process.getuid?.(), false);
+    const reader = new FileStore(dir, undefined, (m) => warnings.push(m), process.getuid?.(), undefined, undefined, false);
     expect((await reader.list()).map((l) => l.baseUrl)).toEqual([HOST]);
     expect((await stat(join(dir, "hosts.yml"))).mode & 0o777).toBe(0o644);
     expect(await readFile(join(dir, "hosts.yml"), "utf8")).toBe(before);
@@ -45,7 +45,7 @@ describe("a read-only look at hosts.yml", () => {
     const files = async () => (await readdir(dir)).sort();
     const before = await files();
     const keyring = new FakeKeyring();
-    const store = new CombinedStore(new FileStore(dir, undefined, () => {}, process.getuid?.(), false), new KeyringStore(keyring, 50, { interactive: false }));
+    const store = new CombinedStore(new FileStore(dir, undefined, () => {}, process.getuid?.(), undefined, undefined, false), new KeyringStore(keyring, 50, { interactive: false }));
     const h = doctorHarness({ fetch: galaxyFetch({ users: { "tok-aaaaaaaa": "ann" } }), now: () => new Date() });
     h.deps.store = store;
     h.deps.configDir = dir;

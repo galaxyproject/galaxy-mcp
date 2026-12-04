@@ -168,8 +168,8 @@ describe("Stored logins", () => {
     const { r } = await logins({ stored: [login({ expiresAt: at(3 * 24 * HOUR) }), { ...login({ baseUrl: OTHER, username: "bob" }), storage: "file" }] });
     expect(r.status).toBe("ok");
     expect(r.summary).toBe("2 stored (dev.galaxy.example.org, other.example.org)");
-    expect(r.detail).toMatch(/dev\.galaxy\.example\.org: user aioue, system keyring, pasted API key, expires in 3d 0h/);
-    expect(r.detail).toMatch(/other\.example\.org: user bob, plaintext file \(readable only by you\), pasted API key, no expiry/);
+    expect(r.detail).toMatch(/dev\.galaxy\.example\.org: user aioue, system keyring \(gxy:https:\/\/dev\.galaxy\.example\.org\), pasted API key, expires in 3d 0h/);
+    expect(r.detail).toMatch(/other\.example\.org: user bob, plaintext file ~\/\.config\/gxy\/hosts\.yml \(readable only by you\), pasted API key, no expiry/);
   });
   it.each([
     ["expires in 23 hours", 23 * HOUR, "warn", /expires in 23h/],
@@ -360,7 +360,7 @@ describe("Credential file", () => {
     expect(loose.logins.detail).toContain("plaintext file (not private to you: see Credential file)");
     expect(loose.logins.detail).not.toContain("readable only by you");
     const tight = await detail(0o100600);
-    expect(tight.logins.detail).toContain("plaintext file (readable only by you)");
+    expect(tight.logins.detail).toContain("plaintext file ~/.config/gxy/hosts.yml (readable only by you)");
   });
   it("is silent when there is no file, or no uid to judge by (Windows)", async () => {
     expect(await perms({})).toBeUndefined();

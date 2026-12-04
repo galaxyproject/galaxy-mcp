@@ -8,7 +8,7 @@ import type { StoredLogin } from "../../src/auth/types";
 import type { Sources } from "../../src/config";
 import { doctorCommand } from "../../src/doctor/run";
 import type { DoctorDeps, DoctorOptions, PathInfo } from "../../src/doctor/types";
-import { Capture, FakeStore, fakeLogin } from "../auth/harness";
+import { Capture, FakeStore, fakeLogin as authFakeLogin } from "../auth/harness";
 
 export const HOME = "/home/test";
 export const CONFIG_DIR = `${HOME}/.config/gxy`;
@@ -102,4 +102,10 @@ export function doctorHarness(opts: HarnessOptions = {}): DoctorHarness {
   };
 }
 
-export { fakeLogin };
+/**
+ * A stored pasted-key login for `HOST`, with no expiry: what doctor's checks are written against.
+ * The auth harness's own default is a device login that has already expired.
+ */
+export function fakeLogin(over: Partial<StoredLogin> = {}): StoredLogin {
+  return authFakeLogin({ method: "pasted", scopes: [], expiresAt: null, ...over });
+}
