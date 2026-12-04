@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createGalaxyContext } from "@galaxyproject/galaxy-ops";
-import { cardPage } from "../src/apps/card-page";
+import { cardPage, galaxyLabel } from "../src/apps/card-page";
 import { DATASETS_CARD_URI, HISTORIES_CARD_URI, HISTORY_CARD_URI, datasetsCard, historiesCard, historyCard } from "../src/apps/cards";
 import { buildServer, toolNames } from "../src/server";
 import { runCard } from "./card-host";
@@ -57,14 +57,19 @@ describe("MCP Apps cards", () => {
     const off = (await (await connect(false)).listTools()).tools;
     const { tools } = await (await connect(true)).listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([...toolNames(), "show_datasets", "show_histories", "show_history"].sort());
-    expect(tools.filter((t) => !t.name.startsWith("show_"))).toEqual(off);
+    // The one difference: tools the cards do not call are kept to the model (see the next test).
+    const withoutVisibility = tools.filter((t) => !t.name.startsWith("show_")).map(({ _meta, ...rest }) => {
+      const { visibility: _v, ...ui } = ((_meta?.ui ?? {}) as Record<string, unknown>);
+      return Object.keys(ui).length ? { ...rest, _meta: { ...(_meta as object), ui } } : rest;
+    });
+    expect(withoutVisibility).toEqual(off);
     for (const [show, read, uri] of [
       ["show_histories", "get_histories", HISTORIES_CARD_URI],
       ["show_history", "get_history_contents", HISTORY_CARD_URI],
     ] as const) {
       const shown = tools.find((t) => t.name === show)!;
       const plain = tools.find((t) => t.name === read)!;
-      expect(shown._meta).toEqual({ ui: { resourceUri: uri } });
+      expect(shown._meta).toEqual({ ui: { resourceUri: uri, visibility: ["model"] } });
       expect(shown.inputSchema).toEqual(plain.inputSchema);
       expect(shown.annotations).toEqual(plain.annotations);
       expect(shown.description).toContain(`use ${read}, which shows nothing`);
@@ -72,12 +77,36 @@ describe("MCP Apps cards", () => {
     }
   });
 
+  it("let a card's frame call only the reads it pages through, keeping every other tool to the model", async () => {
+    const { tools } = await (await connect(true)).listTools();
+    const visibility = (name: string) => (tools.find((t) => t.name === name)!._meta?.ui as { visibility?: string[] } | undefined)?.visibility;
+    for (const name of ["get_histories", "get_history_contents", "show_datasets"]) expect(visibility(name), name).toBeUndefined();
+    // Those three are what the cards' own definitions name, which is where the server reads them from.
+    const named = [historiesCard, historyCard, datasetsCard].flatMap((card) => [card.pageTool, card.openTool]).filter(Boolean);
+    expect([...new Set(named)].sort()).toEqual(["get_histories", "get_history_contents", "show_datasets"]);
+    for (const tool of tools.filter((t) => !["get_histories", "get_history_contents", "show_datasets"].includes(t.name))) {
+      expect(visibility(tool.name), tool.name).toEqual(["model"]);
+    }
+    expect(visibility("run_tool")).toEqual(["model"]);
+    expect(tools.find((t) => t.name === "show_history")!._meta).toEqual({ ui: { resourceUri: HISTORY_CARD_URI, visibility: ["model"] } });
+    // With the cards off nothing is advertised differently.
+    expect((await (await connect(false)).listTools()).tools.some((t) => t._meta)).toBe(false);
+  });
+
   it("serve each card as an MCP App", async () => {
     const client = await connect(true);
     for (const card of [historiesCard, historyCard, datasetsCard]) {
       const { contents: served } = await client.readResource({ uri: card.uri });
-      expect(served).toEqual([expect.objectContaining({ uri: card.uri, mimeType: "text/html;profile=mcp-app", text: cardPage(card) })]);
+      // Each page names the Galaxy this server is over.
+      expect(served).toEqual([expect.objectContaining({ uri: card.uri, mimeType: "text/html;profile=mcp-app", text: cardPage(card, "galaxy.invalid") })]);
     }
+  });
+
+  it("name a Galaxy by its host and the path it is served under", () => {
+    expect(galaxyLabel("https://usegalaxy.org/")).toBe("usegalaxy.org");
+    expect(galaxyLabel("https://example.org:8443/galaxy/")).toBe("example.org:8443/galaxy");
+    expect(galaxyLabel("not a url")).toBeUndefined();
+    expect(galaxyLabel(undefined)).toBeUndefined();
   });
 
   it("answer each show_* call exactly as its read", async () => {
@@ -145,7 +174,9 @@ describe("the datasets card", () => {
     await card.open({ history_id: "h1" }, { history_id: "h1", selected, available: 1, caption: "Inputs for the next step" }, null);
     expect(card.scope()).toBe("Chosen by the assistant \u00b7 2 unavailable \u00b7 Showing 3 of 3");
     expect(card.root.text).toContain("Assistant noteInputs for the next step");
-    expect(card.rows()).toEqual(["5: counts.tsv", "gone", "9: private.bam"]);
+    expect(card.rows()).toEqual(["counts.tsv", "gone", "private.bam"]);
+    // Galaxy's number for the datasets it returned a record of; the one it did not has none.
+    expect(card.numbers()).toEqual(["5:", "9:"]);
     expect(card.root.text).toContain("Not available in this history");
     expect(card.root.text).toContain("You do not have access to this dataset");
     expect(card.button("Show more")).toBeUndefined();
@@ -157,15 +188,45 @@ describe("the history card", () => {
     const card = runCard(cardPage(historyCard));
     await card.initialize();
     await card.open({ history_id: "h1", visible: false, order: "create_time-dsc" }, { history_id: "h1", contents }, { total_items: 2, has_next: false, next_offset: null });
-    expect(card.scope()).toBe("Browsing history, without deleted items, sorted by create_time-dsc · Showing 2 of 2");
+    expect(card.scope()).toBe("Including hidden items · Sorted by creation time, newest first · Showing 2 of 2");
+  });
+
+  it("names every order get_history_contents takes, except the default order by number", async () => {
+    const client = await connect(true);
+    const tool = (await client.listTools()).tools.find((t) => t.name === "get_history_contents")!;
+    const orders = (tool.inputSchema.properties as Record<string, { enum?: string[] }>).order!.enum!;
+    const captions: Record<string, string> = {
+      "hid-asc": "",
+      "hid-dsc": "",
+      "create_time-asc": "Sorted by creation time, oldest first",
+      "create_time-dsc": "Sorted by creation time, newest first",
+      "update_time-asc": "Sorted by update time, oldest first",
+      "update_time-dsc": "Sorted by update time, newest first",
+      "name-asc": "Sorted by name",
+      "name-dsc": "Sorted by name, Z to A",
+      "extension-asc": "Sorted by format",
+      "extension-dsc": "Sorted by format, Z to A",
+      "size-asc": "Sorted by size, smallest first",
+      "size-dsc": "Sorted by size, largest first",
+    };
+    // A new order added to the tool fails here until the card says what it means.
+    expect(Object.keys(captions).sort()).toEqual([...orders].sort());
+    for (const order of orders) {
+      const card = runCard(cardPage(historyCard));
+      await card.initialize();
+      await card.open({ history_id: "h1", order }, { history_id: "h1", contents }, { total_items: 2, has_next: false, next_offset: null });
+      expect(card.scope()).toBe([captions[order], "Showing 2 of 2"].filter(Boolean).join(" · "));
+    }
   });
 
   it("opens datasets, and names a collection's type without opening it", async () => {
     const card = runCard(cardPage(historyCard));
     await card.initialize();
     await card.open({ history_id: "h1" }, { history_id: "h1", contents }, { total_items: 2, has_next: false, next_offset: null });
-    expect(card.scope()).toBe("Browsing history, without deleted or hidden items · Showing 2 of 2");
-    expect(card.rows()).toEqual(["1: reads.fastq", "2: samples"]);
+    expect(card.scope()).toBe("Showing 2 of 2");
+    expect(card.rows()).toEqual(["reads.fastq", "samples"]);
+    expect(card.numbers()).toEqual(["1:", "2:"]);
+    expect(card.root.all((n) => n.className === "kind").map((n) => n.text)).toEqual(["FASTQ", "SET"]);
     expect(card.root.text).toContain("list, 3 elements");
     const openable = card.root.all((n) => n.tag === "button" && n.className === "row");
     expect(openable).toHaveLength(1);
@@ -181,8 +242,9 @@ describe("the history card", () => {
     await card.initialize();
     await card.deliver({ method: "ui/notifications/tool-input", params: { arguments: args } });
     await card.deliver({ method: "ui/notifications/tool-result", params: shown });
-    expect(card.rows()).toEqual(["1: reads.fastq", "2: samples"]);
-    expect(card.scope()).toBe("Browsing history, without deleted or hidden items · Showing 2 of 2");
+    expect(card.rows()).toEqual(["reads.fastq", "samples"]);
+    expect(card.numbers()).toEqual(["1:", "2:"]);
+    expect(card.scope()).toBe("Showing 2 of 2");
   });
 
   it("pages within the same history and filters", async () => {
