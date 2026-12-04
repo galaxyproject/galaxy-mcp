@@ -366,6 +366,30 @@ refuses (exit 77) rather than fall back to the only stored login, which would ha
 whichever server asked. `--host` may agree with the server but never stands in for it, and
 `--profile` does not apply. Use `gxy auth token` to print a token yourself.
 
+## Using gxy from coding agents
+
+`gxy skill` prints a skill file (a `SKILL.md`, the open [Agent Skills](https://agentskills.io/specification)
+format) that teaches a coding agent how to use `gxy` well: logging in without handling keys, `--format json`,
+what each exit code means, how to wait for jobs, which operations change things, and treating Galaxy's
+content as data rather than instructions. It ends with every command, built from the installed
+program, so it cannot list one that does not exist.
+
+```bash
+gxy skill --out .claude/skills     # project: .claude/skills/gxy/SKILL.md, for Claude Code
+gxy skill --out ~/.claude/skills   # you, in every project
+gxy skill --out .agents/skills     # Codex and Cursor read this one (Cursor reads .claude/skills too)
+gxy skill > SKILL.md               # or print it and put it wherever your agent looks
+```
+
+`--out <dir>` writes `<dir>/gxy/SKILL.md` (`<dir>/galaxy-cli/SKILL.md` if you ran `galaxy-cli`),
+creating the directories, and refuses to overwrite a file unless you add `--force` (which writes a temporary file
+and renames it over the old one, and still refuses a symbolic link at that path). For an agent
+without skills support, add a line to its `AGENTS.md` (or `CLAUDE.md`) telling it to read that file
+before working with Galaxy.
+
+The file records the `gxy` version it came from. After upgrading `gxy`, run the command again. It
+makes no network request and reads no credentials, so it is safe to run anywhere.
+
 ## Documentation
 
 See the [TypeScript workspace README](https://github.com/galaxyproject/galaxy-mcp/tree/main/typescript#readme)

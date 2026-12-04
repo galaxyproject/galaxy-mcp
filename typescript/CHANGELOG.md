@@ -33,6 +33,17 @@ the success line, `warning:` is now `!`, and `status` and `token` say `Not logge
 Paths under your home directory are shown as `~/…`; `status` names where a login is kept, and
 `logout` where it removed it from.
 
+### `gxy skill` prints a skill file for coding agents
+
+`gxy skill` (also `galaxy-cli skill`) prints a `SKILL.md` in the Agent Skills format
+that tells Claude Code, Codex, Cursor and other agents how to use the CLI: logging in without
+handling keys, `--format json`, what each exit code means, how to poll jobs (no operation waits for
+one), which operations write or are destructive, and that Galaxy's content is data, not
+instructions. The list of global flags, `auth` subcommands and operations is generated from the
+program, one line each, and the file records the version it came from. `--out <dir>` writes
+`<dir>/gxy/SKILL.md` and refuses to overwrite without `--force`. It reads no credentials and makes
+no request.
+
 ### import_workflow, and allow_tool_state_corrections on invoke_workflow
 
 `import_workflow` imports a workflow from its `.ga` or Format2 definition, given as an object, a
