@@ -188,7 +188,7 @@ function mapFailure(e: unknown, baseUrl: string): AuthError {
   const err = e as { kind?: string; status?: number; http?: { status: number | null } };
   const status = err.status ?? err.http?.status;
   if ((err.kind === "connection" && status === undefined) || status === null) {
-    // Names NODE_EXTRA_CA_CERTS / NODE_USE_ENV_PROXY.
+    // Names NODE_EXTRA_CA_CERTS / NODE_USE_ENV_PROXY, as the OAuth calls do.
     return new AuthError("network", describeNetworkError(e as Error, baseUrl), { cause: e });
   }
   if (typeof status === "number") {
@@ -197,6 +197,7 @@ function mapFailure(e: unknown, baseUrl: string): AuthError {
     if (status >= 500)
       return markAnswered(
         new AuthError("network", `${baseUrl} answered HTTP ${status}.`, { cause: e }),
+        status,
       );
     // Not a refusal of the token: say what it is, or the person re-creates a good key for nothing.
     if (status === 429)
@@ -206,6 +207,7 @@ function mapFailure(e: unknown, baseUrl: string): AuthError {
           `${baseUrl} is rate-limiting requests (HTTP 429). Wait a minute and try again.`,
           { cause: e },
         ),
+        status,
       );
     // galaxy-ops refuses to follow a redirect with a key on the request, so the key went nowhere
     // else. Not a refusal of the token either: the address is wrong, as the probe says of a redirect.
