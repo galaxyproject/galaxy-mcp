@@ -77,7 +77,7 @@ describe("completion engine: subcommands", () => {
 
   it("gives a description to show beside each command", () => {
     const c = complete(buildProgram({ invokedAs: "gxy" }), ["auth", ""]).candidates.find((x) => x.value === "login");
-    expect(c?.description).toBe("Store an API key read from stdin");
+    expect(c?.description).toBe("Log in with the device flow, or store an API key from stdin");
   });
 
   it("completes nothing for an empty command line", () => {
@@ -335,7 +335,7 @@ describe("completion engine: after `--` and for unknown commands", () => {
 describe("the __complete command", () => {
   it("prints one candidate per line, a tab before its description, and the directive last", async () => {
     const r = await run(["__complete", "--", "auth", "lo"]);
-    expect(r.stdout.split("\n")).toEqual(["login\tStore an API key read from stdin", "logout\tDelete the stored login; a pasted API key is not revoked", ":4"]);
+    expect(r.stdout.split("\n")).toEqual(["login\tLog in with the device flow, or store an API key from stdin", "logout\tRevoke the token where possible and delete the stored login", ":4"]);
     expect(r.exitCode).toBe(0);
     expect(r.stderr).toBe("");
   });

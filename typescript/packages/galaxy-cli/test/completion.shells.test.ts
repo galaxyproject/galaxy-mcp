@@ -395,7 +395,7 @@ drive() {
   it.skipIf(!ok)("gives the descriptions to _describe", async () => {
     const script = driver("gxy") + "drive d gxy auth lo";
     const r = await execa("zsh", ["-f", "-c", script], { cwd: work, env: env(), reject: false });
-    expect(r.stdout).toContain("login:Store an API key read from stdin");
+    expect(r.stdout).toContain("login:Log in with the device flow, or store an API key from stdin");
     expect(r.stdout).toContain("-t gxy-values gxy described");
   });
 

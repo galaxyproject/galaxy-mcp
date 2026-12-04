@@ -26,7 +26,9 @@ export async function buildBins(dir: string): Promise<string> {
     clean: true,
     noExternal: [/.*/],
     external: ["@napi-rs/keyring"],
-    banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" },
+    banner: {
+      js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);",
+    },
     esbuildOptions(options) {
       options.alias = { "@galaxyproject/galaxy-ops": ops };
     },
