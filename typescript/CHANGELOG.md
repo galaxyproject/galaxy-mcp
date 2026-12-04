@@ -144,6 +144,18 @@ SIGTERM and SIGHUP now end `login`, `status` and `logout` the way Ctrl-C does, w
 rather than at once: `login` revokes a token already issued, and `logout` stops waiting for the
 revocation, still deletes the login and says the token was not revoked.
 
+### `GXY_DEBUG` traces `gxy auth` without printing a secret
+
+`GXY_DEBUG=1` (any value but empty, `0` or `false`) prints a trace of `gxy auth` on stderr, one
+`[debug +123ms]` line at a time: each HTTP request (method, URL without its query, status, time,
+`content-type`, `content-length`, and the names of a form's fields), what discovery found, each poll's
+outcome and the backoff, which storage backend a login went to and why, the files and keyring calls,
+and the kind and cause chain of an error. `GXY_DEBUG=api` adds the names of each response's headers.
+Unlike the debug output of some other CLIs it never includes a request or response body or a header
+or field value, and a scrubber over every line masks the device code, the tokens, the pasted key and
+anything shaped like an API key or a `Bearer` credential, so the output is safe to paste into an
+issue (check the URLs first: they name your server). With it off, nothing changes.
+
 ### galaxy-cli: a `.env` URL is only used with the `.env` key
 
 Behaviour change. A `GALAXY_URL` from a `.env` file in the current directory is now only used with

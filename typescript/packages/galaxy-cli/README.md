@@ -230,9 +230,34 @@ exits non-zero.
 | `GXY_CONFIG_DIR` | Where `hosts.yml` lives (see above). A relative path is ignored, so the file does not follow the working directory |
 | `GXY_OAUTH_CLIENT_ID` | The OAuth client id presented to the Galaxy during login (default `galaxy-cli`), for a Galaxy that registers clients by name |
 | `GXY_NO_KEYRING` | `1` never touches the system keyring: tokens go to `hosts.yml`, with a warning. Use it on a box whose keyring is broken or locked, to skip the wait. A login already stored in the keyring then cannot be read (`auth token` exits 77, `auth status` shows "token unavailable"), and `auth login` and `auth logout` for it refuse (exit 64) until you rerun them without `GXY_NO_KEYRING` |
+| `GXY_DEBUG` | Any value but empty, `0` or `false` turns on a trace of `gxy auth` on stderr (see below). `GXY_DEBUG=api` also names each response's headers |
 | `GXY_NO_PROGRESS` | Set to anything but empty or `0`, `auth login` does not redraw the approval countdown in place, even on a terminal, and prints the `Still waiting for approval` reminders instead (for a screen reader, or a terminal that keeps every redraw). `CI` set to anything but empty, `0` or `false` does the same |
 | `NO_COLOR` | Set to anything but empty, the `✓`, `!` and `✗` marks are not coloured ([no-color.org](https://no-color.org)). It beats `CLICOLOR_FORCE` |
 | `CLICOLOR`, `CLICOLOR_FORCE` | `CLICOLOR=0` turns the colour off. `CLICOLOR_FORCE` set to anything but empty or `0` turns it on even when stderr is not a terminal. Without either, the marks are coloured only on a terminal whose `TERM` is not `dumb` |
+
+#### Debugging with `GXY_DEBUG`
+
+`GXY_DEBUG=1 gxy auth login --host https://galaxy.example.org` prints, on stderr, one line for each
+thing `auth` does, each starting `[debug +123ms]` (the milliseconds since the command began), so
+`2>debug.log` collects them and stdout stays what a script expects (`gxy auth token` still prints
+only the token). It shows:
+
+- each HTTP request: the method, the URL without its query, the status, the time taken, and the
+  `content-type` and `content-length` the response gave (with `GXY_DEBUG=api`, also the names of its
+  headers); for a form, the names of its fields. Where a redirect points, and `Retry-After`, are shown;
+- the OAuth flow: what discovery found, the poll interval, the outcome of each poll (`authorization_pending`,
+  `slow_down`, `HTTP 503`), how long it will back off, and why a token was refused;
+- storage: where the config directory is, which backend a login went to and why, the name and time
+  of each keyring call and when one timed out, and the path of each file read or written;
+- an error's kind (`AuthError kind=network`) and the class names and codes down its causes.
+
+It never shows a secret. No request or response body is read or printed, no header's value, and no
+form field's value; only their names. As well, each line is scrubbed before it is written: the
+device code, every token the server issues, the key you paste and anything the keyring returns are
+masked (also URL-encoded, JSON-escaped or base64-encoded), and so is anything shaped like a Galaxy
+API key (32 or more hex digits), a JWT or a `Bearer` credential. The output is therefore safe to
+paste into an issue, but read the URLs first: they name your Galaxy server, and the file paths name
+your home directory (shown as `~`). With it on, the approval countdown is printed as lines, as with `GXY_NO_PROGRESS`, so that the trace is not drawn over.
 
 Behind a proxy, set `NODE_USE_ENV_PROXY=1` along with `HTTPS_PROXY` (and `NO_PROXY` for a Galaxy on
 your own network). Node's `fetch` ignores the proxy variables without it, and reads it only at

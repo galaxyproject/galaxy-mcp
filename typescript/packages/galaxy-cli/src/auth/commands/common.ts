@@ -61,6 +61,7 @@ function failureBlock(text: string, first = true): string {
  * person typed or a server did, so it is 70 (EX_SOFTWARE).
  */
 export function fail(deps: AuthDeps, e: unknown): number {
+  deps.debug?.error(e);
   const colour = colourEnabled(deps.io.stderr, deps.env);
   const write = (block: string) => {
     deps.io.stderr.write(paintMarks(block, colour));

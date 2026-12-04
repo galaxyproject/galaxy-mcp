@@ -11,6 +11,7 @@
  * comes from the `now` it is given plus plain timers, so a test drives it with fake ones.
  */
 import { formatCountdown } from "./commands/common";
+import { debugSetting } from "./debug";
 
 const CLEAR_LINE = "\r\x1b[2K";
 /** Up one line, for the line a typed Enter leaves behind (`lineEchoed`). */
@@ -38,6 +39,9 @@ export interface StatusStream {
  * `false`: a CI log is read as a file, whatever it thinks it is attached to.
  */
 function progressDisabled(env: Record<string, string | undefined>): boolean {
+  // `GXY_DEBUG` prints its own lines to the same stream, which a line redrawn in place would
+  // overwrite; with it on, the waits print a line now and then, as in a log.
+  if (debugSetting(env.GXY_DEBUG) !== "off") return true;
   const off = env.GXY_NO_PROGRESS;
   if (off && off !== "0") return true;
   const ci = env.CI;

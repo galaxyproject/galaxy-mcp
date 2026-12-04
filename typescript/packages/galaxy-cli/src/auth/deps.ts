@@ -1,8 +1,10 @@
 import { describeKeyReport, keySourceFor, loadSources, requireProfile } from "../config";
+import { version } from "../../package.json";
 import { openBrowser, canOpenBrowser } from "./browser";
+import { createDebug, debugFetch, debugStore, debugWhoami, describeEnvironment } from "./debug";
 import { resolveHost } from "./host";
 import { colourEnabled, paintMarks } from "./marks";
-import { discover } from "./oauth";
+import { discover, type DiscoverOptions } from "./oauth";
 import { createCredentialStore } from "./store";
 import type { AuthDeps } from "./types";
 import { withUserAgent } from "./user-agent";
@@ -11,30 +13,53 @@ import { createWhoami } from "./whoami";
 /** `isTTY` is typed `boolean` but is `undefined` at runtime when the stream is a pipe or a file. */
 const isTty = (stream: { isTTY?: boolean }): boolean => stream.isTTY === true;
 
+/**
+ * What the wiring reads from the process, so a test can run the real wiring over its own streams
+ * and environment (the default is the process's). `oauth` carries the two limits of `discover`
+ * that tests lower; production never sets it.
+ */
+export interface AuthRuntime {
+  env?: Record<string, string | undefined>;
+  stdin?: NodeJS.ReadStream;
+  stdout?: { write(s: string): void; isTTY?: boolean };
+  stderr?: { write(s: string): void; isTTY?: boolean };
+  oauth?: Pick<DiscoverOptions, "minIntervalMs" | "requestTimeoutMs">;
+}
+
 /** The real wiring of `auth`, built once per invocation (so `--help` never touches any of it). */
 export function createAuthDeps(
   commandName: string,
   globals: () => { url?: string; apiKey?: string; profile?: string; format?: string } = () => ({}),
+  runtime: AuthRuntime = {},
 ): AuthDeps {
-  const env = process.env;
-  const interactive = isTty(process.stdin) && isTty(process.stderr);
+  const env = runtime.env ?? process.env;
+  const stdin = runtime.stdin ?? process.stdin;
+  const stdout = runtime.stdout ?? process.stdout;
+  const stderr = runtime.stderr ?? process.stderr;
+  const interactive = isTty(stdin) && isTty(stderr);
+  const debug = createDebug(env, stderr);
+  debug.log("start", describeEnvironment(env, version, commandName));
   // The keyring's unlock prompt is a dialog (or a pinentry) that a person can answer whatever stdin
   // is, so what decides whether to wait for one is whether they can see the "waiting" notice:
   // stderr. `gxy auth login --with-token` with a piped key still gets the long wait.
   // The store's own lines (a permission it repaired, a keyring it is waiting on) go to stderr
   // too, so they are marked and coloured as every other line is.
-  const colour = colourEnabled(process.stderr, env);
-  const store = createCredentialStore(
-    env,
-    undefined,
-    (m) => process.stderr.write(`${paintMarks(`! ${m}`, colour)}\n`),
-    {
-      interactive: isTty(process.stderr),
-      notify: (m) => process.stderr.write(`${paintMarks(m, colour)}\n`),
-    },
+  const colour = colourEnabled(stderr, env);
+  const store = debugStore(
+    createCredentialStore(
+      env,
+      undefined,
+      (m) => stderr.write(`${paintMarks(`! ${m}`, colour)}\n`),
+      {
+        interactive: isTty(stderr),
+        notify: (m) => stderr.write(`${paintMarks(m, colour)}\n`),
+        debug,
+      },
+    ),
+    debug,
   );
   const now = () => new Date();
-  const fetchWithUa = withUserAgent();
+  const fetchWithUa = debugFetch(withUserAgent(), debug);
   return {
     store,
     // `GXY_OAUTH_CLIENT_ID` replaces the public client id `galaxy-cli`, for testing `login`
@@ -46,8 +71,10 @@ export function createAuthDeps(
         fetch: fetchWithUa,
         signal,
         onSlowRequest: hooks?.onSlowRequest,
+        debug,
+        ...runtime.oauth,
       }),
-    whoami: createWhoami(),
+    whoami: debugWhoami(createWhoami(debugFetch(globalThis.fetch, debug)), debug),
     // The rule operations use (config.ts), so the two cannot pick different Galaxies. The global
     // `--url` counts as the flag and `--profile` supplies its planemo URL; login ignores `.env`
     // (see pickHost) and refuses `--profile` before it gets here (register.ts).
@@ -86,10 +113,11 @@ export function createAuthDeps(
     canOpenBrowser: () => canOpenBrowser(env),
     now,
     env,
+    debug,
     io: {
-      stdin: process.stdin,
-      stdout: process.stdout,
-      stderr: process.stderr,
+      stdin,
+      stdout,
+      stderr,
       // stdin and stderr, not stdout: every prompt goes to stderr and is answered on stdin, and
       // stdout is left free to be piped (`eval "$(gxy auth env)"`) without switching prompts off.
       // The key prompt of `login --with-token` looks at stdin alone, and refuses when stdin is a

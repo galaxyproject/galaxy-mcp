@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import type { Debug } from "./debug";
 import type { BaseUrl } from "./types";
 
 /**
@@ -151,6 +152,8 @@ interface KeyringStoreOptions {
   /** Where the "waiting for the keyring" notice goes (stderr); none means no notice. */
   notify?: (message: string) => void;
   noticeAfterMs?: number;
+  /** The `GXY_DEBUG` trace: where a call timed out. (Each call's own line is `debugKeyring`'s, wrapped by `store.ts`.) */
+  debug?: Debug;
 }
 
 /**
@@ -247,6 +250,7 @@ export class KeyringStore {
 
   private async attempt<T>(what: string, fn: (o: CallOptions) => Promise<T>): Promise<T> {
     if (this.wedged) {
+      this.opts.debug?.log("keyring", `${what} skipped: an earlier call timed out`);
       throw new KeyringUnavailableError(
         `The system keyring did not answer earlier, so a ${what} was not tried.`,
         { timedOut: true },
@@ -282,7 +286,10 @@ export class KeyringStore {
       return await Promise.race([run, timeout]);
     } catch (e) {
       if (e instanceof KeyringUnavailableError) {
-        if (e.timedOut) this.wedged = true;
+        if (e.timedOut) {
+          this.wedged = true;
+          this.opts.debug?.log("keyring", `${what} timed out (limit ${timeoutMs} ms)`);
+        }
         throw e;
       }
       throw new KeyringUnavailableError(
