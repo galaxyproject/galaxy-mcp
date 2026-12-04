@@ -19,9 +19,12 @@ export function configDir(env: Record<string, string | undefined>, home: string)
   return join(home, ".config", "gxy");
 }
 
-/** The credential file inside the config directory `dir`. */
-export function hostsFile(dir: string): string {
-  return join(dir, "hosts.yml");
+/**
+ * The credential file inside the config directory `dir`, joined with `platform`'s separator, so a
+ * caller that judges another machine's paths (doctor, in tests) names the file as that machine would.
+ */
+export function hostsFile(dir: string, platform: NodeJS.Platform = process.platform): string {
+  return (platform === "win32" ? win32 : posix).join(dir, "hosts.yml");
 }
 
 /**
