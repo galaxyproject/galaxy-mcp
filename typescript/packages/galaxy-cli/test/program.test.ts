@@ -98,10 +98,12 @@ describe("buildProgram", () => {
     const names = program.commands.map((c) => c.name());
     expect(names).toContain("get_histories");
     expect(names).toContain("create_history");
-    // `auth` and `skill` are the commands that are not operations
+    // the commands that are not operations: the `auth` group, `skill`, and the two for shell completion
     expect(names).toContain("auth");
     expect(names).toContain("skill");
-    expect(names.length).toBe(allOperations.length + 2);
+    expect(names).toContain("completion");
+    expect(names).toContain("__complete");
+    expect(names.length).toBe(allOperations.length + 4);
   });
 
   // A key on the command line is visible in shell history and process listings, so the warning points

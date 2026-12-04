@@ -390,6 +390,35 @@ before working with Galaxy.
 The file records the `gxy` version it came from. After upgrading `gxy`, run the command again. It
 makes no network request and reads no credentials, so it is safe to run anywhere.
 
+## Shell completion
+
+`gxy completion <shell>` prints a script that adds TAB completion of `gxy` to bash, zsh, fish or
+PowerShell. It completes commands (including `auth`'s), long flags, and the values of flags that take
+a fixed set (`--format table|json|text`, `get_history_contents --order`), and then file names for the
+flags that take a path and for `--inputs @file.json`. It offers nothing for free text such as ids and names.
+
+Install it once. For `galaxy-cli`, put that name where `gxy` is: each script completes the program
+that printed it.
+
+| Shell | Install |
+| --- | --- |
+| bash (4 or later) | `source <(gxy completion bash)` in `~/.bashrc`, or `gxy completion bash > ~/.local/share/bash-completion/completions/gxy` with the bash-completion package |
+| zsh | `gxy completion zsh > "${fpath[1]}/_gxy"` and start a new shell (completion must be on: `autoload -U compinit; compinit` in `~/.zshrc`), or `source <(gxy completion zsh)` in `~/.zshrc` after `compinit` |
+| fish | `gxy completion fish > ~/.config/fish/completions/gxy.fish` |
+| PowerShell | `gxy completion powershell \| Out-String \| Invoke-Expression` in your profile (`$PROFILE`) |
+
+The script doesn't list the commands. Each TAB runs `gxy __complete`, a hidden command that reads
+the command tree and prints the matches, so a new operation or flag completes after an upgrade with
+nothing to regenerate. It starts Node, so a TAB takes about 70 to 90 ms; it never reads your
+logins or calls Galaxy. An unknown shell is a usage error (exit 64).
+
+`--inputs @file.json` completes the file name in every shell, with one catch in PowerShell, which
+reads a bare `@name` as a splat and offers variable names instead. There, type the value in quotes
+(`--inputs '@in` then TAB), or with an equals sign (`--inputs=@in`); both work for any path. An
+unquoted `@data/in` works too, but not `@./x`, `@../x`, `@~/x` or `@/x`, because PowerShell drops the
+`@` before the script sees the word. A name with a space in it, or one that is a bare `@name`, is
+offered in quotes.
+
 ## Documentation
 
 See the [TypeScript workspace README](https://github.com/galaxyproject/galaxy-mcp/tree/main/typescript#readme)
