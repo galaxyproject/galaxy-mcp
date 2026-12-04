@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { abortReason } from "./abort";
 import { debugKeyring, type Debug } from "./debug";
 import { FileStore, type HostRecord } from "./file-store";
-import { KeyringStore, nativeBackend, noKeyringBackend } from "./keyring-store";
+import { isGarbledSecret, KeyringStore, nativeBackend, noKeyringBackend } from "./keyring-store";
 import { configDir, tildePath } from "./paths";
 import { sanitize } from "./sanitize";
 import {
@@ -127,7 +127,18 @@ export class CombinedStore implements CredentialStore {
         await this.keyring.set(login.baseUrl, login.username, token);
         wrote = true;
         // Read it back: a backend that accepts writes it cannot serve is no keyring at all.
-        if ((await this.keyring.get(login.baseUrl, login.username)) !== token) {
+        const readBack = () => this.keyring.get(login.baseUrl, login.username);
+        let back: string | null;
+        try {
+          back = await readBack();
+        } catch (e) {
+          // Still garbled after the read's own retry: the write's session key was the bad one
+          // and the keyring holds garbage (see `isGarbledSecret`). A new write is a new session.
+          if (!isGarbledSecret(e)) throw e;
+          await this.keyring.set(login.baseUrl, login.username, token);
+          back = await readBack();
+        }
+        if (back !== token) {
           throw new Error("the token did not read back");
         }
         storage = "keyring";
