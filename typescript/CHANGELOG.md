@@ -166,6 +166,15 @@ cloned repository chose. Previously `--profile` with a `.env` `GALAXY_URL` sent 
 the `.env` URL, since that outranked the profile's own. A `.env` with both URL and key, and every
 combination where the Galaxy comes from `--url`, the environment or a profile, work as before.
 
+### galaxy-mcp can be imported
+
+`@galaxyproject/galaxy-mcp` now has a library entry beside its command: `buildServer`,
+`createHttpHandler`, `startHttpServer` and `httpConfig`, with type declarations. A program that
+serves Galaxy tools behind its own authentication can build the server per request instead of
+copying it: `createHttpHandler` passes each request to its `newServer`. The package's `exports`
+expose only that entry and `./package.json`, so other deep imports into the package no longer
+resolve. The `galaxy-mcp` command is unchanged.
+
 ### galaxy-mcp can show cards (MCP Apps)
 
 With `GALAXY_MCP_APPS=1` (or `buildServer(ctx, { apps: true })`), `galaxy-mcp` serves
@@ -176,10 +185,15 @@ With `GALAXY_MCP_APPS=1` (or `buildServer(ctx, { apps: true })`), `galaxy-mcp` s
 - `show_datasets` shows only the datasets an agent chose.
 
 Each card shows five rows and can show more, show less and collapse, and its rows open in
-place. A card pages through the read tool with the arguments it was opened with.
+place. A card names the Galaxy it shows under its title, and a dataset's row leads with its number
+in the history and a tile for its datatype. A card pages through the read tool with the arguments
+it was opened with.
 `@galaxyproject/galaxy-ops` exports the read behind `show_datasets` as `getSelectedDatasets`.
 That is a helper, not an operation, so it adds no tool. Cards are off by default, so the tool
-list and the parity report are unchanged unless they are turned on.
+list and the parity report are unchanged unless they are turned on. With them on, a card's frame
+is declared to call only the reads it pages through (`get_histories`, `get_history_contents`,
+`show_datasets`); every other tool is advertised with `_meta.ui.visibility: ["model"]`, which
+hosts that honour it enforce.
 
 ### `extract_workflow_from_history`: the tools already run, as a workflow
 
