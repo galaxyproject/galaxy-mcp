@@ -1033,6 +1033,14 @@ def _format_tool_input_error(
 
 
 _CREDENTIAL_VARS = ("GALAXY_URL", "GALAXY_API_KEY")
+# The only other settings a .env may supply. A .env belongs to the directory, so anything that
+# decides where requests go or who can reach the server (transport, host, guards, proxies, CA
+# bundles, OAuth) has to be exported or passed as a flag.
+_DOTENV_SETTINGS = (
+    "GALAXY_MCP_DISCOVERY_MODE",
+    "GALAXY_MCP_INCLUDE_TAGS",
+    "GALAXY_MCP_EXCLUDE_TAGS",
+)
 
 
 @dataclass(frozen=True)
@@ -1109,13 +1117,25 @@ def _dotenv_url_only_with_its_key(dotenv: _Dotenv) -> str:
 
 
 # GALAXY_URL and GALAXY_API_KEY from .env stay out of os.environ, so os.environ only ever holds
-# what was exported. Every other .env setting is applied once, here, without overriding.
+# what was exported. The _DOTENV_SETTINGS are applied once, here, without overriding; any other
+# name in the .env is left out and reported, unless an exported value shadows it anyway.
 startup_dotenv = _read_dotenv()
 if startup_dotenv.path:
+    _skipped_dotenv_settings = []
     for _name, _value in startup_dotenv.values.items():
-        if _name not in _CREDENTIAL_VARS:
+        if _name in _DOTENV_SETTINGS:
             os.environ.setdefault(_name, _value)
+        elif _name not in _CREDENTIAL_VARS and _name not in os.environ:
+            _skipped_dotenv_settings.append(_name)
     print(f"Loaded environment variables from {startup_dotenv.path}")
+    if _skipped_dotenv_settings:
+        logger.warning(
+            "Settings from %s not applied: %s. A .env only supplies GALAXY_URL, GALAXY_API_KEY, "
+            "%s; export anything else, or pass it as a flag.",
+            startup_dotenv.path,
+            ", ".join(_skipped_dotenv_settings),
+            ", ".join(_DOTENV_SETTINGS),
+        )
 
 # Configure Galaxy target and client state
 startup_credentials = _configured_credentials(os.environ, startup_dotenv)
