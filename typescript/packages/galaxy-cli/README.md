@@ -419,6 +419,54 @@ unquoted `@data/in` works too, but not `@./x`, `@../x`, `@~/x` or `@/x`, because
 `@` before the script sees the word. A name with a space in it, or one that is a bare `@name`, is
 offered in quotes.
 
+## Troubleshooting: gxy doctor
+
+`gxy doctor` checks your setup and says how to fix each problem, like `brew doctor` or `flutter
+doctor`. It makes one line per check on stderr, a `Fix:` under each warning or failure, and a
+summary (abridged here):
+
+```text
+✓ Node.js: v22.20.0 on linux x64 (needs >=22.19)
+✓ Configuration: https://usegalaxy.example.org (from the only stored login); key from stored login
+! Key precedence: GALAXY_API_KEY (exported in your environment) is used instead of your stored login for usegalaxy.example.org
+  Fix: Unset GALAXY_API_KEY to use the stored login, or leave it set if you meant to use that key instead.
+✓ Galaxy: Galaxy 26.1.0 at https://usegalaxy.example.org, answered in 143 ms
+✗ Login: Galaxy did not accept the GALAXY_API_KEY
+  Fix: Check GALAXY_API_KEY, or unset it to use a stored login. Make a new key in Galaxy: ...
+7 checks, 1 warning, 1 problem
+```
+
+What it checks, each on its own and with a time limit, so one that fails or hangs does not stop the
+rest:
+
+| Check (`--json` id)                | What it looks at                                                                                          |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Node.js (`node`)                   | The running Node against `engines` (>=22.19), and the platform.                                           |
+| Configuration (`config`)           | Which Galaxy and which key an operation would use, and where each came from, by the order under [Which key and which Galaxy an operation uses](#which-key-and-which-galaxy-an-operation-uses). Extra lines when an exported `GALAXY_API_KEY` or `--api-key` or `--profile` key shadows a stored login (`config.shadowed-login`), when a `.env` is used (`config.dotenv`), and for the deprecated `--api-key` (`config.api-key-flag`). |
+| Stored logins (`logins`)           | Each login's Galaxy, storage, method and expiry; a warning for one that has expired or expires within 24 hours, or whose token cannot be read from the keyring (on Linux it first checks whether the keyring is locked and does not read a locked one; if it cannot tell, it waits at most 5 s for the keyring, which may show its own unlock prompt, and carries on without it). `GXY_NO_KEYRING` is respected. |
+| Credential file (`credential-file`) | Whether `hosts.yml` and its directory are private to you. Unlike other commands, `doctor` does not tighten a loose mode: it tells you the `chmod`. |
+| Galaxy (`reach`)                   | `GET /api/version` with no key: the version, the round trip, and TLS, proxy and redirect problems, using the same wording as `auth login`. Plain `http://` to another machine is a warning (it is fine for one on this machine). |
+| Clock (`clock`)                    | The Galaxy's `Date` header against your clock; more than 60 s apart is a warning, since token expiry and TLS depend on it. |
+| Login (`login`)                    | `GET /api/users/current` with the key the configuration chose, reporting the username and never the key. For plain `http://` to another machine it sends nothing, and warns that your `gxy` commands would send the key unencrypted. |
+
+`gxy doctor` checks the Galaxy that operations would use. With none chosen (several logins stored and
+no `--url` or `GALAXY_URL`), it checks each stored login. `--host <url>` checks that one instead; with
+several to check, the ids are suffixed with the host (`reach:usegalaxy.example.org`).
+
+- **Exit code.** 0 when no check fails (warnings are allowed), 1 when any does, 64 for a `--host` that
+  is not an address, 130 for Ctrl-C.
+- **`--json`.** Prints an array of `{id, status, summary, detail?, fix?}` to stdout, where `status` is
+  `ok`, `warn`, `fail` or `skip`. The exit code is the same.
+- **Read only.** It writes nothing, repairs nothing, logs in to nothing and asks you nothing. On Linux
+  a locked system keyring is not read, so no unlock prompt appears: `doctor` says it is locked. Where it
+  cannot tell (no `busctl`, say), the keyring may show its own unlock prompt while `doctor` reads a
+  token, but `doctor` does not wait for an answer past 5 s: it says the keyring did not answer, and goes on. Each
+  token is read once per run.
+- **Safe to paste.** The output is fit for a public issue apart from the Galaxy URL: it never prints
+  a key, token or `Authorization` header (every key it handled is also scrubbed from the text,
+  including base64 forms), and paths under your home show as `~/…`. A Galaxy URL's credentials and
+  query are left out too.
+
 ## Documentation
 
 See the [TypeScript workspace README](https://github.com/galaxyproject/galaxy-mcp/tree/main/typescript#readme)

@@ -31,7 +31,7 @@ const PROXY_VARS = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "A
  * process started, so with one set and the flag off a failure to reach the server is probably the
  * proxy being ignored (not one where the server answered: `markAnswered`). Names the variable, never its value: a proxy URL can carry credentials.
  */
-function proxyHint(env: AuthDeps["env"]): string | undefined {
+export function proxyHint(env: AuthDeps["env"]): string | undefined {
   if (env.NODE_USE_ENV_PROXY === "1") return undefined;
   const name = PROXY_VARS.find((v) => env[v]);
   return (
@@ -116,18 +116,20 @@ export function maskToken(token: string): string {
 }
 
 /**
- * Where a login is kept, for `status`: the file by its path (`~/…` under the home directory), or
- * the keyring by the entry's service name (`gxy:<url>`), so a person can find it.
+ * Where a login is kept, for `status` and `doctor`: the file by its path (`~/…` under the home
+ * directory), or the keyring by the entry's service name (`gxy:<url>`), so a person can find it.
+ * `platform` is the machine's, unless a caller (doctor) holds its own to be judged by.
  */
 export function describeStorage(
   kind: StorageKind,
   baseUrl: BaseUrl,
   dir: string,
   home: string,
+  platform: NodeJS.Platform = process.platform,
 ): string {
   return kind === "keyring"
     ? `system keyring (${keyringService(baseUrl)})`
-    : `plaintext file ${tildePath(hostsFile(dir), home)} (${fileAccessPhrase(dir, process.platform, home)})`;
+    : `plaintext file ${tildePath(hostsFile(dir), home)} (${fileAccessPhrase(dir, platform, home)})`;
 }
 
 /**

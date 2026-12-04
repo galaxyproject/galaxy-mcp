@@ -286,6 +286,21 @@ The `inputs` description of `run_tool` lists the batch form for mapping over a c
 `{"input_name": {"batch": true, "values": [{"src": "hdca", "id": "collection_id"}]}}`, and
 `map_over_type` for mapping over sub-collections, in both galaxy-ops and galaxy-mcp.
 
+### `gxy doctor`
+
+`gxy doctor` checks a person's setup and says how to fix each problem. It reports, one line each,
+the Node version, which Galaxy and key operations would use and where each came from (flagging an
+exported `GALAXY_API_KEY` that shadows a stored login, a `.env` in use and the deprecated
+`--api-key`), the stored logins and their expiry, whether the Galaxy answers (with TLS, proxy and
+redirect problems explained), the clock against the Galaxy's, and whether the key works. A warning or
+failure has a `Fix:` line, and the summary ends the report. Exit 0 with no failures (warnings
+allowed), 1 with any. `--json` prints the results as an array on stdout. It is read-only and
+asks nothing (on Linux it checks whether the keyring is locked and does not read a locked one; where
+it cannot tell, the keyring may show its own unlock prompt, which it waits on for 5 s at most), and its output is safe to paste into an issue apart from the Galaxy URL.
+
+A `hosts.yml` that other users can read is not tightened by `doctor`, as it is by the other commands
+on their next read: `doctor` reports it with the `chmod` to run.
+
 ## 0.5.0 (2026-10-20)
 
 ### galaxy-mcp on `@modelcontextprotocol/sdk` 1.32 (#190)
