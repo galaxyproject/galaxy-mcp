@@ -19,7 +19,7 @@ import { execa, type ResultPromise } from "execa";
 import { spawnSync } from "node:child_process";
 import { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { createServer, type Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 import { screenOf } from "./harness";
@@ -195,7 +195,7 @@ async function filesHolding(root: string, needle: string): Promise<string[]> {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) await walk(path);
       else if (entry.isFile() && (await readFile(path)).includes(needle))
-        found.push(relative(root, path));
+        found.push(relative(root, path).split(sep).join("/"));
     }
   };
   await walk(root);
@@ -262,8 +262,11 @@ describe("auth, end to end", () => {
     expect(login.stdout + login.stderr).not.toContain(token);
 
     // The directory is private to the user, and so is the file that holds the token.
-    expect((await stat(configDir)).mode & 0o777).toBe(0o700);
-    expect((await stat(join(configDir, "hosts.yml"))).mode & 0o777).toBe(0o600);
+    // Windows reports every file as 0o666, so the modes cannot be checked there.
+    if (process.platform !== "win32") {
+      expect((await stat(configDir)).mode & 0o777).toBe(0o700);
+      expect((await stat(join(configDir, "hosts.yml"))).mode & 0o777).toBe(0o600);
+    }
 
     const status = await run(["auth", "status"]);
     expect(status.exitCode, status.stderr).toBe(0);
@@ -406,10 +409,11 @@ describe("auth, end to end", () => {
       expect(login.exitCode, login.stderr).toBe(0);
       expect(login.stderr).toContain("admin rights");
       const path = join(configDir, "hosts.yml");
-      expect((await stat(path)).mode & 0o777).toBe(0o600);
+      // Windows reports every file as 0o666, so the mode cannot be checked there.
+      if (process.platform !== "win32") expect((await stat(path)).mode & 0o777).toBe(0o600);
       await expectTokenOnlyWhereAllowed(token, {
         home,
-        files: [relative(home, path)],
+        files: ["config/hosts.yml"],
         galaxy,
         transcript,
       });
@@ -711,24 +715,25 @@ describe("auth, end to end", () => {
       expect(await readFile(path, "utf8")).toBe(before);
     }, 60_000);
 
-    test("a hosts.yml that others can write: exit 65 naming the file, and nothing is changed", async ({
-      galaxy,
-      run,
-      configDir,
-    }) => {
-      await mkdir(configDir, { mode: 0o700 });
-      const path = join(configDir, "hosts.yml");
-      await writeFile(path, `hosts: {}\n`);
-      await chmod(path, 0o666);
-      const r = await run(["auth", "token", "--host", galaxy.baseUrl]);
-      expect(r.exitCode, r.stderr).toBe(65);
-      // Under the home directory, so shown as `~/…`.
-      expect(r.stderr).toContain("Refusing to use ~/config/hosts.yml");
-      expect(r.stderr).not.toContain(path);
-      expect(r.stderr).not.toContain("Unexpected error");
-      expect(r.stdout).toBe("");
-      expect((await stat(path)).mode & 0o777).toBe(0o666);
-    }, 30_000);
+    // Windows has no POSIX modes, so no file is ever writable by others.
+    test.skipIf(process.platform === "win32")(
+      "a hosts.yml that others can write: exit 65 naming the file, and nothing is changed",
+      async ({ galaxy, run, configDir }) => {
+        await mkdir(configDir, { mode: 0o700 });
+        const path = join(configDir, "hosts.yml");
+        await writeFile(path, `hosts: {}\n`);
+        await chmod(path, 0o666);
+        const r = await run(["auth", "token", "--host", galaxy.baseUrl]);
+        expect(r.exitCode, r.stderr).toBe(65);
+        // Under the home directory, so shown as `~/…`.
+        expect(r.stderr).toContain("Refusing to use ~/config/hosts.yml");
+        expect(r.stderr).not.toContain(path);
+        expect(r.stderr).not.toContain("Unexpected error");
+        expect(r.stdout).toBe("");
+        expect((await stat(path)).mode & 0o777).toBe(0o666);
+      },
+      30_000,
+    );
 
     // Before, the raw EACCES surfaced as "Unexpected error" and 70, a bug in gxy. A mode that keeps
     // us out means nothing to root, and Windows has no such modes.
@@ -827,43 +832,42 @@ describe("auth, end to end", () => {
     }, 60_000);
   });
 
-  test("lets `auth token | head -c1` end quietly with 0, when the output is more than the pipe holds", async ({
-    galaxy,
-    run,
-    cliEnv,
-    home,
-    configDir,
-  }) => {
-    // Without epipe.ts the failed write is an uncaught exception: a stack trace on stderr, from a
-    // command whose output is a secret. Node ignores SIGPIPE, so a gone reader arrives as an EPIPE
-    // error on the write, not as a killed process.
-    // A short token fits in the pipe's buffer before `head` leaves, so no write ever fails and
-    // nothing is tested. A token of half a megabyte cannot: the write is still going when the
-    // reader goes, and it fails with a real EPIPE. (Any printable ASCII is a token: token-shape.ts.)
-    const token = "fake-big-token-".padEnd(512 * 1024, "x");
-    await mkdir(configDir, { mode: 0o700 });
-    await writeFile(
-      join(configDir, "hosts.yml"),
-      `hosts:\n  ${galaxy.baseUrl}:\n    username: fake-user\n    method: pasted\n    scopes: []\n    expires_at: null\n    obtained_at: "2026-01-01T00:00:00.000Z"\n    storage: file\n    token: ${token}\n`,
-      { mode: 0o600 },
-    );
-    const whole = await run(["auth", "token"]);
-    expect(whole.exitCode, whole.stderr).toBe(0);
-    expect(whole.stdout.length, "more than a 64 KiB pipe buffer").toBeGreaterThan(256 * 1024);
+  // Needs `bash` and `head`, which a Windows machine does not have on its PATH.
+  test.skipIf(process.platform === "win32")(
+    "lets `auth token | head -c1` end quietly with 0, when the output is more than the pipe holds",
+    async ({ galaxy, run, cliEnv, home, configDir }) => {
+      // Without epipe.ts the failed write is an uncaught exception: a stack trace on stderr, from a
+      // command whose output is a secret. Node ignores SIGPIPE, so a gone reader arrives as an EPIPE
+      // error on the write, not as a killed process.
+      // A short token fits in the pipe's buffer before `head` leaves, so no write ever fails and
+      // nothing is tested. A token of half a megabyte cannot: the write is still going when the
+      // reader goes, and it fails with a real EPIPE. (Any printable ASCII is a token: token-shape.ts.)
+      const token = "fake-big-token-".padEnd(512 * 1024, "x");
+      await mkdir(configDir, { mode: 0o700 });
+      await writeFile(
+        join(configDir, "hosts.yml"),
+        `hosts:\n  ${galaxy.baseUrl}:\n    username: fake-user\n    method: pasted\n    scopes: []\n    expires_at: null\n    obtained_at: "2026-01-01T00:00:00.000Z"\n    storage: file\n    token: ${token}\n`,
+        { mode: 0o600 },
+      );
+      const whole = await run(["auth", "token"]);
+      expect(whole.exitCode, whole.stderr).toBe(0);
+      expect(whole.stdout.length, "more than a 64 KiB pipe buffer").toBeGreaterThan(256 * 1024);
 
-    // Through bash so the pipe to `head` is a real one, and `PIPESTATUS[0]` is gxy's own exit status,
-    // which the pipeline's (`head`'s) would hide. Its stderr goes to a file: a stack trace would be there.
-    const errFile = join(home, "epipe-stderr");
-    const command = `${JSON.stringify(process.execPath)} ${JSON.stringify(bins.gxy)} auth token 2>${JSON.stringify(errFile)} | head -c1 >/dev/null; echo \${PIPESTATUS[0]}`;
-    const r = await execa("bash", ["-c", command], {
-      cwd: home,
-      extendEnv: false,
-      env: cliEnv(),
-      timeout: 30_000,
-    });
-    expect(r.stdout.trim()).toBe("0");
-    expect(await readFile(errFile, "utf8")).toBe("");
-  }, 60_000);
+      // Through bash so the pipe to `head` is a real one, and `PIPESTATUS[0]` is gxy's own exit status,
+      // which the pipeline's (`head`'s) would hide. Its stderr goes to a file: a stack trace would be there.
+      const errFile = join(home, "epipe-stderr");
+      const command = `${JSON.stringify(process.execPath)} ${JSON.stringify(bins.gxy)} auth token 2>${JSON.stringify(errFile)} | head -c1 >/dev/null; echo \${PIPESTATUS[0]}`;
+      const r = await execa("bash", ["-c", command], {
+        cwd: home,
+        extendEnv: false,
+        env: cliEnv(),
+        timeout: 30_000,
+      });
+      expect(r.stdout.trim()).toBe("0");
+      expect(await readFile(errFile, "utf8")).toBe("");
+    },
+    60_000,
+  );
 
   // `login` sends a key, or asks a person to approve a code, to the host it picks, so a `.env` in a
   // cloned repository must not be able to choose it (`forLogin` in host.ts). Each case points a
@@ -955,39 +959,39 @@ describe("auth, end to end", () => {
 
     // The key is read from stdin, where a real SIGINT is not a character in raw mode but a signal,
     // and the read must end with it: no key was ever read, so nothing is stored and nothing lingers.
-    test("aborts the wait for a key on stdin with --with-token: exit 130, nothing stored, and the process is gone", async ({
-      galaxy,
-      run,
-      configDir,
-    }) => {
-      const child = run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
-        openStdin: true,
-      });
-      try {
-        // "Logging in to" is printed before the key is read; once it is out, the read is next.
-        let stderr = "";
-        child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
-        await vi.waitFor(
-          () => {
-            expect(stderr).toContain("Logging in to");
-          },
-          { timeout: 15_000, interval: 20 },
-        );
-        child.kill("SIGINT");
-        const r = await child;
-        expect(r.signal).toBeUndefined();
-        expect(r.exitCode).toBe(130);
-        expect(r.stderr).toContain("Cancelled");
-        expect(galaxy.requests).toEqual([]); // no key, so nothing was sent anywhere
-        await expect(readFile(join(configDir, "hosts.yml"), "utf8")).rejects.toMatchObject({
-          code: "ENOENT",
+    test.skipIf(process.platform === "win32")(
+      "aborts the wait for a key on stdin with --with-token: exit 130, nothing stored, and the process is gone",
+      async ({ galaxy, run, configDir }) => {
+        const child = run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
+          openStdin: true,
         });
-        expect(r.isTerminated).toBe(false); // the process has exited, not been killed by the harness
-      } finally {
-        child.kill();
-        await child;
-      }
-    }, 30_000);
+        try {
+          // "Logging in to" is printed before the key is read; once it is out, the read is next.
+          let stderr = "";
+          child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
+          await vi.waitFor(
+            () => {
+              expect(stderr).toContain("Logging in to");
+            },
+            { timeout: 15_000, interval: 20 },
+          );
+          child.kill("SIGINT");
+          const r = await child;
+          expect(r.signal).toBeUndefined();
+          expect(r.exitCode).toBe(130);
+          expect(r.stderr).toContain("Cancelled");
+          expect(galaxy.requests).toEqual([]); // no key, so nothing was sent anywhere
+          await expect(readFile(join(configDir, "hosts.yml"), "utf8")).rejects.toMatchObject({
+            code: "ENOENT",
+          });
+          expect(r.isTerminated).toBe(false); // the process has exited, not been killed by the harness
+        } finally {
+          child.kill();
+          await child;
+        }
+      },
+      30_000,
+    );
 
     // A Ctrl-C after approval must still take the token back (B1): the revocation cannot share the
     // login's signal. The fake never answers `whoami`, so the cancel lands while it is out, with the
@@ -1036,47 +1040,48 @@ describe("auth, end to end", () => {
   // The probe of a Galaxy that accepts the connection and never answers is the one request whose
   // socket outlives the command: after Ctrl-C the login has long said "Cancelled.", but a request
   // left open holds the process until its own timeout (15 s).
-  test("Ctrl-C while a Galaxy never answers the probe: exit 130 at once, not after the timeout", async ({
-    run,
-    configDir,
-    onTestFinished,
-  }) => {
-    const sockets = new Set<Socket>();
-    const silent = createServer((c) => {
-      sockets.add(c);
-      c.on("data", () => {});
-      c.on("error", () => {});
-    });
-    await new Promise<void>((res) => silent.listen(0, "127.0.0.1", res));
-    onTestFinished(() => {
-      for (const c of sockets) c.destroy();
-      silent.close();
-    });
-    const { port } = silent.address() as { port: number };
-    const child = run(["auth", "login", "--host", `http://127.0.0.1:${port}`, "--with-token"], {
-      input: "fake-token-0123456789abcdef\n",
-    });
-    try {
-      await vi.waitFor(
-        () => {
-          if (sockets.size === 0) throw new Error("the CLI never asked the Galaxy anything");
-        },
-        { timeout: 15_000, interval: 20 },
-      );
-      const sent = Date.now();
-      child.kill("SIGINT");
-      const r = await child;
-      expect(r.exitCode, r.stderr).toBe(130);
-      expect(r.stderr).toContain("Cancelled.");
-      expect(Date.now() - sent, "the probe's request was left open").toBeLessThan(5_000);
-      await expect(readFile(join(configDir, "hosts.yml"), "utf8")).rejects.toMatchObject({
-        code: "ENOENT",
+  // `child.kill("SIGINT")` ends a Windows process outright, so its SIGINT handler never runs.
+  test.skipIf(process.platform === "win32")(
+    "Ctrl-C while a Galaxy never answers the probe: exit 130 at once, not after the timeout",
+    async ({ run, configDir, onTestFinished }) => {
+      const sockets = new Set<Socket>();
+      const silent = createServer((c) => {
+        sockets.add(c);
+        c.on("data", () => {});
+        c.on("error", () => {});
       });
-    } finally {
-      child.kill();
-      await child;
-    }
-  }, 30_000);
+      await new Promise<void>((res) => silent.listen(0, "127.0.0.1", res));
+      onTestFinished(() => {
+        for (const c of sockets) c.destroy();
+        silent.close();
+      });
+      const { port } = silent.address() as { port: number };
+      const child = run(["auth", "login", "--host", `http://127.0.0.1:${port}`, "--with-token"], {
+        input: "fake-token-0123456789abcdef\n",
+      });
+      try {
+        await vi.waitFor(
+          () => {
+            if (sockets.size === 0) throw new Error("the CLI never asked the Galaxy anything");
+          },
+          { timeout: 15_000, interval: 20 },
+        );
+        const sent = Date.now();
+        child.kill("SIGINT");
+        const r = await child;
+        expect(r.exitCode, r.stderr).toBe(130);
+        expect(r.stderr).toContain("Cancelled.");
+        expect(Date.now() - sent, "the probe's request was left open").toBeLessThan(5_000);
+        await expect(readFile(join(configDir, "hosts.yml"), "utf8")).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+      } finally {
+        child.kill();
+        await child;
+      }
+    },
+    30_000,
+  );
 
   // `interactive` is decided in deps.ts from the real streams: stdin and stderr both terminals. Only a
   // pseudo-terminal shows it: the in-process login tests fake a terminal with a flag, so nothing else
