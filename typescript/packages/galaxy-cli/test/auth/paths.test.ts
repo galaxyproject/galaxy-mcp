@@ -121,7 +121,7 @@ describe("a path in a message", () => {
       .list()
       .catch((e: unknown) => (e as Error).message);
     expect(open).toMatch(/^Refusing to use ~\/cfg\/hosts\.yml: it is writable by others/);
-    expect(String(open)).not.toContain(tmp.path);
+    expect(open).not.toContain(tmp.path);
   });
 
   it("is ~/… when a login was written by a newer gxy", async () => {
@@ -134,9 +134,7 @@ describe("a path in a message", () => {
     const e = await store(tmp.path)
       .get(HOST)
       .catch((x: unknown) => (x as Error).message);
-    expect(String(e)).toContain(
-      `in ${native("~/cfg/hosts.yml")} was written by a newer version of gxy`,
-    );
+    expect(e).toContain(`in ${native("~/cfg/hosts.yml")} was written by a newer version of gxy`);
   });
 
   it("is ~/… in the plain-text storage warning, and in the refusal that names the file", async () => {
@@ -151,7 +149,7 @@ describe("a path in a message", () => {
     const refused = await s
       .put({ ...login, token }, { requireKeyring: true })
       .catch((e: unknown) => (e as Error).message);
-    expect(String(refused)).toContain(`keep it in ${native("~/cfg/hosts.yml")} (`);
+    expect(refused).toContain(`keep it in ${native("~/cfg/hosts.yml")} (`);
   });
 });
 

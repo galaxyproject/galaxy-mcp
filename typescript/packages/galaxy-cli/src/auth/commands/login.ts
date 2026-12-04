@@ -636,7 +636,6 @@ export async function loginCommand(opts: LoginOptions, deps: AuthDeps): Promise<
       if (!answer?.trim()) throw new AuthError("usage", "No Galaxy URL given. Pass --host <url>.");
       baseUrl = normalizeBaseUrl(answer);
     }
-    const host = hostOf(baseUrl);
     if (ignored && !sameGalaxy(ignored.url, baseUrl)) sayIgnored();
     // Before a key is read or a code is requested: the person sees where it is going.
     err(`Logging in to ${baseUrl}…`);

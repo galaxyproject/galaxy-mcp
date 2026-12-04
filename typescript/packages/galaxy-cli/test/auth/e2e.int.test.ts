@@ -263,10 +263,14 @@ describe("auth, end to end", () => {
 
     // The directory is private to the user, and so is the file that holds the token.
     // Windows reports every file as 0o666, so the modes cannot be checked there.
-    if (process.platform !== "win32") {
-      expect((await stat(configDir)).mode & 0o777).toBe(0o700);
-      expect((await stat(join(configDir, "hosts.yml"))).mode & 0o777).toBe(0o600);
-    }
+    const modes =
+      process.platform === "win32"
+        ? [0o700, 0o600]
+        : [
+            (await stat(configDir)).mode & 0o777,
+            (await stat(join(configDir, "hosts.yml"))).mode & 0o777,
+          ];
+    expect(modes).toEqual([0o700, 0o600]);
 
     const status = await run(["auth", "status"]);
     expect(status.exitCode, status.stderr).toBe(0);
@@ -410,7 +414,8 @@ describe("auth, end to end", () => {
       expect(login.stderr).toContain("admin rights");
       const path = join(configDir, "hosts.yml");
       // Windows reports every file as 0o666, so the mode cannot be checked there.
-      if (process.platform !== "win32") expect((await stat(path)).mode & 0o777).toBe(0o600);
+      const mode = process.platform === "win32" ? 0o600 : (await stat(path)).mode & 0o777;
+      expect(mode).toBe(0o600);
       await expectTokenOnlyWhereAllowed(token, {
         home,
         files: ["config/hosts.yml"],

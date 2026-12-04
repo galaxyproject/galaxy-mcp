@@ -208,6 +208,8 @@ export class FakePending implements PendingDeviceLogin {
   }
   async waitForApproval(
     signal?: AbortSignal,
+    // Unused here, but tests that replace this method need it in the signature.
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     _onEvent?: (event: PollEvent) => void,
   ): Promise<TokenGrant> {
     if (this.outcome === "hang") {

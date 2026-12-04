@@ -136,7 +136,7 @@ export type PollEvent =
  * limit after which it fails), so the person is told gxy is still waiting and for how long.
  */
 export interface RequestHooks {
-  onSlowRequest?(limitMs: number): void;
+  onSlowRequest?: (limitMs: number) => void;
 }
 
 /** A device login in progress: what to show the user, and the wait for their approval. */
@@ -338,7 +338,7 @@ export interface AuthDeps {
   openBrowser(url: string): Promise<boolean>;
   /** Whether `openBrowser` has any chance (a display exists). */
   canOpenBrowser(): boolean;
-  now(): Date;
+  now: () => Date;
   env: Record<string, string | undefined>;
   /** The `GXY_DEBUG` trace (debug.ts). Absent means off, as in the tests' fakes. */
   debug?: Debug;
