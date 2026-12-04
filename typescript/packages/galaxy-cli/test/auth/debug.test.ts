@@ -18,7 +18,7 @@ import {
   noDebug,
   pollOutcome,
 } from "../../src/auth/debug";
-import { KeyringStore } from "../../src/auth/keyring-store";
+import { KeyringStore, type KeyringBackend } from "../../src/auth/keyring-store";
 import { FileStore } from "../../src/auth/file-store";
 import { CombinedStore } from "../../src/auth/store";
 import { AuthError, type AuthDeps } from "../../src/auth/types";
@@ -216,7 +216,7 @@ describe("the scrubber", () => {
   });
 
   it("never prints a registered secret, in any form, whatever surrounds it (property)", () => {
-    const token = fc.stringMatching(/^[A-Za-z0-9_+/=.~-]{12,48}$/);
+    const token = fc.stringMatching(/^[\w+/=.~-]{12,48}$/);
     const text = fc.string({ maxLength: 20 });
     fc.assert(
       fc.property(token, text, text, (secret, before, after) => {
@@ -464,7 +464,7 @@ describe("debugFetch", () => {
   });
 });
 
-describe("debugWhoami", () => {
+describe("debugWhoami's trace", () => {
   it("registers the token before asking, and logs the answer without the user", async () => {
     const l = logger();
     const whoami = debugWhoami(
@@ -553,12 +553,13 @@ describe("storage lines", () => {
     ]);
     l.debug.log("later", SECRET);
     expect(l.lines.at(-1)).toContain("[masked]");
-    expect(
-      debugKeyring(
-        { ...fake, get: fake.get, set: fake.set, delete: fake.delete, selfTimed: true },
-        l.debug,
-      ).selfTimed,
-    ).toBe(true);
+    const selfTimed: KeyringBackend = {
+      get: (service, account) => fake.get(service, account),
+      set: (service, account, secret) => fake.set(service, account, secret),
+      delete: (service, account) => fake.delete(service, account),
+      selfTimed: true,
+    };
+    expect(debugKeyring(selfTimed, l.debug).selfTimed).toBe(true);
     expect(debugKeyring(fake, noDebug)).toBe(fake);
   });
 

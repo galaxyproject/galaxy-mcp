@@ -266,6 +266,8 @@ describe("withSlowNotice", () => {
     const seen: number[] = [];
     const f = withSlowNotice(after(1000, true), { limitMs: 30_000, onSlow: (l) => seen.push(l) });
     const done = f("http://x/");
+    // Awaited below, once the timers have moved: awaiting it here would wait on the fake clock.
+    // eslint-disable-next-line vitest/valid-expect
     const outcome = expect(done).rejects.toThrow("fetch failed");
     await vi.advanceTimersByTimeAsync(1000);
     await outcome;

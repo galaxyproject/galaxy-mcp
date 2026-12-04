@@ -78,9 +78,7 @@ describe.each(commands)("%s when there is nothing to hand out", (_name, run) => 
     expect(await run(h)).toBe(77);
     expect(h.cap.out).toBe("");
     // The same words as `status` says when nothing is stored (`headers` already knows its server).
-    expect(h.cap.err).toMatch(
-      /^✗ Not logged in(?: to \S+)?\. Run: gxy auth login --host (?:<url>|\S+)\n$/,
-    );
+    expect(h.cap.err).toMatch(/^✗ Not logged in(?: to \S+)?\. Run: gxy auth login --host \S+\n$/);
   });
 
   it("exits 77, as about to expire, for a login with under a minute left", async () => {

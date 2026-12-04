@@ -364,7 +364,7 @@ function formsOf(secret: string): string[] {
     std.replace(/=+$/, ""),
     Buffer.from(secret).toString("base64url"),
     Buffer.from(`user:${secret}`).toString("base64").slice(8, 24),
-    Buffer.from(`${secret}`).toString("hex"),
+    Buffer.from(secret).toString("hex"),
   ];
 }
 
@@ -480,7 +480,9 @@ function expectJson(out: string, what: string, succeeded: boolean): void {
     JSON.parse(out);
   } catch {
     for (const line of out.split("\n").filter(Boolean)) {
-      expect(() => JSON.parse(line), `${what}: ${line}`).not.toThrow();
+      expect(() => {
+        JSON.parse(line);
+      }, `${what}: ${line}`).not.toThrow();
     }
   }
 }
@@ -509,7 +511,7 @@ function withoutTrace(text: string, places: Transcript["places"]): string {
 }
 
 const secretsArb = fc
-  .uniqueArray(fc.stringMatching(/^[A-Za-z0-9_+/=.~-]{24,40}$/), { minLength: 3, maxLength: 3 })
+  .uniqueArray(fc.stringMatching(/^[\w+/=.~-]{24,40}$/), { minLength: 3, maxLength: 3 })
   .map(([access, refresh, pasted]) => ({ access: access!, refresh: refresh!, pasted: pasted! }));
 
 describe("with GXY_DEBUG=1, no scenario writes a secret", () => {
@@ -526,9 +528,10 @@ describe("with GXY_DEBUG=1, no scenario writes a secret", () => {
             const where = `${step.name} (#${i})`;
             // No secret, or any form of one, anywhere it was not asked for.
             expect(leaksIn(step.err, on.secrets), `${where} stderr`).toEqual([]);
-            if (!step.handsOutToken) {
-              expect(leaksIn(step.out, on.secrets), `${where} stdout`).toEqual([]);
-            }
+            expect(
+              step.handsOutToken ? [] : leaksIn(step.out, on.secrets),
+              `${where} stdout`,
+            ).toEqual([]);
             // `--format json` stdout is JSON and nothing else, trace or no trace.
             if (step.json) expectJson(step.out, `${where} stdout`, step.code === 0);
             // The trace is on stderr and only there: stdout and the exit code are what they are without it,
@@ -576,7 +579,7 @@ describe("stdout with GXY_DEBUG=1", () => {
 describe("with GXY_DEBUG unset, empty, 0 or false", () => {
   const s = { access: "a".repeat(30), refresh: "r".repeat(30), pasted: "p".repeat(30) };
   const lively = scenarios.filter((x) =>
-    /^(an approved login|a login whose polls get 503)/.test(x.name),
+    /^(?:an approved login|a login whose polls get 503)/.test(x.name),
   );
 
   it.each(lively.map((x) => [x.name, x] as const))(
@@ -692,9 +695,8 @@ describe("the trace of an approved login and of a 503 retry", () => {
     expect(polls).toHaveLength(t.tokenPolls);
     expect(polls).toHaveLength(3);
     // On stderr, the retry line and the trace line for the failed poll are whole lines of their own.
-    for (const line of step.err.split("\n")) {
-      if (line.includes("trying again in")) expect(line).not.toContain("[debug ");
-    }
+    const retries = step.err.split("\n").filter((line) => line.includes("trying again in"));
+    expect(retries.filter((line) => line.includes("[debug "))).toEqual([]);
   });
 
   it("shows slow_down and a refusal, and the error kind", { timeout: 30_000 }, async () => {

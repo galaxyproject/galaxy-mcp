@@ -886,6 +886,8 @@ describe("what the wait reports", () => {
     const outcome = authErrorOf(w.done).finally(() => {
       finished = true;
     });
+    // `finished` is set by the `.finally` above, which the linter cannot see.
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
     for (let i = 0; i < 20 && !finished; i++) await w.tick(60_000);
     const e = await outcome;
     expect(e.kind).toBe("network");

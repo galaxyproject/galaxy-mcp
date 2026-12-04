@@ -81,7 +81,7 @@ function variantsOf(secret: string): string[] {
  */
 const SHAPES: [pattern: RegExp, replacement: string][] = [
   [/\b(Bearer)\s+[^\s"',;]+/gi, `$1 ${MASK}`],
-  [/\bBasic\s+[A-Za-z0-9+/_-]{8,}={0,2}(?![A-Za-z0-9+/=_-])/g, `Basic ${MASK}`],
+  [/\bBasic\s+[\w+/-]{8,}={0,2}(?![\w+/=-])/g, `Basic ${MASK}`],
   [/eyJ[\w-]+\.[\w-]+\.[\w-]*/g, MASK],
   [/[0-9a-f]{32,}/gi, MASK],
 ];

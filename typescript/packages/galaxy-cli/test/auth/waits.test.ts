@@ -17,6 +17,8 @@ import { DAY, FAKE_TOKEN, HOST, harness, screenOf, type Harness } from "./harnes
 
 const HOST_ARG = "https://dev.galaxy.example.org";
 const CLEAR = "\r\x1b[2K";
+// eslint-disable-next-line no-control-regex -- a carriage return or an escape code is what a live line leaves
+const ESC_OR_CR = /[\r\x1b]/;
 const GRANT: TokenGrant = { accessToken: FAKE_TOKEN, expiresIn: 3600, scopes: [] };
 
 beforeEach(() => {
@@ -50,17 +52,23 @@ function waiting(
   h.deps.now = () => new Date();
   if (opts.lives !== undefined)
     h.server.pending.expiresAt = new Date(Date.now() + opts.lives * 1000);
-  const ctl = {
-    emit: (_e: PollEvent) => {},
-    resolve: (_g: TokenGrant) => {},
-    reject: (_e: Error) => {},
-  };
+  const ctl: {
+    emit: (e: PollEvent) => void;
+    resolve: (g: TokenGrant) => void;
+    reject: (e: Error) => void;
+  } = { emit: () => {}, resolve: () => {}, reject: () => {} };
   h.server.pending.waitForApproval = (signal, onEvent) =>
     new Promise<TokenGrant>((resolve, reject) => {
       ctl.emit = (e) => onEvent?.(e);
       ctl.resolve = resolve;
       ctl.reject = reject;
-      signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+      signal?.addEventListener(
+        "abort",
+        () => {
+          reject(new Error("aborted"));
+        },
+        { once: true },
+      );
     });
   return { h, ctl };
 }
@@ -226,7 +234,7 @@ describe("opting out of the live countdown on a terminal", () => {
     const done = startLogin(h);
     await settle();
     await vi.advanceTimersByTimeAsync(9 * 60_000 + 52_000);
-    expect(h.cap.err).not.toMatch(/[\r\x1b]/);
+    expect(h.cap.err).not.toMatch(ESC_OR_CR);
     expect(h.cap.err.match(/Waiting for approval/g)).toHaveLength(1);
     expect(h.cap.err).toContain("Still waiting for approval (code expires in 5:00)…\n");
     ctl.resolve(GRANT);
@@ -265,7 +273,7 @@ describe("the approval wait in a log or a pipe", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(h.cap.err).toContain("Waiting for approval (code expires in 14:52)…\n");
     expect(h.cap.err.match(/Waiting for approval/g)).toHaveLength(1);
-    expect(h.cap.err).not.toMatch(/[\r\x1b]/);
+    expect(h.cap.err).not.toMatch(ESC_OR_CR);
   });
 
   it("reminds at 5:00 and at 1:00 left, once each", async () => {
