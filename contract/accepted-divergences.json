@@ -72,7 +72,7 @@
     },
     "ratchet": {
       "$comment": "The same down-only counter as above, counted over this section's rows alone. It starts at the number the first run found, because nobody had compared the two surfaces before this one: every row is a difference somebody now has to rule on, and the way the number comes down is a tool changing on one side or somebody reading a row and giving it a reviewed status.",
-      "unreviewedGaps": 54
+      "unreviewedGaps": 56
     },
     "divergences": [
       {
@@ -370,6 +370,22 @@
         "observed": "python=read (tag) params=[history_id type=string required=false default=none; verbose type=boolean required=false default=false; version type=integer required=false default=none; workflow_id type=string required=true default=none]",
         "status": "unreviewed-gap",
         "reason": "Only here. Same gap before invoke_workflow: no template, no run guide, no input validation on that side."
+      },
+      {
+        "tool": "import_workflow",
+        "param": null,
+        "kind": "missing-builtin-tool",
+        "observed": "python=write (tag) params=[definition type=anyOf<object|string> required=true default=none; fill_defaults type=boolean required=false default=false]",
+        "status": "unreviewed-gap",
+        "reason": "Only here: POST /api/workflows with a definition the agent holds, .ga or Format2 (as a dict, JSON text or YAML text), and fill_defaults passed through. Galaxy's server can import only from IWC (import_workflow_from_iwc); a workflow an agent wrote, such as a Foundry conversion, has no way in there."
+      },
+      {
+        "tool": "invoke_workflow",
+        "param": "allow_tool_state_corrections",
+        "kind": "missing-builtin-param",
+        "observed": "python=type=boolean required=false default=false",
+        "status": "unreviewed-gap",
+        "reason": "The invocations API's own flag, passed through. Without it Galaxy refuses a workflow whose steps carry upgrade messages: before Galaxy 26.2 also one that only leaves a parameter unset, from 26.2 a step whose tool version changed or whose stored value Galaxy has to replace."
       },
       {
         "tool": "invoke_workflow",

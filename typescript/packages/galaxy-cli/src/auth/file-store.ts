@@ -11,17 +11,20 @@ import {
   unlink,
   type FileHandle,
 } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { normalizeBaseUrl } from "./base-url";
+import { describeError, type Debug } from "./debug";
+import { fileAccessPhrase, tildePath } from "./paths";
 import { sanitize } from "./sanitize";
 import { AuthError, type BaseUrl, type LoginSummary } from "./types";
 
 const STALE_TEMP_MS = 60 * 60 * 1000;
 
-/** One host's entry in `hosts.yml`: the login's details and its token. */
+/** One host's entry in `hosts.yml`. `token` is present only when `storage` is `file`. */
 export interface HostRecord extends LoginSummary {
-  token: string;
+  token?: string;
 }
 
 /**
@@ -33,9 +36,9 @@ export interface HostRecord extends LoginSummary {
  *   *skipped* on a read, with a warning, so one such entry cannot lock out the others.
  * - It is never *dropped*: a write carries it back out unchanged, as it does unknown fields on
  *   other hosts' entries that we do read and unknown top-level keys. `put` and `delete` for that
- *   very host refuse instead of replacing it, because that would discard a login we could not
- *   read. (`put` for a host we can read writes its entry afresh, so unknown fields on that one
- *   entry are replaced.)
+ *   very host refuse instead of replacing it, because that would discard a login (and maybe a
+ *   keyring secret) we could not read. (`put` for a host we can read writes its entry afresh, so
+ *   unknown fields on that one entry are replaced.)
  * - A file with nothing we can place at all is *corrupt*, and every read and write refuses it: not
  *   a mapping, `hosts` not a mapping, a non-empty mapping with no `hosts` key (a misspelt key, or
  *   another layout), or a recognised entry with a bad field. Reading any of those as empty would
@@ -51,7 +54,7 @@ interface Doc {
   extra: Map<string, unknown>;
 }
 
-/** Keys of a host entry that this build reads. */
+/** Keys of a host entry that this build reads or deliberately drops (`token` for keyring storage). */
 const KNOWN_FIELDS = new Set([
   "username",
   "email",
@@ -64,8 +67,9 @@ const KNOWN_FIELDS = new Set([
 ]);
 
 /**
- * `hosts.yml`: per-host logins, token and all. The name and the keying by host are gh's; the key
- * here is the whole base URL (see `normalizeBaseUrl`) because a Galaxy can live under a path prefix.
+ * `hosts.yml`: per-host login metadata, plus the token itself when the system keyring is
+ * not used. The name, the keying by host and the plaintext fallback are gh's; the key here is
+ * the whole base URL (see `normalizeBaseUrl`) because a Galaxy can live under a path prefix.
  *
  * The directory is 0700 and the file 0600, enforced on every write (and repaired, with a
  * warning, on a read too when an existing one is looser), because the file can hold a bearer token that
@@ -85,8 +89,9 @@ const KNOWN_FIELDS = new Set([
  * and the rename carries the temp file's mode over.
  *
  * Read-modify-write is not locked across processes: two simultaneous logins can lose one
- * update. This file is only written at login and logout, which are rare and interactive; that is
- * why it is accepted. (gh serialises its writes with a lock file.)
+ * update. There are no refresh tokens, so this file is only written at login and logout, which
+ * are rare and interactive; that is why it is accepted. (gh serialises login, logout and
+ * refresh with a lock file.)
  */
 export class FileStore {
   /** Entries already warned about, so a command that reads twice warns once. */
@@ -98,7 +103,21 @@ export class FileStore {
     private readonly warn: (message: string) => void = () => {},
     /** Who must own the directory and file; undefined (Windows) skips the check. Injectable for tests. */
     private readonly uid: number | undefined = process.getuid?.(),
+    /** The home directory, so a path under it is shown as `~/…` (paths.ts). */
+    private readonly home: string = homedir(),
+    /** The `GXY_DEBUG` trace: each read and write of the file, with its path. */
+    private readonly debug?: Debug,
   ) {}
+
+  /** `p` as a message shows it: `~/…` under the home directory. */
+  shown(p: string): string {
+    return tildePath(p, this.home);
+  }
+
+  /** Who can read the file, for "(...)" in a message: judged against the same home as `shown`. */
+  access(): string {
+    return fileAccessPhrase(this.dir, process.platform, this.home);
+  }
 
   async get(baseUrl: BaseUrl): Promise<HostRecord | null> {
     const entry = (await this.readAll()).hosts.get(baseUrl);
@@ -139,7 +158,7 @@ export class FileStore {
   private unreadable(url: string, entry: { why: string }): Error {
     return new AuthError(
       "store",
-      `The login for ${show(url)} in ${this.path} was written by a newer version of gxy (${entry.why}), so this version leaves it as it is. Use that version, or delete the entry from the file and log in again with this one.`,
+      `The login for ${show(url)} in ${this.shown(this.path)} was written by a newer version of gxy (${entry.why}), so this version leaves it as it is. Use that version, or delete the entry from the file and log in again with this one.`,
     );
   }
 
@@ -149,7 +168,7 @@ export class FileStore {
     if (this.warned.has(key)) return;
     this.warned.add(key);
     this.warn(
-      `${this.path}: skipping the entry for ${show(url)} (${why}); it is kept in the file as it is.`,
+      `${this.shown(this.path)}: skipping the entry for ${show(url)} (${why}); it is kept in the file as it is.`,
     );
   }
 
@@ -160,17 +179,21 @@ export class FileStore {
    * are already ours, and anything without an errno code, pass through as they are.
    */
   private async fsGuard<T>(op: "read" | "write", run: () => Promise<T>): Promise<T> {
+    const end = this.debug?.begin("file", `${op} ${this.shown(this.path)}`);
     try {
-      return await run();
+      const result = await run();
+      end?.("ok");
+      return result;
     } catch (e) {
+      end?.(`failed: ${describeError(e)}`);
       const code = (e as NodeJS.ErrnoException | undefined)?.code;
       if (e instanceof AuthError || typeof code !== "string") throw e;
       const why = ERRNO_WHY[code] ?? code;
       throw new AuthError(
         "store",
         op === "read"
-          ? `Cannot read ${this.path}: ${why}. Check that you can read it and ${this.dir}, or set GXY_CONFIG_DIR to another directory.`
-          : `Cannot write ${this.path}: ${why}. It has not been changed. Check that you can write to ${this.dir}, or set GXY_CONFIG_DIR to another directory.`,
+          ? `Cannot read ${this.shown(this.path)}: ${why}. Check that you can read it and ${this.shown(this.dir)}, or set GXY_CONFIG_DIR to another directory.`
+          : `Cannot write ${this.shown(this.path)}: ${why}. It has not been changed. Check that you can write to ${this.shown(this.dir)}, or set GXY_CONFIG_DIR to another directory.`,
         { cause: e },
       );
     }
@@ -256,7 +279,7 @@ export class FileStore {
     const refuse = (why: string) =>
       new AuthError(
         "store",
-        `Refusing to use ${this.path}: it ${why}. It would hold your login tokens, so it must be a plain file you own that only you can write.`,
+        `Refusing to use ${this.shown(this.path)}: it ${why}. It would hold your login tokens, so it must be a plain file you own that only you can write.`,
       );
     if (!st.isFile()) throw refuse("is not a regular file");
     if (st.uid !== this.uid) throw refuse("belongs to another user");
@@ -268,7 +291,9 @@ export class FileStore {
     if (mode & 0o077) {
       try {
         await fh.chmod(0o600);
-        this.warn(`${this.path} was readable by others (${mode.toString(8)}); changed it to 600.`);
+        this.warn(
+          `${this.shown(this.path)} was readable by others (${mode.toString(8)}); changed it to 600.`,
+        );
       } catch {
         // Not ours to fix (read-only mount): reading still works.
       }
@@ -299,18 +324,18 @@ export class FileStore {
     const word = (k: string): string | undefined =>
       typeof raw[k] === "string" && raw[k] ? raw[k] : undefined;
     const storageWord = word("storage");
-    if (storageWord !== undefined && storageWord !== "file")
+    if (storageWord !== undefined && storageWord !== "keyring" && storageWord !== "file")
       return { kind: "unknown", raw, why: "unknown storage" };
     const methodWord = word("method");
-    if (methodWord !== undefined && methodWord !== "pasted")
+    if (methodWord !== undefined && methodWord !== "device" && methodWord !== "pasted")
       return { kind: "unknown", raw, why: "unknown method" };
     const str = (k: string): string => {
       const v = raw[k];
       if (typeof v !== "string" || !v) throw this.corrupt(`entry for ${show(url)} has no \`${k}\``);
       return v;
     };
-    const storage = str("storage") as "file";
-    const method = str("method") as "pasted";
+    const storage = str("storage") as "keyring" | "file";
+    const method = str("method") as "device" | "pasted";
     const scopes = raw.scopes ?? [];
     if (!Array.isArray(scopes) || scopes.some((s) => typeof s !== "string")) {
       throw this.corrupt(`entry for ${show(url)} has invalid scopes`);
@@ -327,9 +352,9 @@ export class FileStore {
       expiresAt: expires ?? null,
       obtainedAt: str("obtained_at"),
       storage,
-      token: str("token"),
     };
     if (typeof raw.email === "string") rec.email = raw.email;
+    if (storage === "file") rec.token = str("token");
     const extra = Object.fromEntries(Object.entries(raw).filter(([k]) => !KNOWN_FIELDS.has(k)));
     return { kind: "known", record: rec, extra };
   }
@@ -338,10 +363,14 @@ export class FileStore {
   private corrupt(why: string): Error {
     return new AuthError(
       "store",
-      `${this.path} is not valid (${why}). Fix or delete it and try again; it has not been modified.`,
+      `${this.shown(this.path)} is not valid (${why}). Fix or delete it and try again; it has not been modified.`,
     );
   }
 
+  /**
+   * The token is written only for `storage: file`, so a record that points at the keyring can
+   * never leave a stale plaintext copy behind when a login moves there.
+   */
   private encode(doc: Doc): string {
     const hosts = new Map<string, unknown>();
     for (const [url, entry] of doc.hosts) {
@@ -358,7 +387,7 @@ export class FileStore {
         expires_at: r.expiresAt,
         obtained_at: r.obtainedAt,
         storage: r.storage,
-        token: r.token,
+        ...(r.storage === "file" && r.token !== undefined ? { token: r.token } : {}),
         ...entry.extra,
       });
     }
@@ -432,7 +461,9 @@ export class FileStore {
       if (forWrite) throw e;
       return;
     }
-    this.warn(`${this.dir} was accessible to others (${mode.toString(8)}); changed it to 700.`);
+    this.warn(
+      `${this.shown(this.dir)} was accessible to others (${mode.toString(8)}); changed it to 700.`,
+    );
   }
 
   /**
@@ -463,7 +494,7 @@ export class FileStore {
       if (problem) {
         throw new AuthError(
           "store",
-          `Refusing to use ${p}: it ${problem}. It would hold your login tokens, so it must be a plain ${what} you own. Remove it or point GXY_CONFIG_DIR somewhere else.`,
+          `Refusing to use ${this.shown(p)}: it ${problem}. It would hold your login tokens, so it must be a plain ${what} you own. Remove it or point GXY_CONFIG_DIR somewhere else.`,
         );
       }
     }

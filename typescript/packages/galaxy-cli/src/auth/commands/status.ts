@@ -1,14 +1,16 @@
+import { homedir } from "node:os";
 import { checkExpiry, describeExpiry, formatExpiry } from "../expiry";
 import {
   AuthError,
   type AuthDeps,
   type KeySourceId,
   type LoginSummary,
-  type StorageKind,
   type StoredLogin,
 } from "../types";
-import { fail, formatTimeLeft, hostOf, maskToken, sanitize } from "./common";
+import { fail, wantsJson, formatTimeLeft, maskToken, describeStorage, sanitize } from "./common";
 import { untilAborted } from "../abort";
+import { colourEnabled, paintMarks } from "../marks";
+import { configDir } from "../paths";
 
 export interface StatusOptions {
   host?: string;
@@ -24,10 +26,12 @@ const CHECK_TIMEOUT_MS = 10_000;
 /** 128 + SIGINT, which is what a shell reports for a process that Ctrl-C ended. */
 const EX_INTERRUPTED = 130;
 
-type State = "ok" | "expired" | "invalid" | "error";
+/** `unavailable`: the record is there but its token cannot be read (keyring down, secret gone). */
+type State = "ok" | "expired" | "invalid" | "error" | "unavailable";
 
 interface Checked {
-  login: StoredLogin & { storage: StorageKind };
+  /** Without a token when it could not be read; `login` is then the record alone. */
+  login: LoginSummary & { token?: string };
   state: State;
   username: string;
   /** From the live check; undefined when the check did not run or did not say. */
@@ -38,17 +42,19 @@ interface Checked {
 /**
  * Check each stored login against its Galaxy and say what is wrong with any that fail.
  *
- * Exits 1 when any login is not usable right now (expired, refused by Galaxy, or Galaxy did
- * not answer) and 0 when all are: the command ran and reported on them, so
+ * Exits 1 when any login is not usable right now (expired, its token unreadable, refused by
+ * Galaxy, or Galaxy did not answer) and 0 when all are: the command ran and reported on them, so
  * this is not one of the sysexits failures. `--json` exits 0 whenever it prints the list, as gh's
  * does, and the outcome is the `status` of each entry; a failure before there is a list (an
  * unreadable `hosts.yml`, a bad `--host`) or Ctrl-C (130) is still non-zero. Nothing stored is 77
  * (as `token` has it), except with `--json`, where an empty list is the answer.
  */
 export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promise<number> {
+  const colour = colourEnabled(deps.io.stderr, deps.env);
   const err = (s: string) => {
-    deps.io.stderr.write(`${s}\n`);
+    deps.io.stderr.write(`${paintMarks(s, colour)}\n`);
   };
+  const json = wantsJson(deps, opts.json);
   try {
     // Before anything is listed or checked: an unknown `--profile` is refused with or without `--host`.
     deps.checkProfile?.();
@@ -62,14 +68,12 @@ export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promis
       // The list leaves out a login this version cannot read (one a newer gxy wrote), and that is not
       // "not logged in": `get` says so, and that error ends the command, `--json` or not.
       if (summaries.length === 0) await deps.store.get(baseUrl);
-      if (summaries.length === 0 && !opts.json) {
-        err(
-          `Not logged in to ${hostOf(baseUrl)}. Run: ${deps.commandName} auth login --host ${baseUrl}`,
-        );
+      if (summaries.length === 0 && !json) {
+        err(`Not logged in to ${baseUrl}. Run: ${deps.commandName} auth login --host ${baseUrl}`);
         return 77;
       }
-    } else if (summaries.length === 0 && !opts.json) {
-      err(`No stored logins. Run: ${deps.commandName} auth login --host <url>`);
+    } else if (summaries.length === 0 && !json) {
+      err(`Not logged in. Run: ${deps.commandName} auth login --host <url>`);
       return 77;
     }
 
@@ -78,13 +82,28 @@ export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promis
     const stop = new AbortController();
     /** One host's check; `undefined` when Ctrl-C ended it. */
     const check = async (summary: LoginSummary): Promise<Checked | undefined> => {
-      const login = await deps.store.get(summary.baseUrl);
-      // Listed a moment ago, so it was removed between `list` and `get` (another gxy logging out).
-      if (!login)
-        throw new AuthError(
-          "not_logged_in",
-          `The stored login for ${hostOf(summary.baseUrl)} was removed while this ran.`,
-        );
+      // Each host on its own: one unreadable token must not hide the others.
+      let login: (StoredLogin & { storage: LoginSummary["storage"] }) | null = null;
+      let unreadable: string;
+      try {
+        login = await deps.store.get(summary.baseUrl);
+        unreadable = "the token is not in the store";
+      } catch (e) {
+        // Ctrl-C while the keyring was being read ends the helper, and that is not "unavailable".
+        if (opts.signal?.aborted) return undefined;
+        // The file itself cannot be used (it changed since the list, or an entry a newer gxy wrote):
+        // that is the store's problem, and logging in again would meet the same refusal.
+        if (e instanceof AuthError && e.kind === "store") throw e;
+        unreadable = e instanceof Error ? e.message : String(e);
+      }
+      if (!login) {
+        return {
+          login: summary,
+          state: "unavailable",
+          username: summary.username,
+          problem: `token unavailable: ${sanitize(unreadable)}`,
+        };
+      }
       // An expired token is not sent anywhere: the clock has already said no.
       const expiry = checkExpiry(login.expiresAt, now);
       if (expiry.state === "expired" || expiry.state === "unreadable") {
@@ -113,7 +132,7 @@ export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promis
             login,
             state: "error",
             username: login.username,
-            problem: `No answer from ${hostOf(login.baseUrl)} within ${Math.round(timeoutMs / 1000)} s.`,
+            problem: `No answer from ${login.baseUrl} within ${Math.round(timeoutMs / 1000)} s.`,
           };
         }
         // `not_logged_in` is Galaxy refusing the token. Anything else (no answer, a 5xx) says
@@ -136,22 +155,26 @@ export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promis
       stop.abort();
       throw e;
     }
-    if (results.includes(undefined)) return EX_INTERRUPTED;
+    if (results.includes(undefined)) {
+      err("Cancelled.");
+      return EX_INTERRUPTED;
+    }
     const checked = results as Checked[];
     // What an operation run now would use for each Galaxy: a login on the list is not always the key
     // in use (config.ts ranks `--api-key`, `--profile` and `GALAXY_API_KEY` above it, `.env` below),
     // and the flags or environment may send operations to another Galaxy altogether, in which case
     // no source is named for this one.
     const rows = checked.map((c) => {
+      const { token } = c.login;
       const key: { id: KeySourceId | null; label: string } = deps.keySourceFor(
         c.login.baseUrl,
-        c.login,
+        token === undefined ? undefined : { ...c.login, token },
         stored,
       );
       return { c, key };
     });
 
-    if (opts.json) {
+    if (wantsJson(deps, opts.json)) {
       const out = rows.map(({ c, key }) => ({
         base_url: c.login.baseUrl,
         username: sanitize(c.username),
@@ -164,7 +187,7 @@ export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promis
         status: c.state,
         key_source: key.id,
         ...(c.problem ? { error: c.problem } : {}),
-        ...(opts.showToken ? { token: c.login.token } : {}),
+        ...(opts.showToken && c.login.token !== undefined ? { token: c.login.token } : {}),
       }));
       deps.io.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
       return 0;
@@ -183,14 +206,20 @@ export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promis
       err(`${outranking.join(", ")} takes precedence over stored logins for operations.\n`);
     for (const { c, key } of rows) {
       const l = c.login;
-      err(sanitize(hostOf(l.baseUrl)));
+      err(sanitize(l.baseUrl));
       if (c.state === "ok") err(`  ✓ Logged in as ${sanitize(c.username)}`);
       else if (c.state === "expired")
         err(`  ✗ Login ${c.problem}. Run: ${deps.commandName} auth login --host ${l.baseUrl}`);
+      else if (c.state === "unavailable")
+        err(`  ✗ ${c.problem}. Run: ${deps.commandName} auth login --host ${l.baseUrl}`);
       else err(`  ✗ ${c.problem}`);
-      err("  Storage  plaintext file (readable only by you)");
-      err("  Method   pasted API key");
-      err("  Scopes   full access (API key)");
+      err(
+        `  Storage  ${describeStorage(l.storage, l.baseUrl, configDir(deps.env, homedir()), homedir())}`,
+      );
+      err(`  Method   ${l.method === "device" ? "device login" : "pasted API key"}`);
+      err(
+        `  Scopes   ${l.scopes.length ? sanitize(l.scopes.join(" ")) : l.method === "pasted" ? "full access (API key)" : "server default"}`,
+      );
       const expiry = checkExpiry(l.expiresAt, now);
       if (expiry.state === "valid") {
         err(
@@ -200,21 +229,21 @@ export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promis
         err("  Expires  no expiry");
       }
       // Masked on stderr always: the secret itself, when asked for, goes to stdout.
-      err(`  Token    ${maskToken(l.token)}`);
+      err(`  Token    ${l.token === undefined ? "unavailable" : maskToken(l.token)}`);
       err(`  Key used by operations: ${sanitize(key.label)}`);
       if (key.id === "dotenv")
         err("  ! The .env key is used instead, because this login cannot be used (see above).");
       if (c.isAdmin)
-        err(
-          `  ! This token carries full admin rights on ${hostOf(l.baseUrl)}. Treat it like a password.`,
-        );
-      if (l.expiresAt === null)
+        err(`  ! This token carries full admin rights on ${l.baseUrl}. Treat it like a password.`);
+      if (l.expiresAt === null && l.token !== undefined)
         err(
           "  ! This token has no expiry: it works until you revoke it in Galaxy's user preferences.",
         );
     }
     if (opts.showToken) {
-      for (const c of checked) deps.io.stdout.write(`${c.login.baseUrl}\t${c.login.token}\n`);
+      for (const c of checked)
+        if (c.login.token !== undefined)
+          deps.io.stdout.write(`${c.login.baseUrl}\t${c.login.token}\n`);
     }
     return checked.some((c) => c.state !== "ok") ? 1 : 0;
   } catch (e) {

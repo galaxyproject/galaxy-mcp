@@ -51,6 +51,13 @@ export async function envCommand(opts: EnvOptions, deps: AuthDeps): Promise<numb
     if (!SHELLS.includes(shell))
       throw new AuthError("usage", `Unknown shell "${shell}". Use one of: ${SHELLS.join(", ")}.`);
     const login = await requireLogin(deps, opts.host);
+    // `--format json` is the same two variables as an object, for a program rather than a shell.
+    if (deps.format === "json") {
+      deps.io.stdout.write(
+        `${JSON.stringify({ GALAXY_URL: login.baseUrl, GALAXY_API_KEY: login.token })}\n`,
+      );
+      return 0;
+    }
     deps.io.stdout.write(
       `${assign(shell, "GALAXY_URL", login.baseUrl)}\n${assign(shell, "GALAXY_API_KEY", login.token)}\n`,
     );

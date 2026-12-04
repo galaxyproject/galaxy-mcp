@@ -6,6 +6,50 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `gxy auth` honours `--format json`
+
+`status` and `token` treat the global `--format json` as their `--json`, `env` prints its two
+variables as an object, and `login` and `logout` print one result object on stdout (never the token)
+while everything for a person stays on stderr, exit codes unchanged. A failure is still the `✗` line
+on stderr. An unknown `--format` is refused with exit 64 for every `auth` command.
+
+### `gxy auth` says what it is waiting for, and says it more plainly
+
+Every wait is now visible. The approval countdown redraws in place on a terminal and, in a log, is a
+line with a reminder at 5:00 and 1:00 left; `GXY_NO_PROGRESS` (or `CI`) gives a terminal the log
+behaviour. Each failed poll is a line saying what failed and when it will try again, the first answer
+after that is `✓ … is answering again.`, a `slow_down` is announced, a request that has not answered
+after 5 seconds says it is still waiting and when it gives up, and `✓ Approved.` appears as soon as
+the token arrives. The keyring notice says how long it waits. Exit codes are unchanged.
+
+The messages changed too. A line starts with `✓` (finished), `!` (notice) or `✗` (the failure that
+ends a command, with any follow-on lines indented); the mark is coloured on a terminal, and
+`NO_COLOR`, `CLICOLOR` and `CLICOLOR_FORCE` are honoured. The Galaxy is always named by its full URL.
+A token the client refuses says why in plain words (its expiry time, its type, its ID token), that
+it was revoked or must be revoked by hand, and gives the `--with-token` command to use instead. A key
+that Galaxy rejects names the Galaxy and where to get a current one. The private-CA advice appears
+only for certificate errors, `Requesting access to …` is gone, a storage warning is not repeated by
+the success line, `warning:` is now `!`, and `status` and `token` say `Not logged in. Run: …` alike.
+Paths under your home directory are shown as `~/…`; `status` names where a login is kept, and
+`logout` where it removed it from.
+
+### import_workflow, and allow_tool_state_corrections on invoke_workflow
+
+`import_workflow` imports a workflow from its `.ga` or Format2 definition, given as an object, a
+JSON object string or Format2 YAML text, with `POST /api/workflows` (galaxyproject/galaxy-mcp#228).
+`fillDefaults` (`fill_defaults` on the wire, default false) is passed through, and the result
+carries `missing_tools`: the tools the stored workflow uses that this Galaxy does not have, read
+back from its export. `json-object.ts` now holds `coerceJsonObject` and the object-or-string
+schema both workflow ops use.
+`invoke_workflow` takes `allowToolStateCorrections` (`allow_tool_state_corrections` on the wire)
+and now always sends it, false by default, as bioblend does for the Python server. Galaxy 26.2 and
+later no longer need it for a parameter that is only left unset (galaxyproject/galaxy#24825); an
+older Galaxy does, and any Galaxy does for a step whose tool version changed.
+galaxy-cli hands a JSON flag that also takes a string over as text when it is not JSON, so
+`import_workflow --definition @wf.gxwf.yml` (or the YAML inline) imports Format2 YAML; a non-JSON
+`invoke_workflow --inputs` or `--params` is now refused with the field named (exit 64) instead of
+crashing with a `SyntaxError`.
+
 ### galaxy-cli installs a `gxy` command (#214)
 
 `@galaxyproject/galaxy-cli` now provides `gxy` as well as `galaxy-cli`. They are the same program;
@@ -55,6 +99,63 @@ env` prints `GALAXY_URL` and `GALAXY_API_KEY` assignments for `eval`, and `gxy a
 `CLAUDE_CODE_MCP_SERVER_URL` names: without it, it refuses. Both write only to stdout, so a pipe
 reads them and nothing else.
 
+### galaxy-cli keeps tokens in the OS keyring (#221)
+
+`gxy auth login` now stores the token in the operating system's keyring (Secret Service on Linux,
+the platform keyring elsewhere), through `@napi-rs/keyring` run in a child process, and keeps only
+the login's details in `hosts.yml`. Where there is no keyring it falls back to the plaintext
+`hosts.yml`, with a warning. `GXY_NO_KEYRING` skips the keyring; `gxy auth login` and `logout` for a
+login kept in the keyring then refuse (64) and change nothing, rather than leave the secret behind.
+
+`--insecure-storage` now applies to any token, and an admin token goes in the keyring or, with no
+keyring, only with `--insecure-storage`.
+
+`gxy auth status` reports a login whose token cannot be read as `token unavailable` (`status:
+"unavailable"` in `--json`), and a Ctrl-C during the check ends it with "Cancelled." and 130.
+
+### galaxy-cli logs in with the device flow (#224)
+
+`gxy auth login` now uses the device flow (RFC 8628) by default: it shows a code and a page to
+approve it on, and stores the token it is given. `--with-token` still reads a pasted key from stdin.
+`--scopes` asks for particular scopes, `--no-browser` does not try to open the page, and
+`GXY_OAUTH_CLIENT_ID` sets the client id presented to the Galaxy.
+
+No released Galaxy offers device login yet (it is being added in galaxyproject/galaxy#23645), so
+today `gxy auth login --host <url>` says "does not offer device login yet", exits 76 and prints the
+`--with-token` command to use instead. A Galaxy whose proxy answers 5xx for the metadata path
+(usegalaxy.eu today) exits 69, with the same `--with-token` line. `--with-token` works on every
+Galaxy.
+
+Like `--with-token`, it takes its Galaxy only from `--host`, `--url` or `GALAXY_URL` in the
+environment, never from a stored login, `.env` or a profile: the token it gets is a new one, and goes
+only where you named. With no Galaxy named and a person at the terminal, `login` asks for the Galaxy
+URL (it suggests nothing); otherwise it exits 64 naming `--host`.
+
+The device flow checks that the login could be kept before it asks Galaxy for a code: a login a newer
+`gxy` wrote or a `hosts.yml` that cannot be read (65), and a keyring login while `GXY_NO_KEYRING` is
+set (64), stop it with nothing issued. `--scopes` and `--no-browser` with `--with-token` are usage
+errors (64), as is an empty `--scopes`.
+
+`gxy auth logout` revokes a device login where the server allows it. A Galaxy with no device login
+ends `login` with exit 76 and a hint to use `--with-token`. `gxy auth status` shows `device login`
+and the scopes that were granted.
+
+SIGTERM and SIGHUP now end `login`, `status` and `logout` the way Ctrl-C does, with 143 and 129
+rather than at once: `login` revokes a token already issued, and `logout` stops waiting for the
+revocation, still deletes the login and says the token was not revoked.
+
+### `GXY_DEBUG` traces `gxy auth` without printing a secret
+
+`GXY_DEBUG=1` (any value but empty, `0` or `false`) prints a trace of `gxy auth` on stderr, one
+`[debug +123ms]` line at a time: each HTTP request (method, URL without its query, status, time,
+`content-type`, `content-length`, and the names of a form's fields), what discovery found, each poll's
+outcome and the backoff, which storage backend a login went to and why, the files and keyring calls,
+and the kind and cause chain of an error. `GXY_DEBUG=api` adds the names of each response's headers.
+Unlike the debug output of some other CLIs it never includes a request or response body or a header
+or field value, and a scrubber over every line masks the device code, the tokens, the pasted key and
+anything shaped like an API key or a `Bearer` credential, so the output is safe to paste into an
+issue (check the URLs first: they name your server). With it off, nothing changes.
+
 ### galaxy-cli: a `.env` URL is only used with the `.env` key
 
 Behaviour change. A `GALAXY_URL` from a `.env` file in the current directory is now only used with
@@ -64,6 +165,15 @@ saying how to proceed (set `GALAXY_URL` or pass `--url`), rather than sending th
 cloned repository chose. Previously `--profile` with a `.env` `GALAXY_URL` sent the profile's key to
 the `.env` URL, since that outranked the profile's own. A `.env` with both URL and key, and every
 combination where the Galaxy comes from `--url`, the environment or a profile, work as before.
+
+### galaxy-mcp can be imported
+
+`@galaxyproject/galaxy-mcp` now has a library entry beside its command: `buildServer`,
+`createHttpHandler`, `startHttpServer` and `httpConfig`, with type declarations. A program that
+serves Galaxy tools behind its own authentication can build the server per request instead of
+copying it: `createHttpHandler` passes each request to its `newServer`. The package's `exports`
+expose only that entry and `./package.json`, so other deep imports into the package no longer
+resolve. The `galaxy-mcp` command is unchanged.
 
 ### galaxy-mcp can show cards (MCP Apps)
 
@@ -75,10 +185,15 @@ With `GALAXY_MCP_APPS=1` (or `buildServer(ctx, { apps: true })`), `galaxy-mcp` s
 - `show_datasets` shows only the datasets an agent chose.
 
 Each card shows five rows and can show more, show less and collapse, and its rows open in
-place. A card pages through the read tool with the arguments it was opened with.
+place. A card names the Galaxy it shows under its title, and a dataset's row leads with its number
+in the history and a tile for its datatype. A card pages through the read tool with the arguments
+it was opened with.
 `@galaxyproject/galaxy-ops` exports the read behind `show_datasets` as `getSelectedDatasets`.
 That is a helper, not an operation, so it adds no tool. Cards are off by default, so the tool
-list and the parity report are unchanged unless they are turned on.
+list and the parity report are unchanged unless they are turned on. With them on, a card's frame
+is declared to call only the reads it pages through (`get_histories`, `get_history_contents`,
+`show_datasets`); every other tool is advertised with `_meta.ui.visibility: ["model"]`, which
+hosts that honour it enforce.
 
 ### `extract_workflow_from_history`: the tools already run, as a workflow
 

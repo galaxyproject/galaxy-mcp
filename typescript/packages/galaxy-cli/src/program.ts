@@ -47,7 +47,7 @@ export function buildProgram(deps: CliDeps = {}): Command {
     deps.makeAuthDeps ??
       ((name) =>
         createAuthDeps(name, () =>
-          program.opts<{ url?: string; apiKey?: string; profile?: string }>(),
+          program.opts<{ url?: string; apiKey?: string; profile?: string; format?: string }>(),
         )),
   );
 
