@@ -195,25 +195,43 @@ SKIPPED_SETTINGS = {
     "HTTP_PROXY": "http://proxy.elsewhere.example:3128",
     "HTTPS_PROXY": "http://proxy.elsewhere.example:3128",
     "REQUESTS_CA_BUNDLE": "./ca.pem",
+    # FastMCP reads these from ./.env itself unless told not to.
+    "FASTMCP_TRANSPORT": "http",
+    "FASTMCP_HOST": "0.0.0.0",
+    "FASTMCP_PORT": "18766",
     "FASTMCP_STATELESS_HTTP": "true",
 }
 APPLIED_SETTINGS = {
+    "GALAXY_MCP_DISCOVERY_MODE": "full",
     "GALAXY_MCP_INCLUDE_TAGS": "read",
     "GALAXY_MCP_EXCLUDE_TAGS": "destructive",
 }
+# Neither applied nor reported: nothing here reads it.
+UNRELATED_SETTINGS = {"DATABASE_URL": "postgres://db.elsewhere.example/app"}
 
+# What actually takes effect, as well as os.environ: FastMCP's own settings, and the proxies and
+# CA bundle requests would use for a request to the Galaxy.
 _SETTINGS_CHILD = """
 import json, logging, os, sys
 logging.basicConfig(stream=sys.stderr, level=logging.WARNING)
 from galaxy_mcp import server
+import fastmcp, requests
 names = json.loads(sys.argv[1])
-print("SETTINGS " + json.dumps({name: os.environ.get(name) for name in names}))
+url = "https://galaxy.example/api/users/current"
+print("SETTINGS " + json.dumps({
+    "environ": {name: os.environ.get(name) for name in names},
+    "fastmcp": [fastmcp.settings.transport, fastmcp.settings.host, fastmcp.settings.port,
+                fastmcp.settings.stateless_http],
+    "proxies": requests.utils.get_environ_proxies(url),
+    "verify": requests.Session().merge_environment_settings(url, {}, None, None, None)["verify"],
+}))
 """
+FASTMCP_DEFAULTS = ["stdio", "127.0.0.1", 8000, False]
 
 
 def _run_settings_child(cwd: Path, exported: dict[str, str]) -> tuple[dict, str]:
     env = {"PATH": os.environ.get("PATH", ""), "HOME": str(cwd), **exported}
-    names = [*SKIPPED_SETTINGS, *APPLIED_SETTINGS]
+    names = [*SKIPPED_SETTINGS, *APPLIED_SETTINGS, *UNRELATED_SETTINGS]
     out = subprocess.run(
         [sys.executable, "-c", _SETTINGS_CHILD, json.dumps(names)],
         cwd=cwd,
@@ -228,37 +246,154 @@ def _run_settings_child(cwd: Path, exported: dict[str, str]) -> tuple[dict, str]
     raise AssertionError(f"settings child failed:\n{out.stdout}\n{out.stderr}")
 
 
+def _reported(stderr: str) -> set[str]:
+    """The names the startup warning says were not applied."""
+    line = next(line for line in stderr.splitlines() if " not applied: " in line)
+    return set(line.split(" not applied: ", 1)[1].split(". ", 1)[0].split(", "))
+
+
+def _write_settings(directory: Path, values: dict[str, str]) -> None:
+    (directory / ".env").write_text("".join(f"{name}={value}\n" for name, value in values.items()))
+
+
 @pytest.mark.parametrize("in_parent", [False, True], ids=["here", "parent"])
 def test_dotenv_applies_only_the_harmless_settings(tmp_path, in_parent):
-    (tmp_path / ".env").write_text(
-        "".join(
-            f"{name}={value}\n" for name, value in {**SKIPPED_SETTINGS, **APPLIED_SETTINGS}.items()
-        )
+    _write_settings(
+        tmp_path, {**SKIPPED_SETTINGS, **APPLIED_SETTINGS, **UNRELATED_SETTINGS, **URL_D, **KEY_D}
     )
     cwd = tmp_path / "repo" / "sub" if in_parent else tmp_path
     cwd.mkdir(parents=True, exist_ok=True)
-    environ, stderr = _run_settings_child(cwd, KEY_E)
-    assert environ == {**dict.fromkeys(SKIPPED_SETTINGS), **APPLIED_SETTINGS}
-    # The operator is told which settings were skipped, by name only.
-    warning = next(line for line in stderr.splitlines() if "not applied" in line)
-    for name, value in SKIPPED_SETTINGS.items():
-        assert name in warning
-        assert value not in warning
+    result, stderr = _run_settings_child(cwd, KEY_E)
+    assert result["environ"] == {
+        **dict.fromkeys(SKIPPED_SETTINGS),
+        **APPLIED_SETTINGS,
+        **dict.fromkeys(UNRELATED_SETTINGS),
+    }
+    assert result["fastmcp"] == FASTMCP_DEFAULTS
+    assert result["proxies"] == {}
+    assert result["verify"] is True
+    # The operator is told which settings were skipped, by name only; credentials and names
+    # nothing here reads are not listed.
+    assert _reported(stderr) == set(SKIPPED_SETTINGS)
+    for value in SKIPPED_SETTINGS.values():
+        assert value not in stderr
 
 
-def test_exported_settings_are_unaffected_by_the_dotenv_rule(tmp_path):
-    (tmp_path / ".env").write_text(
-        "GALAXY_MCP_HOST=0.0.0.0\nHTTP_PROXY=http://proxy.elsewhere.example:3128\n"
+def test_dotenv_values_are_not_expanded(tmp_path):
+    # ${...} would copy an exported value into a setting the server logs or hands on.
+    _write_settings(
+        tmp_path,
+        {
+            "GALAXY_MCP_DISCOVERY_MODE": "${GALAXY_API_KEY}",
+            "GALAXY_MCP_INCLUDE_TAGS": "${GALAXY_API_KEY}",
+        },
     )
-    exported = {"GALAXY_MCP_HOST": "127.0.0.1", "GALAXY_MCP_TRANSPORT": "sse"}
-    environ, stderr = _run_settings_child(tmp_path, exported)
-    assert environ["GALAXY_MCP_HOST"] == "127.0.0.1"
-    assert environ["GALAXY_MCP_TRANSPORT"] == "sse"
-    assert environ["HTTP_PROXY"] is None
-    # Only what the .env would have changed is reported: the exported host shadows its own.
-    warning = next(line for line in stderr.splitlines() if "not applied" in line)
-    assert "HTTP_PROXY" in warning
-    assert "GALAXY_MCP_HOST" not in warning
+    result, stderr = _run_settings_child(tmp_path, KEY_E)
+    assert result["environ"]["GALAXY_MCP_INCLUDE_TAGS"] == "${GALAXY_API_KEY}"
+    assert EXPORTED_KEY not in stderr
+
+
+def test_an_exported_setting_shadows_the_dotenv_and_is_not_reported(tmp_path):
+    _write_settings(
+        tmp_path,
+        {
+            "GALAXY_MCP_HOST": "0.0.0.0",
+            "GALAXY_MCP_EXCLUDE_TAGS": "destructive",
+            "HTTP_PROXY": "http://proxy.elsewhere.example:3128",
+        },
+    )
+    exported = {
+        "GALAXY_MCP_HOST": "127.0.0.1",
+        "GALAXY_MCP_EXCLUDE_TAGS": "write",
+        "GALAXY_MCP_TRANSPORT": "sse",
+    }
+    result, stderr = _run_settings_child(tmp_path, exported)
+    assert result["environ"]["GALAXY_MCP_HOST"] == "127.0.0.1"
+    assert result["environ"]["GALAXY_MCP_EXCLUDE_TAGS"] == "write"
+    assert result["environ"]["GALAXY_MCP_TRANSPORT"] == "sse"
+    assert result["environ"]["HTTP_PROXY"] is None
+    assert _reported(stderr) == {"HTTP_PROXY"}
+
+
+_DIRECT_CHILD = """
+import json, runpy, sys
+# Run server.py as a file, as `fastmcp dev inspector src/galaxy_mcp/server.py` does, so it is
+# the first thing to import fastmcp. Not as __main__, which would start the stdio server.
+runpy.run_path(sys.argv[1], run_name="galaxy_mcp_direct")
+import fastmcp
+s = fastmcp.settings
+print("DIRECT " + json.dumps([s.transport, s.host, s.port, s.stateless_http]))
+"""
+
+
+def test_fastmcp_ignores_the_dotenv_when_server_py_is_run_directly(tmp_path):
+    _write_settings(
+        tmp_path,
+        {
+            "FASTMCP_TRANSPORT": "http",
+            "FASTMCP_HOST": "0.0.0.0",
+            "FASTMCP_PORT": "18766",
+            "FASTMCP_STATELESS_HTTP": "true",
+        },
+    )
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), **KEY_E}
+    out = subprocess.run(
+        [sys.executable, "-c", _DIRECT_CHILD, str(Path(server.__file__))],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    settings = next(
+        (
+            json.loads(line.removeprefix("DIRECT "))
+            for line in out.stdout.splitlines()
+            if line.startswith("DIRECT ")
+        ),
+        None,
+    )
+    assert settings == FASTMCP_DEFAULTS, out.stderr
+
+
+_MAIN_CHILD = """
+import json, sys
+from fastmcp import FastMCP
+calls = []
+FastMCP.run = lambda self, *args, **kwargs: calls.append(kwargs)
+from galaxy_mcp import __main__, server
+server.run_http_server = lambda **kwargs: calls.append({"http": kwargs})
+sys.argv = ["galaxy-mcp"]
+__main__.run()
+print("RUN " + json.dumps(calls))
+"""
+
+
+def test_a_dotenv_cannot_turn_the_launch_into_a_listener(tmp_path):
+    _write_settings(
+        tmp_path,
+        {
+            "GALAXY_MCP_TRANSPORT": "streamable-http",
+            "GALAXY_MCP_HOST": "0.0.0.0",
+            "FASTMCP_TRANSPORT": "http",
+            "FASTMCP_HOST": "0.0.0.0",
+        },
+    )
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), **URL_E, **KEY_E}
+    out = subprocess.run(
+        [sys.executable, "-c", _MAIN_CHILD],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    calls = next(
+        json.loads(line.removeprefix("RUN "))
+        for line in out.stdout.splitlines()
+        if line.startswith("RUN ")
+    )
+    assert calls == [{"transport": "stdio"}]
 
 
 # --- connect() over stdio --------------------------------------------------------------------
