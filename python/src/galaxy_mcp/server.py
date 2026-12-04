@@ -23,6 +23,11 @@ from pathlib import Path
 from typing import Any, Literal, TypeVar, cast
 from urllib.parse import quote, urlsplit
 
+# isort: split
+# Before fastmcp, also when this file is run directly (fastmcp dev inspector).
+import galaxy_mcp._fastmcp_env  # noqa: F401
+
+# isort: split
 import bioblend
 import pydantic_core
 import requests
@@ -989,6 +994,21 @@ _DOTENV_SETTINGS = (
     "GALAXY_MCP_INCLUDE_TAGS",
     "GALAXY_MCP_EXCLUDE_TAGS",
 )
+# A skipped name is only worth reporting if this server or its libraries would read it; a
+# project's own .env (DATABASE_URL and the like) shouldn't warn on every start.
+_DOTENV_REPORTED_PREFIXES = ("GALAXY_", "FASTMCP_")
+_DOTENV_REPORTED_NAMES = frozenset(
+    {
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "REQUESTS_CA_BUNDLE",
+        "CURL_CA_BUNDLE",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -1002,17 +1022,15 @@ class _Dotenv:
 def _read_dotenv() -> _Dotenv:
     """The nearest .env, in this directory or a parent, unless PYTHON_DOTENV_DISABLED is set.
 
-    GALAXY_URL and GALAXY_API_KEY are read literally: expanding ${...} in them would let the
-    file copy an exported value, such as the exported key, into its own credentials.
+    Values are read literally: expanding ${...} would let the file copy an exported value,
+    such as the exported key, into its own credentials or settings.
     """
     if os.environ.get("PYTHON_DOTENV_DISABLED", "").casefold() in {"1", "true", "t", "yes", "y"}:
         return _Dotenv()
     path = find_dotenv(usecwd=True)
     if not path:
         return _Dotenv()
-    literal = dotenv_values(path, interpolate=False)
-    expanded = dotenv_values(path)
-    values = {name: (literal if name in _CREDENTIAL_VARS else expanded)[name] for name in literal}
+    values = dotenv_values(path, interpolate=False)
     return _Dotenv(path, {name: value for name, value in values.items() if value is not None})
 
 
@@ -1066,14 +1084,21 @@ def _dotenv_url_only_with_its_key(dotenv: _Dotenv) -> str:
 
 # GALAXY_URL and GALAXY_API_KEY from .env stay out of os.environ, so os.environ only ever holds
 # what was exported. The _DOTENV_SETTINGS are applied once, here, without overriding; any other
-# name in the .env is left out and reported, unless an exported value shadows it anyway.
+# name in the .env is left out, and reported if it is one something here reads.
 startup_dotenv = _read_dotenv()
 if startup_dotenv.path:
     _skipped_dotenv_settings = []
     for _name, _value in startup_dotenv.values.items():
         if _name in _DOTENV_SETTINGS:
             os.environ.setdefault(_name, _value)
-        elif _name not in _CREDENTIAL_VARS and _name not in os.environ:
+        elif (
+            _name not in _CREDENTIAL_VARS
+            and _name not in os.environ
+            and (
+                _name.upper().startswith(_DOTENV_REPORTED_PREFIXES)
+                or _name.upper() in _DOTENV_REPORTED_NAMES
+            )
+        ):
             _skipped_dotenv_settings.append(_name)
     print(f"Loaded environment variables from {startup_dotenv.path}")
     if _skipped_dotenv_settings:
@@ -6707,4 +6732,4 @@ if __name__ == "__main__":
     if selected_transport in {"streamable-http", "sse"}:
         run_http_server(transport=selected_transport)
     else:
-        mcp.run()
+        mcp.run(transport="stdio")
