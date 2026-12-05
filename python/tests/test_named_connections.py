@@ -325,3 +325,59 @@ async def test_a_name_needs_an_unnamed_connection_beside_it(galaxies):
         assert refused.is_error
         assert "connect without a name first" in refused.content[0].text
         assert galaxies == []
+
+
+def _connections(result) -> list[dict]:
+    return _data(result)["data"]["connections"]
+
+
+@pytest.mark.asyncio
+async def test_the_connections_are_listed_without_their_keys(galaxies):
+    async with Client(server.mcp, mode="legacy") as client:
+        await client.call_tool_mcp("connect", {"url": US, "api_key": "k-us-secret"})
+        assert _properties(await client.list_tools(), "get_galaxy_connections") == []
+        one = await client.call_tool_mcp("get_galaxy_connections", {})
+        assert _connections(one) == [
+            {"server": "default", "url": US, "default": True, "connected": True}
+        ]
+        assert "server" not in _data(one)
+
+        await client.call_tool_mcp("connect", {"url": EU, "api_key": "k-eu-secret", "name": "eu"})
+        assert _properties(await client.list_tools(), "get_galaxy_connections") == []
+        several = await client.call_tool_mcp("get_galaxy_connections", {})
+        assert _connections(several) == [
+            {"server": "default", "url": US, "default": True, "connected": True},
+            {"server": "eu", "url": EU, "default": False, "connected": True},
+        ]
+        assert "server" not in _data(several)
+        assert "secret" not in several.content[0].text
+        refused = await client.call_tool_mcp("get_galaxy_connections", {"server": "eu"})
+        assert refused.is_error
+        assert galaxies == []
+
+
+@pytest.mark.asyncio
+async def test_a_lost_default_is_listed_as_not_connected(galaxies):
+    async with Client(server.mcp, mode="legacy") as client:
+        await client.call_tool_mcp("connect", {"url": US, "api_key": "k-us"})
+        await client.call_tool_mcp("connect", {"url": EU, "api_key": "k-eu", "name": "eu"})
+        await client.call_tool_mcp("connect", {"url": REFUSING, "api_key": "wrong"})
+        connections = _connections(await client.call_tool_mcp("get_galaxy_connections", {}))
+        assert [(c["server"], c["default"], c["connected"]) for c in connections] == [
+            ("default", True, False),
+            ("eu", False, True),
+        ]
+
+
+@pytest.mark.asyncio
+async def test_a_listed_url_carries_no_credentials(galaxies):
+    secret_url = "https://someone:hunter2@us.example/?key=abc#frag"
+    with patch.object(
+        server, "GalaxyInstance", side_effect=lambda url, **_: _galaxy("us", galaxies)
+    ):
+        async with Client(server.mcp, mode="legacy") as client:
+            await client.call_tool_mcp("connect", {"url": secret_url, "api_key": "k"})
+            listed = await client.call_tool_mcp("get_galaxy_connections", {})
+    assert _connections(listed)[0]["url"] == "https://us.example/"
+    for secret in ("someone", "hunter2", "abc", "frag"):
+        assert secret not in listed.content[0].text

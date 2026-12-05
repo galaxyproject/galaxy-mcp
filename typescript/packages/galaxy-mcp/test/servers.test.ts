@@ -251,6 +251,46 @@ describe("a server over several Galaxies", () => {
     expect(seen).toEqual(["eu.example", "us.example"]);
   });
 
+  it("lists its connections, the default marked, and never their keys", async () => {
+    const seen: string[] = [];
+    const listed = async (client: Client) => {
+      const tool = (await client.listTools()).tools.find((candidate) => candidate.name === "get_galaxy_connections")!;
+      expect(properties(tool)).toEqual([]);
+      expect(tool.annotations?.readOnlyHint).toBe(true);
+      const result = await client.callTool({ name: "get_galaxy_connections", arguments: {} });
+      expect(text(result)).not.toContain("key-");
+      const answer = JSON.parse(text(result));
+      expect(answer).not.toHaveProperty("server");
+      return answer.data.connections;
+    };
+    expect(await listed(await connect(galaxy("us", seen)))).toEqual([
+      { server: "default", url: "https://us.example/", default: true, connected: true },
+    ]);
+    const several = await connect({ us: galaxy("us", seen), eu: galaxy("eu", seen) }, { defaultServer: "us" });
+    expect(await listed(several)).toEqual([
+      { server: "us", url: "https://us.example/", default: true, connected: true },
+      { server: "eu", url: "https://eu.example/", default: false, connected: true },
+    ]);
+    const refused = await several.callTool({ name: "get_galaxy_connections", arguments: { server: "eu" } });
+    expect(refused.isError).toBe(true);
+    // With no default, reads have to name a Galaxy too, so none is marked.
+    const undecided = await connect({ us: galaxy("us", seen), eu: galaxy("eu", seen) });
+    expect((await listed(undecided)).map((entry: { default: boolean }) => entry.default)).toEqual([false, false]);
+    expect(seen).toEqual([]);
+  });
+
+  it("lists a Galaxy's address without the credentials or query it was given with", async () => {
+    const context = createGalaxyContext({
+      baseUrl: "https://someone:hunter2@us.example/galaxy/?key=abc#frag",
+      apiKey: "key-us",
+      serverVersion: "26.1",
+    });
+    const client = await connect(context);
+    const result = await client.callTool({ name: "get_galaxy_connections", arguments: {} });
+    expect(JSON.parse(text(result)).data.connections[0].url).toBe("https://us.example/galaxy/");
+    for (const secret of ["someone", "hunter2", "abc", "frag", "key-us"]) expect(text(result)).not.toContain(secret);
+  });
+
   it("refuses names a model could not type back, and a default that is not connected", () => {
     const seen: string[] = [];
     expect(() => buildServer({ "US East": galaxy("us", seen) })).toThrow(/not a usable server name/);

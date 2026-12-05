@@ -1,0 +1,16 @@
+{
+  "data": {
+    "connections": [
+      {
+        "server": "default",
+        "url": "https://galaxy.example/",
+        "default": true,
+        "connected": true
+      }
+    ]
+  },
+  "success": true,
+  "message": "1 of 1 Galaxy connection(s) connected: default",
+  "count": 1,
+  "pagination": null
+}

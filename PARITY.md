@@ -28,13 +28,13 @@ Two differences with that server are recorded once here rather than as a row per
 
 | Status | Differences |
 | --- | --- |
-| `intentional` | `10` |
+| `intentional` | `11` |
 | `pending-port` | `0` |
 | `pending-decision` | `4` |
 | `unreviewed-gap` | `57` |
-| **total** | `71` |
+| **total** | `72` |
 
-These are counted apart and ratcheted apart -- at 57 -- because they are not this repository's to close on its own: each one is a rename, an addition or a removal somebody has to agree with galaxyproject/galaxy. 14 have been ruled on so far; the rest have not.
+These are counted apart and ratcheted apart -- at 57 -- because they are not this repository's to close on its own: each one is a rename, an addition or a removal somebody has to agree with galaxyproject/galaxy. 15 have been ruled on so far; the rest have not.
 
 ## What each surface is missing
 
@@ -44,7 +44,7 @@ Every tool any surface has, against the surfaces that do not have it. A name her
 
 **Missing from TypeScript** (5): `connect`, `get_invocation_details`, `get_job_status`, `list_file_source_templates`, `list_user_file_sources`
 
-**Missing from Built-in** (11): `extract_workflow_from_history`, `get_iwc_workflows`, `get_job_logs`, `get_tool_input_template`, `get_user_tool`, `get_workflow_input_template`, `import_workflow`, `list_jobs`, `recommend_iwc_workflows`, `update_history`, `upload_file`
+**Missing from Built-in** (12): `extract_workflow_from_history`, `get_galaxy_connections`, `get_iwc_workflows`, `get_job_logs`, `get_tool_input_template`, `get_user_tool`, `get_workflow_input_template`, `import_workflow`, `list_jobs`, `recommend_iwc_workflows`, `update_history`, `upload_file`
 
 ## Tools
 
@@ -75,6 +75,7 @@ A row per tool, then a row per parameter the surfaces disagree about. `--` means
 | `get_dataset_details` |  | `8` | `read (tag)` | `read (hint)` | `write (mcp default)` |  |  |  |
 | `get_dataset_details` | `include_preview` |  | `type=boolean required=false default=true` | `type=boolean required=false default=true` | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | Ours can put the first N lines of the dataset's text in the answer, read through get_content_as_text; Galaxy's serialises the `detailed` view, which carries `peek` -- the stored few-line snippet Galaxy renders for text-like datatypes -- but no way to ask for the content itself or to leave the peek out. |
 | `get_dataset_details` | `preview_lines` |  | `type=integer required=false default=10` | `type=integer required=false default=10` | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | How many lines ours reads; Galaxy's `peek` is a fixed snippet with no line count to choose. |
+| `get_galaxy_connections` |  | `1` | `read (tag)` | `read (hint)` | -- | `vs built-in: missing-builtin-tool` | `intentional` | Only here: ours can hold several Galaxies and this lists them. The built-in is served by the one Galaxy it runs in, so there is nothing to list. |
 | `get_histories` |  | `10` | `read (tag)` | `read (hint)` | `write (mcp default)` |  |  |  |
 | `get_histories` | `limit` |  | `type=integer required=false default=none` | `type=integer required=false default=none` | `type=integer required=false default=50` | `vs built-in: default-mismatch` | `unreviewed-gap` | Ours declares no default and returns every history; Galaxy's pages at 50. |
 | `get_history_contents` |  | `9` | `read (tag)` | `read (hint)` | `write (mcp default)` |  |  |  |

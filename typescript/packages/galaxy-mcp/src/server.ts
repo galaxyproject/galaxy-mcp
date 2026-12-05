@@ -18,8 +18,11 @@ import { inWireNames, toOperationInput, wireShape } from "./wire-names.js";
 // inlines it into dist/, so nothing looks for a package.json at run time.
 import { version } from "../package.json";
 
+/** The one tool that is this server's own rather than an op: it lists the Galaxies it holds. */
+export const CONNECTIONS_TOOL = "get_galaxy_connections";
+
 export function toolNames(): string[] {
-  return allOperations.map((op) => op.name);
+  return [...allOperations.map((op) => op.name), CONNECTIONS_TOOL];
 }
 
 /** MCP annotations for a single op: read-only by default, destructive only when flagged. */
@@ -36,7 +39,19 @@ export function toolAnnotations(): Record<string, { readOnlyHint: boolean; destr
   for (const op of allOperations) {
     out[op.name] = annotationsFor(op);
   }
+  out[CONNECTIONS_TOOL] = annotationsFor({});
   return out;
+}
+
+/** A Galaxy's address without anything that could carry a secret: no user, password or query. */
+function shownUrl(url: string | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -249,6 +264,36 @@ export function buildServer(
     );
   };
   for (const op of allOperations) register(op.name, op);
+  // Every connection here was made when the server was built, so each is connected.
+  const connections = galaxies.names.map((name) => ({
+    server: name,
+    url: shownUrl(galaxies.contexts.get(name)!.baseUrl),
+    default: name === galaxies.defaultName || galaxies.names.length === 1,
+    connected: true,
+  }));
+  server.registerTool(
+    CONNECTIONS_TOOL,
+    {
+      description:
+        "List the Galaxy servers this session can use, without credentials. Each entry gives the name to " +
+        "pass as server, the Galaxy's URL, whether calls that name no server use it (default), and whether " +
+        "it is connected.",
+      inputSchema: z.object({}).strict(),
+      annotations: annotations[CONNECTIONS_TOOL],
+      ...(apps && { _meta: { ui: { visibility: ["model"] } } }),
+    },
+    async () => {
+      const listed = {
+        success: true,
+        data: { connections },
+        message: `${connections.length} of ${connections.length} Galaxy connection(s) connected: ${galaxies.names.join(", ")}`,
+        count: connections.length,
+        pagination: null,
+      };
+      return toolResult(CONNECTIONS_TOOL, listed);
+    },
+  );
+  shapes.set(CONNECTIONS_TOOL, {});
   if (apps) {
     // A card names the Galaxy it shows; with several, the one its result came from.
     // Two connections to one Galaxy, say under two accounts, would share a label, so each then

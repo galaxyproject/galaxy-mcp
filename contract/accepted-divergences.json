@@ -156,6 +156,14 @@
         "reason": "Only here: POST /api/workflows with from_history_id, which turns jobs already run in a history into a stored workflow so one chain of tools can be invoked on every remaining input instead of being re-submitted tool call by tool call. Galaxy's server can run and invoke but has no way to make a workflow out of what an agent has just done by hand. The form's dataset_ids and dataset_collection_ids are hids (workflow/extract.py reads them with int()), which is why the parameters here are dataset_hids and collection_hids; a built-in version would do well to keep that naming."
       },
       {
+        "tool": "get_galaxy_connections",
+        "param": null,
+        "kind": "missing-builtin-tool",
+        "observed": "python=read (tag) params=[]",
+        "status": "intentional",
+        "reason": "Only here: ours can hold several Galaxies and this lists them. The built-in is served by the one Galaxy it runs in, so there is nothing to list."
+      },
+      {
         "tool": "get_dataset_details",
         "param": "include_preview",
         "kind": "missing-builtin-param",

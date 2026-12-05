@@ -26,6 +26,7 @@
       "extract_workflow_from_history": "write",
       "get_collection_details": "read",
       "get_dataset_details": "read",
+      "get_galaxy_connections": "none",
       "get_histories": "read",
       "get_history_contents": "read",
       "get_history_details": "read",

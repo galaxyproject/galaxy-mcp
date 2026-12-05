@@ -29,8 +29,12 @@ export type Picked = { server: string } | { error: string };
 /** What a tool does with Galaxy: reads it, changes it, or never reaches it. */
 export type GalaxyUse = "read" | "write" | "none";
 
-/** Tools that never reach Galaxy: they read the IWC manifest or look up biocontainers. */
+/**
+ * Tools that never reach Galaxy: they read the IWC manifest, look up biocontainers or list the
+ * connections this server holds.
+ */
 const OFF_GALAXY = new Set([
+  "get_galaxy_connections",
   "get_iwc_workflows",
   "get_iwc_workflow_details",
   "search_iwc_workflows",

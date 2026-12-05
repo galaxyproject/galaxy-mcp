@@ -21,7 +21,7 @@ from dataclasses import field as dataclass_field
 from functools import lru_cache, wraps
 from pathlib import Path
 from typing import Any, Literal, TypeVar, cast
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
 import bioblend
 import pydantic_core
@@ -1885,6 +1885,59 @@ def connect(
             error_msg += " Verify the URL format (should end with /) and API key."
 
         raise ValueError(error_msg) from (None if remote_caller_possible() else e)
+
+
+def _shown_url(url: str | None) -> str | None:
+    """A Galaxy's address without anything that could carry a secret: no user, password or query."""
+    if not url:
+        return None
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    netloc = host + (f":{parts.port}" if parts.port else "")
+    return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+
+
+@mcp.tool(tags={"connection", "read", "core"})
+def get_galaxy_connections() -> GalaxyResult:
+    """
+    List the Galaxy servers this session can use, without credentials
+
+    Each entry gives the name to pass as server, the Galaxy's URL, whether calls that name no
+    server use it (default), and whether it is connected. The unnamed connection is "default".
+
+    Returns:
+        GalaxyResult with data.connections, one entry per Galaxy
+    """
+    primary = _primary_connection_state()
+    connections = [
+        {
+            "server": DEFAULT_SERVER,
+            "url": _shown_url(primary["url"]),
+            "default": True,
+            "connected": bool(primary["connected"] and primary["gi"]),
+        }
+    ]
+    for name, connection in _get_named_connections(_get_current_session_id()).items():
+        connections.append(
+            {
+                "server": name,
+                "url": _shown_url(connection.url),
+                "default": False,
+                "connected": bool(connection.connected and connection.gi),
+            }
+        )
+    connected = [entry["server"] for entry in connections if entry["connected"]]
+    message = (
+        f"{len(connected)} of {len(connections)} Galaxy connection(s) connected: "
+        f"{', '.join(connected)}"
+        if connected
+        else "Not connected to any Galaxy. Run connect() with a Galaxy URL and API key."
+    )
+    return GalaxyResult(
+        data={"connections": connections}, success=True, message=message, count=len(connections)
+    )
 
 
 def _word_matches(

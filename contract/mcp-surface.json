@@ -1,7 +1,7 @@
 {
   "$comment": "Generated snapshot of the Galaxy MCP tool surface -- do not edit by hand. Regenerate with `uv run python -m tests.surface_manifest`.",
   "source": "python/src/galaxy_mcp/server.py",
-  "toolCount": 51,
+  "toolCount": 52,
   "tools": [
     {
       "name": "cancel_workflow_invocation",
@@ -407,6 +407,20 @@
         "required": [
           "dataset_id"
         ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_galaxy_connections",
+      "tags": [
+        "connection",
+        "core",
+        "read"
+      ],
+      "annotations": {},
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
         "type": "object"
       }
     },

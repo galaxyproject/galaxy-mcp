@@ -38,9 +38,11 @@ class Call:
 current_call: ContextVar[Call | None] = ContextVar("galaxy_mcp_current_call", default=None)
 
 
-# Tools that never reach Galaxy: they read the IWC manifest or look up biocontainers.
+# Tools that never reach Galaxy: they read the IWC manifest, look up biocontainers or list the
+# connections this server holds.
 OFF_GALAXY = frozenset(
     {
+        "get_galaxy_connections",
         "get_iwc_workflows",
         "get_iwc_workflow_details",
         "search_iwc_workflows",
