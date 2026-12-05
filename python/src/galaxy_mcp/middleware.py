@@ -40,10 +40,14 @@ class ServerSelectionMiddleware(Middleware):
     """Lets a call name the Galaxy it is for, when the session holds several.
 
     With one connection this changes nothing: the tool list is as registered and a call goes
-    where it always went. With several, every tool but ``connect`` is listed with an optional
-    ``server``, a call's ``server`` is taken off its arguments and kept for the length of the
-    call, and a result says which Galaxy answered. Which connection a call gets is decided
-    where the connection is looked up, by ``galaxy_mcp.servers.pick_server``.
+    where it always went. With several, every Galaxy tool but ``connect`` is listed with an
+    optional ``server``, a call's ``server`` is taken off its arguments and kept for the length
+    of the call, and a result says which Galaxy answered. Which connection a call gets is
+    decided where the connection is looked up, by ``galaxy_mcp.servers.pick_server``.
+
+    Galaxy tools are the tagged ones. An untagged tool, such as code mode's ``run_galaxy_tool``,
+    reaches Galaxy only through the tools it calls, which are routed one by one, so it is left
+    as it is.
     """
 
     def __init__(self, *, connection_names: ConnectionNamesFn) -> None:
@@ -68,8 +72,7 @@ class ServerSelectionMiddleware(Middleware):
             names, DEFAULT_SERVER if DEFAULT_SERVER in names else None
         )
         return [
-            tool if tool.name == "connect" else _with_server_parameter(tool, description)
-            for tool in tools
+            _with_server_parameter(tool, description) if _routed(tool) else tool for tool in tools
         ]
 
     async def on_call_tool(
@@ -82,15 +85,22 @@ class ServerSelectionMiddleware(Middleware):
             result = await call_next(context)
             await _tool_list_changed(context)
             return result
+        tool = await _find_tool(context)
+        if tool is not None and not _routed(tool):
+            return await call_next(context)
         arguments = dict(context.message.arguments or {})
-        server = arguments.pop(SERVER_PARAMETER, None)
-        if server is not None:
-            if not isinstance(server, str):
+        if SERVER_PARAMETER in arguments:
+            server = arguments.pop(SERVER_PARAMETER)
+            if server is not None and not isinstance(server, str):
                 raise ToolError(f"{SERVER_PARAMETER} must be the name of a connected Galaxy")
             context = context.copy(
                 message=context.message.model_copy(update={"arguments": arguments})
             )
-        call = Call(tool=name, read_only=await _is_read_only(context), server=server)
+        else:
+            server = None
+        # A tool that cannot be found is treated as one that changes Galaxy.
+        read_only = tool is not None and "write" not in (tool.tags or ())
+        call = Call(tool=name, read_only=read_only, server=server)
         token = current_call.set(call)
         try:
             result = await call_next(context)
@@ -119,14 +129,17 @@ def _with_server_parameter(tool: Tool, description: str) -> Tool:
     return tool.model_copy(update={"parameters": parameters})
 
 
-async def _is_read_only(context: MiddlewareContext[mt.CallToolRequestParams]) -> bool:
-    """A tool changes Galaxy when it is tagged ``write``; one that cannot be found is treated so."""
+def _routed(tool: Tool) -> bool:
+    """Whether a tool takes ``server``: a Galaxy tool, tagged, other than ``connect``."""
+    return tool.name != "connect" and bool(tool.tags)
+
+
+async def _find_tool(context: MiddlewareContext[mt.CallToolRequestParams]) -> Tool | None:
     server = getattr(context.fastmcp_context, "fastmcp", None)
     try:
-        tool = await server.get_tool(context.message.name) if server is not None else None
+        return await server.get_tool(context.message.name) if server is not None else None
     except Exception:
-        tool = None
-    return tool is not None and "write" not in (tool.tags or ())
+        return None
 
 
 async def _tool_list_changed(context: MiddlewareContext[Any]) -> None:

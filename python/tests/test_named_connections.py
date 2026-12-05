@@ -10,7 +10,7 @@ import json
 from unittest.mock import Mock, patch
 
 import pytest
-from fastmcp import Client
+from fastmcp import Client, Context
 
 from galaxy_mcp import server
 from galaxy_mcp.client import GalaxyInstance
@@ -95,6 +95,10 @@ async def test_a_named_connection_sits_beside_the_first(galaxies):
         assert eu["data"]["username"] == "eu"
         assert eu["server"] == "eu"
         assert _data(await client.call_tool_mcp("get_user", {}))["server"] == "default"
+        # A null server is no server: the read still uses the default.
+        assert (
+            _data(await client.call_tool_mcp("get_user", {"server": None}))["server"] == "default"
+        )
 
 
 @pytest.mark.asyncio
@@ -134,3 +138,28 @@ async def test_names_are_checked_and_a_failed_one_leaves_the_rest(galaxies):
         assert "needs the Galaxy's url" in missing.content[0].text
         # None of that touched the connection already made.
         assert _data(await client.call_tool_mcp("get_user", {}))["data"]["username"] == "us"
+
+
+@pytest.fixture
+def nested_tool():
+    """An untagged tool that reaches Galaxy only through another tool, as code mode does."""
+
+    async def nested(ctx: Context) -> dict:
+        inner = await ctx.fastmcp.call_tool("get_user", {"server": "eu"})
+        return {"success": True, "inner": inner.structured_content}
+
+    server.mcp.tool(nested)
+    yield
+    server.mcp.local_provider.remove_tool("nested")
+
+
+@pytest.mark.asyncio
+async def test_a_tool_that_calls_galaxy_tools_leaves_the_routing_to_them(galaxies, nested_tool):
+    async with Client(server.mcp, mode="legacy") as client:
+        await client.call_tool_mcp("connect", {"url": US, "api_key": "k-us"})
+        await client.call_tool_mcp("connect", {"url": EU, "api_key": "k-eu", "name": "eu"})
+        assert "server" not in _properties(await client.list_tools(), "nested")
+        outer = _data(await client.call_tool_mcp("nested", {}))
+        assert "server" not in outer
+        assert outer["inner"]["data"]["username"] == "eu"
+        assert outer["inner"]["server"] == "eu"
