@@ -63,9 +63,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   order the datasets and then the collections are listed in.
 - `connect` takes `name` to keep a second Galaxy beside the current one instead of replacing
   it. A name is the Galaxy's host (`usegalaxy.eu`) or a shorter alias. While a session holds
-  several, every other tool takes an optional `server` and a result says which Galaxy answered.
-  A read that names none uses the unnamed connection (`default`); anything that changes Galaxy
-  has to name one. With one connection nothing changes. The rule is
+  several, every other tool that reaches Galaxy takes an optional `server` and a result says which
+  Galaxy answered; the IWC tools and `recommend_biocontainer` never reach Galaxy and take none. A
+  read that names none uses the unnamed connection (`default`), and if that connection is lost
+  it is told so rather than sent elsewhere; anything that changes Galaxy has to name one. With
+  one connection nothing changes. The rule, and what each tool does with Galaxy, is
   `contract/server-selection.json`.
 - `get_page` answers with `content_hash`, the hash Galaxy's page assistant uses over the
   editable source. Galaxy neither returns nor checks it; it is computed from the page as
