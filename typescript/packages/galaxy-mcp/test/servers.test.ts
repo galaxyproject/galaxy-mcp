@@ -204,6 +204,37 @@ describe("a server over several Galaxies", () => {
     expect(JSON.parse(named)).toMatchObject({ success: true, server: "eu" });
   });
 
+  it("sends a write that names a Galaxy there, and nowhere else", async () => {
+    const seen: string[] = [];
+    const client = await connect({ us: galaxy("us", seen), eu: galaxy("eu", seen) }, { defaultServer: "us" });
+    const made = JSON.parse(text(await client.callTool({ name: "create_history", arguments: { history_name: "x", server: "eu" } })));
+    expect(made).toMatchObject({ success: true, server: "eu" });
+    expect(seen).toContain("POST eu.example key-eu");
+    expect(seen.every((call) => call.includes("eu.example"))).toBe(true);
+  });
+
+  it("shows datasets from the Galaxy named, or the default, and says which", async () => {
+    const seen: string[] = [];
+    const datasets = (name: string) =>
+      createGalaxyContext({
+        baseUrl: `https://${name}.example`, apiKey: `key-${name}`, serverVersion: "26.1",
+        fetchImpl: async (input, init) => {
+          const request = input instanceof Request ? input : new Request(input, init);
+          seen.push(new URL(request.url).host);
+          return Response.json([{ id: "d1", hid: 1, name: `reads on ${name}`, history_content_type: "dataset", extension: "txt", state: "ok", accessible: true }]);
+        },
+      });
+    const client = await connect({ us: datasets("us"), eu: datasets("eu") }, { apps: true, defaultServer: "us" });
+    const shown = (args: Record<string, unknown>) =>
+      client.callTool({ name: "show_datasets", arguments: { history_id: "h1", dataset_ids: ["d1"], ...args } });
+    const eu = JSON.parse(text(await shown({ server: "eu" })));
+    expect(eu).toMatchObject({ success: true, server: "eu", data: { selected: [{ id: "d1", dataset: { name: "reads on eu" } }] } });
+    expect(seen).toEqual(["eu.example"]);
+    const fallback = JSON.parse(text(await shown({})));
+    expect(fallback).toMatchObject({ success: true, server: "us", data: { selected: [{ id: "d1", dataset: { name: "reads on us" } }] } });
+    expect(seen).toEqual(["eu.example", "us.example"]);
+  });
+
   it("refuses names a model could not type back, and a default that is not connected", () => {
     const seen: string[] = [];
     expect(() => buildServer({ "US East": galaxy("us", seen) })).toThrow(/not a usable server name/);
