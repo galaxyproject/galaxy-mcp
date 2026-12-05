@@ -221,3 +221,25 @@ async def test_an_evicted_default_is_never_handed_to_a_named_galaxy(galaxies, mo
         monkeypatch.setattr(server, "_MAX_SESSION_CONNECTIONS", 1)
         server._set_session_connection("another-session", url=US, api_key="k", gi=Mock())
         await _default_is_gone_but_kept(client, galaxies)
+
+
+@pytest.fixture
+def answers_without_galaxy():
+    """A Galaxy tool that answers without asking for its connection."""
+
+    def answers_without_galaxy() -> dict:
+        return {"success": True}
+
+    server.mcp.tool(tags={"core", "read"})(answers_without_galaxy)
+    yield
+    server.mcp.local_provider.remove_tool("answers_without_galaxy")
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_server_is_refused_before_the_tool_runs(galaxies, answers_without_galaxy):
+    async with Client(server.mcp, mode="legacy") as client:
+        await client.call_tool_mcp("connect", {"url": US, "api_key": "k-us"})
+        await client.call_tool_mcp("connect", {"url": EU, "api_key": "k-eu", "name": "eu"})
+        refused = await client.call_tool_mcp("answers_without_galaxy", {"server": "bogus"})
+        assert refused.is_error
+        assert 'Unknown server "bogus". Connected: default, eu.' in refused.content[0].text

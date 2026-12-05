@@ -26,8 +26,10 @@ from galaxy_mcp.servers import (
     DEFAULT_SERVER,
     SERVER_PARAMETER,
     Call,
+    ServerSelectionError,
     current_call,
     galaxy_use,
+    pick_server,
     server_parameter_description,
 )
 
@@ -102,6 +104,15 @@ class ServerSelectionMiddleware(Middleware):
             server = None
         # A tool that cannot be found is treated as one that changes Galaxy.
         read_only = tool is not None and galaxy_use(tool.name, tool.tags or ()) == "read"
+        names = self._names()
+        if server is not None and names:
+            # Checked here as well as where the connection is looked up, so a tool that answers
+            # without asking for its Galaxy still refuses one that is not connected.
+            try:
+                pick_server(names, tool=name, read_only=read_only, server=server)
+            except ServerSelectionError as error:
+                # Worded as FastMCP words the same refusal when the tool itself raises it.
+                raise ToolError(f"Error calling tool {name!r}: {error}") from error
         call = Call(tool=name, read_only=read_only, server=server)
         token = current_call.set(call)
         try:
