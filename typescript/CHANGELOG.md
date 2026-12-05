@@ -9,11 +9,13 @@ entry covers all three; where something only affects one surface, it says which.
 ### galaxy-mcp can serve several Galaxies
 
 `buildServer` takes one Galaxy context as before, or several under names. Over several, every
-tool takes an optional `server`, a call goes to the Galaxy it names, and a result says which one
-answered. A read that names none uses `defaultServer`; anything that changes Galaxy has to name
-one. A name is the Galaxy's host or a shorter alias. A card shows the Galaxy its result came from
-and pages through that one only. Over one Galaxy the tool list and the results are unchanged, and
-the `galaxy-mcp` command still takes one. The rule is `contract/server-selection.json`.
+tool that reaches Galaxy takes an optional `server`, a call goes to the Galaxy it names, and a
+result says which one answered; the IWC tools and `recommend_biocontainer` never reach Galaxy and
+take none. A read that names none uses `defaultServer`; anything that changes Galaxy has to name
+one (`download_dataset` only reads it). A name is the Galaxy's host or a shorter alias. A card
+shows the Galaxy its result came from and pages through that one only. Over one Galaxy the tool
+list and the results are unchanged, and the `galaxy-mcp` command still takes one. The rule, and
+what each tool does with Galaxy, is `contract/server-selection.json`.
 
 ### `gxy auth` honours `--format json`
 
