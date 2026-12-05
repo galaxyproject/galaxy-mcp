@@ -1,0 +1,52 @@
+"""Choosing a Galaxy for a call when a server holds several connections.
+
+A server normally holds one Galaxy and nothing here is in play. Given several, each under a
+name, every tool takes an optional ``server`` and a call goes to the Galaxy it names. The rule
+for a call that names none is ``contract/server-selection.json``, which the TypeScript server
+is held to as well: a read may fall back to a default, and anything that changes Galaxy never
+does, because a history created on the wrong Galaxy is not undone by noticing.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+SERVER_PARAMETER = "server"
+
+
+class ServerSelectionError(ValueError):
+    """A call named a Galaxy that is not connected, or had to name one and did not."""
+
+
+def pick_server(
+    names: Sequence[str],
+    *,
+    tool: str,
+    read_only: bool,
+    server: str | None = None,
+    default: str | None = None,
+) -> str:
+    """Return the connection one call uses, or raise with the sentence that refuses it."""
+    listed = ", ".join(names)
+    if server is not None:
+        if server in names:
+            return server
+        raise ServerSelectionError(f'Unknown server "{server}". Connected: {listed}.')
+    if len(names) == 1:
+        return names[0]
+    if read_only and default is not None:
+        return default
+    raise ServerSelectionError(
+        f"Several Galaxies are connected ({listed}). Pass server to choose one for {tool}."
+    )
+
+
+def server_parameter_description(names: Sequence[str], default: str | None = None) -> str:
+    """What the ``server`` parameter says to a model, in the same words as the TypeScript server."""
+    listed = ", ".join(names)
+    if default is None:
+        return f"Which connected Galaxy to use: {listed}. With several connected, name one."
+    return (
+        f"Which connected Galaxy to use: {listed}. Reads use {default} when this is omitted; "
+        "anything that changes Galaxy must name one."
+    )
