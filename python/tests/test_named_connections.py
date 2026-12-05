@@ -260,6 +260,7 @@ async def test_the_client_hears_of_a_new_tool_list_only_when_it_changes(galaxies
         return len(changes)
 
     async with Client(server.mcp, mode="legacy", message_handler=heard) as client:
+        await client.list_tools()  # as a client does before it calls anything
         assert await connect({"url": US, "api_key": "k-us"}) == 0
         assert await connect({"url": EU, "api_key": "k-eu", "name": "eu"}) == 1
         assert await connect({"url": US, "api_key": "k-us", "name": "us2"}) == 1
@@ -285,10 +286,34 @@ async def test_a_session_whose_named_connections_were_evicted_hears_of_it(galaxi
         # Another session's named connection pushes this session's out.
         monkeypatch.setattr(server, "_MAX_SESSION_CONNECTIONS", 1)
         server._set_named_connection("another-session", "x", url=EU, api_key="k", gi=Mock())
-        await client.call_tool_mcp("connect", {"url": US, "api_key": "k-us"})
+        # The next call of any kind tells the client.
+        await client.call_tool_mcp("get_user", {})
         await client.ping()
         assert len(changes) == heard_so_far + 1
         assert "server" not in _properties(await client.list_tools(), "get_user")
+
+
+@pytest.mark.asyncio
+async def test_a_forgotten_session_hears_of_a_connect(galaxies):
+    from galaxy_mcp.middleware import ServerSelectionMiddleware
+
+    changes: list[str] = []
+
+    async def heard(message):
+        if isinstance(message, mt.ToolListChangedNotification):
+            changes.append("changed")
+
+    selection = next(m for m in server.mcp.middleware if isinstance(m, ServerSelectionMiddleware))
+    async with Client(server.mcp, mode="legacy", message_handler=heard) as client:
+        await client.list_tools()
+        await client.call_tool_mcp("connect", {"url": US, "api_key": "k-us"})
+        await client.ping()
+        assert changes == []
+        # Forgotten, as among more sessions than are remembered.
+        selection._advertised.clear()
+        await client.call_tool_mcp("connect", {"url": US, "api_key": "k-us"})
+        await client.ping()
+        assert changes == ["changed"]
 
 
 @pytest.mark.asyncio

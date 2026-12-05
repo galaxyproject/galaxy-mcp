@@ -79,11 +79,27 @@ class ServerSelectionMiddleware(Middleware):
         while len(self._advertised) > _MAX_REMEMBERED_SESSIONS:
             self._advertised.popitem(last=False)
 
-    def _last_shown(self, otherwise: bool) -> bool:
+    def _last_shown(self) -> bool | None:
+        """Whether this session was last shown tools with ``server``; None if not known."""
         try:
-            return self._advertised.get(self._session_key(), otherwise)
+            return self._advertised.get(self._session_key())
         except Exception:
-            return otherwise
+            return None
+
+    async def _announce_change(
+        self, context: MiddlewareContext[Any], shown: bool | None, before: bool, connected: bool
+    ) -> None:
+        """Tell the client its tools changed when they differ from what it was last shown.
+
+        For a session that is not remembered (never listed, or forgotten among many others) the
+        call's own change counts, and so does any connect that succeeded, which may have changed
+        them, rather than risk a stale list.
+        """
+        several = self._several()
+        changed = several != shown if shown is not None else (several != before or connected)
+        if changed:
+            self._remember(several)
+            await _tool_list_changed(context)
 
     def _names(self) -> Sequence[str]:
         try:
@@ -113,19 +129,30 @@ class ServerSelectionMiddleware(Middleware):
         context: MiddlewareContext[mt.CallToolRequestParams],
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
+        # Tools take server only while there are several Galaxies. Whether there are can change
+        # in this call (a connect, failed or not) or elsewhere (another session evicting this
+        # one's connections), so after every call it is compared with what the session was shown.
+        shown, before, connected = self._last_shown(), self._several(), False
+        try:
+            result = await self._route(context, call_next)
+            structured = result.structured_content
+            connected = (
+                context.message.name == "connect"
+                and isinstance(structured, dict)
+                and structured.get("success") is not False
+            )
+            return result
+        finally:
+            await self._announce_change(context, shown, before, connected)
+
+    async def _route(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, ToolResult],
+    ) -> ToolResult:
         name = context.message.name
         if name == "connect":
-            # Tools take server only while there are several Galaxies, so the list changes only
-            # when that differs from what the session was last shown. A failed connect can drop a
-            # connection too, so this is checked however the call ends.
-            shown = self._last_shown(self._several())
-            try:
-                return await call_next(context)
-            finally:
-                several = self._several()
-                if several != shown:
-                    self._remember(several)
-                    await _tool_list_changed(context)
+            return await call_next(context)
         tool = await _find_tool(context)
         if tool is not None and not _routed(tool):
             return await call_next(context)
