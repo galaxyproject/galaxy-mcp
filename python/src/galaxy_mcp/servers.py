@@ -2,9 +2,9 @@
 
 A server normally holds one Galaxy and nothing here is in play. Given several, each under a
 name, every tool takes an optional ``server`` and a call goes to the Galaxy it names. The rule
-for a call that names none is ``contract/server-selection.json``, which the TypeScript server
-is held to as well: a read may fall back to a default, and anything that changes Galaxy never
-does, because a history created on the wrong Galaxy is not undone by noticing.
+for a call that names none is ``contract/server-selection.json``, whose cases the tests
+replay: a read may fall back to a default, and anything that changes Galaxy never does,
+because a history created on the wrong Galaxy is not undone by noticing.
 """
 
 from __future__ import annotations
@@ -89,7 +89,7 @@ def pick_server(
 
 
 def server_parameter_description(names: Sequence[str], default: str | None = None) -> str:
-    """What the ``server`` parameter says to a model, in the same words as the TypeScript server."""
+    """What the ``server`` parameter says to a model, in the contract's words."""
     listed = ", ".join(names)
     if default is None:
         return f"Which connected Galaxy to use: {listed}. With several connected, name one."

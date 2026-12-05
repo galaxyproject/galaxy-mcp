@@ -1,4 +1,4 @@
-"""The server-selection rule, replayed from the contract the TypeScript server also replays."""
+"""The server-selection rule, replayed from contract/server-selection.json."""
 
 import json
 from pathlib import Path
