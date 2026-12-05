@@ -12,7 +12,7 @@ import {
 import { galaxyLabel, registerCard, type CardSpec } from "./apps/card-page.js";
 import { datasetsCard, historiesCard, historyCard } from "./apps/cards.js";
 import { LaxArgumentsTransport } from "./lax-transport.js";
-import { galaxyUse, pickServer, readGalaxies, SERVER_PARAMETER, serverShape } from "./servers.js";
+import { galaxyUse, pickServer, readGalaxies, SERVER_PARAMETER, serverShape, shownUrl } from "./servers.js";
 import { inWireNames, toOperationInput, wireShape } from "./wire-names.js";
 // The version a client is told, read from the package rather than written twice. tsup
 // inlines it into dist/, so nothing looks for a package.json at run time.
@@ -41,17 +41,6 @@ export function toolAnnotations(): Record<string, { readOnlyHint: boolean; destr
   }
   out[CONNECTIONS_TOOL] = annotationsFor({});
   return out;
-}
-
-/** A Galaxy's address without anything that could carry a secret: no user, password or query. */
-function shownUrl(url: string | undefined): string | null {
-  if (!url) return null;
-  try {
-    const parsed = new URL(url);
-    return `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
-  } catch {
-    return null;
-  }
 }
 
 /**

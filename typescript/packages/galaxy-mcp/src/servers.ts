@@ -17,6 +17,27 @@ const NAME = /^[a-z0-9][a-z0-9._:-]{0,63}$/;
 
 export const isUsableName = (name: string): boolean => NAME.test(name);
 
+/**
+ * A Galaxy's address as get_galaxy_connections shows it, or null.
+ *
+ * Only an http or https address with a host is shown, and without anything that could carry a
+ * secret: no user, password, query or fragment. The URL parser drops the default port and
+ * resolves dot segments, and the path ends in a slash, so the same Galaxy reads the same from
+ * the Python server. contract/server-selection.json lists the cases.
+ */
+export function shownUrl(url: string | undefined): string | null {
+  if (!url) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.hostname) return null;
+  const path = parsed.pathname.endsWith("/") ? parsed.pathname : `${parsed.pathname}/`;
+  return `${parsed.protocol}//${parsed.host}${path}`;
+}
+
 export interface ServerSelection {
   /** Connection names, in the order they are listed to a model. */
   names: string[];

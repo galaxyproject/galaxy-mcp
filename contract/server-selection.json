@@ -14,6 +14,25 @@
     "unknown": "Unknown server \"{server}\". Connected: {aliases}.",
     "ambiguous": "Several Galaxies are connected ({aliases}). Pass server to choose one for {tool}."
   },
+  "urls": {
+    "description": "How get_galaxy_connections shows a Galaxy's address, so the same Galaxy reads the same from either server: only an http or https address with a host is shown, without user, password, query, fragment or the scheme's default port, with dot segments resolved and a slash at the end. Anything else is shown as null. Each implementation's tests replay these.",
+    "cases": [
+      {"given": "https://us.example", "shown": "https://us.example/"},
+      {"given": "https://US.Example/Galaxy", "shown": "https://us.example/Galaxy/"},
+      {"given": "https://us.example:443/galaxy", "shown": "https://us.example/galaxy/"},
+      {"given": "http://us.example:80/", "shown": "http://us.example/"},
+      {"given": "https://us.example:8443/galaxy/", "shown": "https://us.example:8443/galaxy/"},
+      {"given": "http://localhost:8080", "shown": "http://localhost:8080/"},
+      {"given": "https://us.example/a/../galaxy/./", "shown": "https://us.example/galaxy/"},
+      {"given": "https://someone:hunter2@us.example/galaxy?key=abc#frag", "shown": "https://us.example/galaxy/"},
+      {"given": "someone:hunter2@us.example", "shown": null},
+      {"given": "us.example", "shown": null},
+      {"given": "ftp://us.example/", "shown": null},
+      {"given": "https://us.example:abc/", "shown": null},
+      {"given": "https://us.example:99999/", "shown": null},
+      {"given": "", "shown": null}
+    ]
+  },
   "tools": {
     "description": "What each tool does with Galaxy. read and write take server; a write that names none is refused. none never reaches Galaxy, so it takes no server and its result names none. Writing a local file (download_dataset) is not a write. connect, which makes connections, is not listed.",
     "use": {

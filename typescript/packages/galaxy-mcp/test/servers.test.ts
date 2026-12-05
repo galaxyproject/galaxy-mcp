@@ -6,12 +6,13 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createGalaxyContext, OUTPUT_BUDGET_BYTES, type GalaxyContext } from "@galaxyproject/galaxy-ops";
 import { HISTORIES_CARD_URI } from "../src/apps/cards";
 import { buildServer, type ServerOptions } from "../src/server";
-import { galaxyUse, isUsableName, pickServer, serverShape } from "../src/servers";
+import { galaxyUse, isUsableName, pickServer, serverShape, shownUrl } from "../src/servers";
 import { runCard } from "./card-host";
 
 interface Contract {
   parameter: { name: string; description: string; description_with_default: string };
   names: { usable: string[]; unusable: string[] };
+  urls: { cases: { given: string; shown: string | null }[] };
   tools: { use: Record<string, "read" | "write" | "none"> };
   cases: {
     name: string;
@@ -70,6 +71,10 @@ describe("choosing a Galaxy for a call", () => {
       (serverShape({ names: ["us", "eu"], ...(defaultName && { defaultName }) })[contract.parameter.name] as { description?: string }).description;
     expect(described()).toBe(fill(contract.parameter.description));
     expect(described("us")).toBe(fill(contract.parameter.description_with_default));
+  });
+
+  it.each(contract.urls.cases)("shows $given as $shown", ({ given, shown }) => {
+    expect(shownUrl(given)).toBe(shown);
   });
 
   it("takes a Galaxy's host or an alias as a name, as the contract lists them", () => {

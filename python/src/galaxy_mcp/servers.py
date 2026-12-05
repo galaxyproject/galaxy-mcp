@@ -13,6 +13,7 @@ import re
 from collections.abc import Collection, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 SERVER_PARAMETER = "server"
 # The connection made without a name: the configured Galaxy, an OAuth login, or a plain connect().
@@ -23,6 +24,40 @@ _NAME = re.compile(r"[a-z0-9][a-z0-9._:-]{0,63}")
 
 def is_usable_name(name: str) -> bool:
     return bool(_NAME.fullmatch(name)) and name != DEFAULT_SERVER
+
+
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def shown_url(url: str | None) -> str | None:
+    """A Galaxy's address as get_galaxy_connections shows it, or None.
+
+    Only an http or https address with a host is shown, and without anything that could carry a
+    secret: no user, password, query or fragment. The default port goes, dot segments are
+    resolved and the path ends in a slash, so the same Galaxy reads the same from the
+    TypeScript server. contract/server-selection.json lists the cases.
+    """
+    if not url:
+        return None
+    parts = urlsplit(url)
+    if parts.scheme not in _DEFAULT_PORTS or not parts.hostname:
+        return None
+    try:
+        port = parts.port
+    except ValueError:
+        return None
+    host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
+    if port not in (None, _DEFAULT_PORTS[parts.scheme]):
+        host = f"{host}:{port}"
+    segments: list[str] = []
+    for segment in parts.path.split("/")[1:]:
+        if segment == "..":
+            if segments:
+                segments.pop()
+        elif segment != ".":
+            segments.append(segment)
+    path = "/" + "/".join(segments)
+    return f"{parts.scheme}://{host}{path if path.endswith('/') else path + '/'}"
 
 
 @dataclass

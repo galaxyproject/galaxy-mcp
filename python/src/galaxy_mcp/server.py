@@ -21,7 +21,7 @@ from dataclasses import field as dataclass_field
 from functools import lru_cache, wraps
 from pathlib import Path
 from typing import Any, Literal, TypeVar, cast
-from urllib.parse import quote, urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit
 
 import bioblend
 import pydantic_core
@@ -56,7 +56,13 @@ from galaxy_mcp.http_security import (
     require_local_files,
 )
 from galaxy_mcp.middleware import ServerSelectionMiddleware, ToolVisibilityMiddleware
-from galaxy_mcp.servers import DEFAULT_SERVER, current_call, is_usable_name, pick_server
+from galaxy_mcp.servers import (
+    DEFAULT_SERVER,
+    current_call,
+    is_usable_name,
+    pick_server,
+    shown_url,
+)
 from galaxy_mcp.tool_inputs import (
     SHAPE_HINT,
     USER_TOOL_SHAPE_HINT,
@@ -1887,18 +1893,6 @@ def connect(
         raise ValueError(error_msg) from (None if remote_caller_possible() else e)
 
 
-def _shown_url(url: str | None) -> str | None:
-    """A Galaxy's address without anything that could carry a secret: no user, password or query."""
-    if not url:
-        return None
-    parts = urlsplit(url)
-    host = parts.hostname or ""
-    if ":" in host:
-        host = f"[{host}]"
-    netloc = host + (f":{parts.port}" if parts.port else "")
-    return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
-
-
 @mcp.tool(tags={"connection", "read", "core"})
 def get_galaxy_connections() -> GalaxyResult:
     """
@@ -1920,7 +1914,7 @@ def get_galaxy_connections() -> GalaxyResult:
     connections = [
         {
             "server": name,
-            "url": _shown_url(url),
+            "url": shown_url(url),
             "default": name == DEFAULT_SERVER,
             "connected": is_connected,
         }

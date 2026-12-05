@@ -13,6 +13,7 @@ from galaxy_mcp.servers import (
     is_usable_name,
     pick_server,
     server_parameter_description,
+    shown_url,
 )
 
 CONTRACT = json.loads(
@@ -70,3 +71,10 @@ async def test_every_tool_does_with_galaxy_what_the_contract_says():
             continue
         assert tool.name in use, tool.name
         assert galaxy_use(tool.name, tool.tags or ()) == use[tool.name], tool.name
+
+
+@pytest.mark.parametrize(
+    "case", CONTRACT["urls"]["cases"], ids=lambda case: case["given"] or "empty"
+)
+def test_a_galaxy_address_is_shown_as_the_contract_says(case):
+    assert shown_url(case["given"]) == case["shown"]
