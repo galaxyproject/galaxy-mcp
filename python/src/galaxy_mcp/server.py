@@ -1330,10 +1330,17 @@ if galaxy_state["url"] and galaxy_state["api_key"]:
 
 
 def _connection_names() -> list[str]:
-    """Every Galaxy the current caller can name: the unnamed connection first, if there is one."""
+    """Every Galaxy the current caller can name: the unnamed connection first.
+
+    While a session holds named connections the unnamed one keeps its place, connected or not
+    (a failed connect or an evicted session connection loses it), so a call meant for it is
+    refused or told it is not connected, and never sent to a named Galaxy instead.
+    """
+    named = list(_get_named_connections(_get_current_session_id()))
+    if named:
+        return [DEFAULT_SERVER, *named]
     primary = _primary_connection_state()
-    names = [DEFAULT_SERVER] if primary["connected"] and primary["gi"] else []
-    return names + list(_get_named_connections(_get_current_session_id()))
+    return [DEFAULT_SERVER] if primary["connected"] and primary["gi"] else []
 
 
 def _get_request_connection_state() -> dict[str, Any]:
@@ -1350,8 +1357,7 @@ def _get_request_connection_state() -> dict[str, Any]:
     named = _get_named_connections(session_id)
     if not named and call.server is None:
         return primary
-    has_primary = bool(primary["connected"] and primary["gi"])
-    names = ([DEFAULT_SERVER] if has_primary else []) + list(named)
+    names = _connection_names()
     if not names:
         return primary
     call.picked = pick_server(
@@ -1359,7 +1365,7 @@ def _get_request_connection_state() -> dict[str, Any]:
         tool=call.tool,
         read_only=call.read_only,
         server=call.server,
-        default=DEFAULT_SERVER if has_primary else None,
+        default=DEFAULT_SERVER,
     )
     if call.picked == DEFAULT_SERVER:
         return primary

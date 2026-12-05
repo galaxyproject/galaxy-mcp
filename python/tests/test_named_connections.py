@@ -23,6 +23,7 @@ CONTRACT = json.loads(
 OFF_GALAXY_TOOLS = {name: use == "none" for name, use in CONTRACT["tools"]["use"].items()}
 US = "https://us.example/"
 EU = "https://eu.example/"
+REFUSING = "https://refusing.example/"
 
 
 def _galaxy(name: str, calls: list[str]) -> Mock:
@@ -47,7 +48,9 @@ def _galaxy(name: str, calls: list[str]) -> Mock:
 def galaxies(monkeypatch):
     monkeypatch.setattr(server, "auth_provider", None)
     calls: list[str] = []
-    by_url = {US: _galaxy("us", calls), EU: _galaxy("eu", calls)}
+    refusing = _galaxy("refusing", calls)
+    refusing.users.get_current_user.side_effect = Exception("401 Unauthorized")
+    by_url = {US: _galaxy("us", calls), EU: _galaxy("eu", calls), REFUSING: refusing}
     with patch.object(server, "GalaxyInstance", side_effect=lambda url, **_: by_url[url]):
         yield calls
 
@@ -181,3 +184,40 @@ async def test_a_tool_that_never_reaches_galaxy_takes_no_server(galaxies):
             "search_iwc_workflows", {"query": "rna", "server": "bogus"}
         )
         assert refused.is_error
+
+
+async def _default_is_gone_but_kept(client, galaxies):
+    """With the unnamed connection lost, nothing meant for it may reach a named Galaxy."""
+    tools = await client.list_tools()
+    assert "server" in _properties(tools, "get_user")
+    write = await client.call_tool_mcp("create_history", {"history_name": "x"})
+    assert write.is_error
+    assert "Pass server to choose one for create_history" in write.content[0].text
+    for args in ({}, {"server": "default"}):
+        read = await client.call_tool_mcp("get_user", args)
+        assert read.is_error
+        assert "Not connected to Galaxy" in read.content[0].text
+    eu = _data(await client.call_tool_mcp("get_user", {"server": "eu"}))
+    assert eu["server"] == "eu"
+    assert galaxies == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_connect_never_hands_the_default_to_a_named_galaxy(galaxies):
+    async with Client(server.mcp, mode="legacy") as client:
+        await client.call_tool_mcp("connect", {"url": US, "api_key": "k-us"})
+        await client.call_tool_mcp("connect", {"url": EU, "api_key": "k-eu", "name": "eu"})
+        failed = await client.call_tool_mcp("connect", {"url": REFUSING, "api_key": "wrong"})
+        assert failed.is_error
+        await _default_is_gone_but_kept(client, galaxies)
+
+
+@pytest.mark.asyncio
+async def test_an_evicted_default_is_never_handed_to_a_named_galaxy(galaxies, monkeypatch):
+    async with Client(server.mcp, mode="legacy") as client:
+        await client.call_tool_mcp("connect", {"url": US, "api_key": "k-us"})
+        await client.call_tool_mcp("connect", {"url": EU, "api_key": "k-eu", "name": "eu"})
+        # Another session's connection pushes this one's unnamed connection out.
+        monkeypatch.setattr(server, "_MAX_SESSION_CONNECTIONS", 1)
+        server._set_session_connection("another-session", url=US, api_key="k", gi=Mock())
+        await _default_is_gone_but_kept(client, galaxies)
