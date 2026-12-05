@@ -242,8 +242,11 @@ export function buildServer(
   };
   for (const op of allOperations) register(op.name, op);
   if (apps) {
-    // A card names the Galaxy it shows; with several, which one depends on the call.
-    const origin = galaxies.named ? undefined : galaxyLabel(galaxies.contexts.get(galaxies.names[0]!)!.baseUrl);
+    // A card names the Galaxy it shows; with several, the one its result came from.
+    const labelOf = (name: string) => galaxyLabel(galaxies.contexts.get(name)!.baseUrl);
+    const origin = galaxies.named
+      ? Object.fromEntries(galaxies.names.map((name) => [name, labelOf(name) ?? name]))
+      : labelOf(galaxies.names[0]!);
     for (const { name, operation, card, guidance } of readCards) {
       registerCard(server, name, card, origin);
       const op = allOperations.find((candidate) => candidate.name === operation)!;

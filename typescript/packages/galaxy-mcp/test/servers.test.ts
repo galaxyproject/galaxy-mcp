@@ -4,8 +4,10 @@ import { describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createGalaxyContext, type GalaxyContext } from "@galaxyproject/galaxy-ops";
+import { HISTORIES_CARD_URI } from "../src/apps/cards";
 import { buildServer, type ServerOptions } from "../src/server";
 import { isUsableName, pickServer, serverShape } from "../src/servers";
+import { runCard } from "./card-host";
 
 interface Contract {
   parameter: { name: string; description: string; description_with_default: string };
@@ -25,8 +27,8 @@ const contract = JSON.parse(
   readFileSync(fileURLToPath(new URL("../../../../contract/server-selection.json", import.meta.url)), "utf8"),
 ) as Contract;
 
-/** A Galaxy that answers every history listing with one history named after itself. */
-function galaxy(name: string, seen: string[]): GalaxyContext {
+/** A Galaxy that answers every history listing with histories named after itself, one by default. */
+function galaxy(name: string, seen: string[], count = 1): GalaxyContext {
   return createGalaxyContext({
     baseUrl: `https://${name}.example`,
     apiKey: `key-${name}`,
@@ -34,7 +36,9 @@ function galaxy(name: string, seen: string[]): GalaxyContext {
     fetchImpl: async (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init);
       seen.push(`${request.method} ${new URL(request.url).host} ${request.headers.get("x-api-key")}`);
-      return Response.json([{ id: `h-${name}`, name: `History on ${name}`, deleted: false }]);
+      return Response.json(
+        Array.from({ length: count }, (_, index) => ({ id: `h-${name}${index ? `-${index}` : ""}`, name: `History on ${name}`, deleted: false })),
+      );
     },
   });
 }
@@ -127,6 +131,25 @@ describe("a server over several Galaxies", () => {
     expect(tools.every((tool) => properties(tool).includes("server"))).toBe(true);
     const result = JSON.parse(text(await client.callTool({ name: "get_histories", arguments: {} })));
     expect(result).toMatchObject({ success: true, server: "us" });
+  });
+
+  it("lets a card show which Galaxy its result came from and page through that one only", async () => {
+    const seen: string[] = [];
+    const client = await connect({ us: galaxy("us", seen, 2), eu: galaxy("eu", seen, 2) }, { apps: true, defaultServer: "us" });
+    const resource = await client.readResource({ uri: HISTORIES_CARD_URI });
+    const card = runCard((resource.contents[0] as { text: string }).text);
+    await card.initialize();
+    const opening = { server: "eu", limit: 1 };
+    const opened = await client.callTool({ name: "show_histories", arguments: opening });
+    await card.deliver({ method: "ui/notifications/tool-input", params: { arguments: opening } });
+    await card.deliver({ method: "ui/notifications/tool-result", params: opened });
+    expect(card.origin()).toBe("eu.example");
+    void card.click("Show more");
+    const paged = card.sent.at(-1)!.params as { name: string; arguments: Record<string, unknown> };
+    expect(paged).toEqual({ name: "get_histories", arguments: { server: "eu", limit: 20, offset: 1 } });
+    // What the card asks for goes to the Galaxy it came from, never to the default.
+    expect(JSON.parse(text(await client.callTool(paged)))).toMatchObject({ success: true, server: "eu", data: [{ id: "h-eu-1" }] });
+    expect(seen.every((call) => call.includes("eu.example"))).toBe(true);
   });
 
   it("refuses names a model could not type back, and a default that is not connected", () => {
