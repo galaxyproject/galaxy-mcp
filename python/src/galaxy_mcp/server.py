@@ -1911,24 +1911,22 @@ def get_galaxy_connections() -> GalaxyResult:
         GalaxyResult with data.connections, one entry per Galaxy
     """
     primary = _primary_connection_state()
-    connections = [
-        {
-            "server": DEFAULT_SERVER,
-            "url": _shown_url(primary["url"]),
-            "default": True,
-            "connected": bool(primary["connected"] and primary["gi"]),
-        }
+    # (name, url, connected), the unnamed connection first: it is the default.
+    held: list[tuple[str, str | None, bool]] = [
+        (DEFAULT_SERVER, primary["url"], bool(primary["connected"] and primary["gi"]))
     ]
     for name, connection in _get_named_connections(_get_current_session_id()).items():
-        connections.append(
-            {
-                "server": name,
-                "url": _shown_url(connection.url),
-                "default": False,
-                "connected": bool(connection.connected and connection.gi),
-            }
-        )
-    connected = [entry["server"] for entry in connections if entry["connected"]]
+        held.append((name, connection.url, bool(connection.connected and connection.gi)))
+    connections = [
+        {
+            "server": name,
+            "url": _shown_url(url),
+            "default": name == DEFAULT_SERVER,
+            "connected": is_connected,
+        }
+        for name, url, is_connected in held
+    ]
+    connected = [name for name, _, is_connected in held if is_connected]
     message = (
         f"{len(connected)} of {len(connections)} Galaxy connection(s) connected: "
         f"{', '.join(connected)}"
