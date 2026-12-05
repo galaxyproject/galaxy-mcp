@@ -26,6 +26,34 @@ export interface ServerSelection {
 
 export type Picked = { server: string } | { error: string };
 
+/** What a tool does with Galaxy: reads it, changes it, or never reaches it. */
+export type GalaxyUse = "read" | "write" | "none";
+
+/** Tools that never reach Galaxy: they read the IWC manifest or look up biocontainers. */
+const OFF_GALAXY = new Set([
+  "get_iwc_workflows",
+  "get_iwc_workflow_details",
+  "search_iwc_workflows",
+  "recommend_iwc_workflows",
+  "recommend_biocontainer",
+]);
+
+/**
+ * Tools whose only change is on this machine. download_dataset can overwrite a local file, so it
+ * is not read-only to a client, but it only reads Galaxy.
+ */
+const LOCAL_WRITES = new Set(["download_dataset"]);
+
+/**
+ * What a tool does with Galaxy, which is what the selection rule asks: a write is a change to
+ * Galaxy, not anything a client's read-only hint covers. contract/server-selection.json lists
+ * every tool, and the tests hold this to it.
+ */
+export function galaxyUse(tool: string, readOnly: boolean): GalaxyUse {
+  if (OFF_GALAXY.has(tool)) return "none";
+  return readOnly || LOCAL_WRITES.has(tool) ? "read" : "write";
+}
+
 /** Which connection one call uses, or the sentence that refuses it. */
 export function pickServer(
   { names, defaultName }: ServerSelection,

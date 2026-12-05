@@ -12,7 +12,7 @@ import {
 import { galaxyLabel, registerCard, type CardSpec } from "./apps/card-page.js";
 import { datasetsCard, historiesCard, historyCard } from "./apps/cards.js";
 import { LaxArgumentsTransport } from "./lax-transport.js";
-import { pickServer, readGalaxies, SERVER_PARAMETER, serverShape } from "./servers.js";
+import { galaxyUse, pickServer, readGalaxies, SERVER_PARAMETER, serverShape } from "./servers.js";
 import { inWireNames, toOperationInput, wireShape } from "./wire-names.js";
 // The version a client is told, read from the package rather than written twice. tsup
 // inlines it into dist/, so nothing looks for a package.json at run time.
@@ -214,7 +214,9 @@ export function buildServer(
   const register = (name: string, op: (typeof allOperations)[number], extra: { guidance?: string; _meta?: Record<string, unknown> } = {}) => {
     // Advertised, validated and decoded under the Python parameter names; the op is handed
     // back its own. See wire-names.ts for why the rename stops at the top level.
-    const { shape, object, toInput } = wireShape(op, serverParam);
+    const use = galaxyUse(name, op.readOnly !== false);
+    // A tool that never reaches Galaxy has no Galaxy to choose.
+    const { shape, object, toInput } = wireShape(op, use === "none" ? {} : serverParam);
     shapes.set(name, shape);
     const description = inWireNames(describeOperation(op), op.input);
     const meta = apps && !CARD_CALLABLE.has(name)
@@ -234,7 +236,10 @@ export function buildServer(
         if (!allowLocalFiles && localFiles?.uses(input as Record<string, unknown>)) {
           return toolResult(name, { success: false, message: localFilesRefusal(localFiles) });
         }
-        const galaxy = galaxyFor(name, op.readOnly !== false, args as Record<string, unknown>);
+        if (use === "none") {
+          return toolResult(name, await runWithEnvelope(op as never, input as never, galaxies.contexts.values().next().value!));
+        }
+        const galaxy = galaxyFor(name, use === "read", args as Record<string, unknown>);
         if ("error" in galaxy) return toolResult(name, { success: false, message: galaxy.error });
         // The budget is measured on what is sent, so on the result with its server named.
         const tagged = <T extends object>(result: T) => from(result, galaxy.server);

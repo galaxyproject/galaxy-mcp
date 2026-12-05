@@ -6,12 +6,13 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createGalaxyContext, OUTPUT_BUDGET_BYTES, type GalaxyContext } from "@galaxyproject/galaxy-ops";
 import { HISTORIES_CARD_URI } from "../src/apps/cards";
 import { buildServer, type ServerOptions } from "../src/server";
-import { isUsableName, pickServer, serverShape } from "../src/servers";
+import { galaxyUse, isUsableName, pickServer, serverShape } from "../src/servers";
 import { runCard } from "./card-host";
 
 interface Contract {
   parameter: { name: string; description: string; description_with_default: string };
   names: { usable: string[]; unusable: string[] };
+  tools: { use: Record<string, "read" | "write" | "none"> };
   cases: {
     name: string;
     connections: string[];
@@ -77,6 +78,34 @@ describe("choosing a Galaxy for a call", () => {
   });
 });
 
+describe("what each tool does with Galaxy", () => {
+  it("is the contract's for every tool, and only a tool that reaches Galaxy takes server", async () => {
+    const client = await connect({ us: galaxy("us", []), eu: galaxy("eu", []) }, { apps: true, defaultServer: "us" });
+    const { tools } = await client.listTools();
+    for (const tool of tools) {
+      const expected = contract.tools.use[tool.name];
+      expect(expected, tool.name).toBeDefined();
+      expect(galaxyUse(tool.name, tool.annotations?.readOnlyHint !== false), tool.name).toBe(expected);
+      expect(properties(tool).includes("server"), tool.name).toBe(expected !== "none");
+    }
+  });
+
+  it("lets download_dataset, which only reads Galaxy, use the default", async () => {
+    const seen: string[] = [];
+    const client = await connect({ us: galaxy("us", seen), eu: galaxy("eu", seen) }, { defaultServer: "us" });
+    const result = await client.callTool({ name: "download_dataset", arguments: { dataset_id: "d1" } });
+    expect(text(result)).not.toContain("Pass server");
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((call) => call.includes("us.example"))).toBe(true);
+  });
+
+  it("refuses server on a tool that never reaches Galaxy", async () => {
+    const client = await connect({ us: galaxy("us", []), eu: galaxy("eu", []) }, { defaultServer: "us" });
+    const refused = await client.callTool({ name: "search_iwc_workflows", arguments: { query: "rna", server: "eu" } });
+    expect(refused.isError).toBe(true);
+  });
+});
+
 describe("a server over several Galaxies", () => {
   it("is unchanged over one Galaxy: no server parameter, no server in a result", async () => {
     const seen: string[] = [];
@@ -89,13 +118,14 @@ describe("a server over several Galaxies", () => {
     expect(result).not.toHaveProperty("server");
   });
 
-  it("gives every tool the same optional server parameter and nothing else", async () => {
+  it("gives every tool that reaches Galaxy the same optional server parameter and nothing else", async () => {
     const seen: string[] = [];
     const plain = (await (await connect(galaxy("us", seen))).listTools()).tools;
     const several = (await (await connect({ us: galaxy("us", seen), eu: galaxy("eu", seen) }, { apps: false })).listTools()).tools;
     expect(several.map((tool) => tool.name)).toEqual(plain.map((tool) => tool.name));
     for (const [index, tool] of several.entries()) {
-      expect(properties(tool)).toEqual([...properties(plain[index]!), "server"]);
+      const extra = contract.tools.use[tool.name] === "none" ? [] : ["server"];
+      expect(properties(tool)).toEqual([...properties(plain[index]!), ...extra]);
       expect(tool.inputSchema.required ?? []).not.toContain("server");
       expect(tool.description).toBe(plain[index]!.description);
     }
@@ -128,7 +158,7 @@ describe("a server over several Galaxies", () => {
     const seen: string[] = [];
     const client = await connect({ us: galaxy("us", seen) }, { serverParameter: "always" });
     const { tools } = await client.listTools();
-    expect(tools.every((tool) => properties(tool).includes("server"))).toBe(true);
+    expect(tools.every((tool) => properties(tool).includes("server") === (contract.tools.use[tool.name] !== "none"))).toBe(true);
     const result = JSON.parse(text(await client.callTool({ name: "get_histories", arguments: {} })));
     expect(result).toMatchObject({ success: true, server: "us" });
   });
