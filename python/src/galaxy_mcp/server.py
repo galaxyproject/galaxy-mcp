@@ -1584,7 +1584,11 @@ mcp.add_middleware(
         exclude_tags=_parse_tag_env("GALAXY_MCP_EXCLUDE_TAGS"),
     )
 )
-mcp.add_middleware(ServerSelectionMiddleware(connection_names=_connection_names))
+mcp.add_middleware(
+    ServerSelectionMiddleware(
+        connection_names=_connection_names, session_key=_get_current_session_id
+    )
+)
 
 
 def _same_galaxy_url(first: str, second: str) -> bool:

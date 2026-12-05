@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from collections.abc import Callable, Sequence
+from collections import OrderedDict
+from collections.abc import Callable, Hashable, Sequence
 from typing import Any
 
 import mcp.types as mt
@@ -37,6 +38,8 @@ logger = logging.getLogger(__name__)
 
 SessionStateFn = Callable[[], dict[str, Any]]
 ConnectionNamesFn = Callable[[], Sequence[str]]
+SessionKeyFn = Callable[[], Hashable | None]
+_MAX_REMEMBERED_SESSIONS = 1024
 
 
 class ServerSelectionMiddleware(Middleware):
@@ -54,8 +57,33 @@ class ServerSelectionMiddleware(Middleware):
     as they are.
     """
 
-    def __init__(self, *, connection_names: ConnectionNamesFn) -> None:
+    def __init__(
+        self, *, connection_names: ConnectionNamesFn, session_key: SessionKeyFn = lambda: None
+    ) -> None:
         self._connection_names = connection_names
+        self._session_key = session_key
+        # Whether each session was last shown tools with ``server``, so a change made elsewhere,
+        # such as another session evicting its connections, is still announced.
+        self._advertised: OrderedDict[Hashable, bool] = OrderedDict()
+
+    def _several(self) -> bool:
+        return len(self._names()) > 1
+
+    def _remember(self, several: bool) -> None:
+        try:
+            key = self._session_key()
+        except Exception:
+            key = None
+        self._advertised[key] = several
+        self._advertised.move_to_end(key)
+        while len(self._advertised) > _MAX_REMEMBERED_SESSIONS:
+            self._advertised.popitem(last=False)
+
+    def _last_shown(self, otherwise: bool) -> bool:
+        try:
+            return self._advertised.get(self._session_key(), otherwise)
+        except Exception:
+            return otherwise
 
     def _names(self) -> Sequence[str]:
         try:
@@ -70,6 +98,7 @@ class ServerSelectionMiddleware(Middleware):
     ) -> Sequence[Tool]:
         tools = await call_next(context)
         names = self._names()
+        self._remember(len(names) > 1)
         if len(names) < 2:
             return tools
         description = server_parameter_description(
@@ -87,12 +116,16 @@ class ServerSelectionMiddleware(Middleware):
         name = context.message.name
         if name == "connect":
             # Tools take server only while there are several Galaxies, so the list changes only
-            # when a connect crosses that line.
-            several = len(self._names()) > 1
-            result = await call_next(context)
-            if (len(self._names()) > 1) != several:
-                await _tool_list_changed(context)
-            return result
+            # when that differs from what the session was last shown. A failed connect can drop a
+            # connection too, so this is checked however the call ends.
+            shown = self._last_shown(self._several())
+            try:
+                return await call_next(context)
+            finally:
+                several = self._several()
+                if several != shown:
+                    self._remember(several)
+                    await _tool_list_changed(context)
         tool = await _find_tool(context)
         if tool is not None and not _routed(tool):
             return await call_next(context)

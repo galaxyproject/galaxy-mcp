@@ -264,6 +264,31 @@ async def test_the_client_hears_of_a_new_tool_list_only_when_it_changes(galaxies
         assert await connect({"url": EU, "api_key": "k-eu", "name": "eu"}) == 1
         assert await connect({"url": US, "api_key": "k-us", "name": "us2"}) == 1
         assert await connect({"url": REFUSING, "api_key": "wrong"}) == 1
+        # A failed connect under a name drops that connection: a change once none is left.
+        assert await connect({"url": REFUSING, "api_key": "wrong", "name": "us2"}) == 1
+        assert await connect({"url": REFUSING, "api_key": "wrong", "name": "eu"}) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_session_whose_named_connections_were_evicted_hears_of_it(galaxies, monkeypatch):
+    changes: list[str] = []
+
+    async def heard(message):
+        if isinstance(message, mt.ToolListChangedNotification):
+            changes.append("changed")
+
+    async with Client(server.mcp, mode="legacy", message_handler=heard) as client:
+        await client.call_tool_mcp("connect", {"url": US, "api_key": "k-us"})
+        await client.call_tool_mcp("connect", {"url": EU, "api_key": "k-eu", "name": "eu"})
+        assert "server" in _properties(await client.list_tools(), "get_user")
+        heard_so_far = len(changes)
+        # Another session's named connection pushes this session's out.
+        monkeypatch.setattr(server, "_MAX_SESSION_CONNECTIONS", 1)
+        server._set_named_connection("another-session", "x", url=EU, api_key="k", gi=Mock())
+        await client.call_tool_mcp("connect", {"url": US, "api_key": "k-us"})
+        await client.ping()
+        assert len(changes) == heard_so_far + 1
+        assert "server" not in _properties(await client.list_tools(), "get_user")
 
 
 @pytest.mark.asyncio
