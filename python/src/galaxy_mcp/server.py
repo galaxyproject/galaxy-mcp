@@ -1338,9 +1338,10 @@ if galaxy_state["url"] and galaxy_state["api_key"]:
 def _connection_names() -> list[str]:
     """Every Galaxy the current caller can name: the unnamed connection first.
 
-    While a session holds named connections the unnamed one keeps its place, connected or not
-    (a failed connect or an evicted session connection loses it), so a call meant for it is
-    refused or told it is not connected, and never sent to a named Galaxy instead.
+    While a session holds named connections the unnamed one keeps its place, connected or not,
+    so a call meant for it is never sent to a named Galaxy instead. If a failed connect or an
+    eviction takes the session's own unnamed connection, ``default`` is what it would be with
+    one connection: the operator's configured Galaxy when there is one, or not connected.
     """
     named = list(_get_named_connections(_get_current_session_id()))
     if named:

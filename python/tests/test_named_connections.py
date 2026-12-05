@@ -25,6 +25,7 @@ OFF_GALAXY_TOOLS = {name: use == "none" for name, use in CONTRACT["tools"]["use"
 US = "https://us.example/"
 EU = "https://eu.example/"
 REFUSING = "https://refusing.example/"
+OPERATOR = "https://operator.example/"
 
 
 def _galaxy(name: str, calls: list[str]) -> Mock:
@@ -381,3 +382,29 @@ async def test_a_listed_url_carries_no_credentials(galaxies):
     assert _connections(listed)[0]["url"] == "https://us.example/"
     for secret in ("someone", "hunter2", "abc", "frag"):
         assert secret not in listed.content[0].text
+
+
+@pytest.mark.asyncio
+async def test_a_lost_default_falls_back_to_the_operators_galaxy(galaxies):
+    """As with one connection: the Galaxy the operator configured, never a named one."""
+    server.galaxy_state.update(
+        {"url": OPERATOR, "api_key": "k-op", "gi": _galaxy("operator", galaxies), "connected": True}
+    )
+    async with Client(server.mcp, mode="legacy") as client:
+        await client.call_tool_mcp("connect", {"url": US, "api_key": "k-us"})
+        await client.call_tool_mcp("connect", {"url": EU, "api_key": "k-eu", "name": "eu"})
+        assert (await client.call_tool_mcp("connect", {"url": REFUSING, "api_key": "x"})).is_error
+
+        connections = _connections(await client.call_tool_mcp("get_galaxy_connections", {}))
+        assert connections == [
+            {"server": "default", "url": OPERATOR, "default": True, "connected": True},
+            {"server": "eu", "url": EU, "default": False, "connected": True},
+        ]
+        assert "k-op" not in json.dumps(connections)
+        read = _data(await client.call_tool_mcp("get_user", {}))
+        assert (read["data"]["username"], read["server"]) == ("operator", "default")
+        refused = await client.call_tool_mcp("create_history", {"history_name": "x"})
+        assert "Pass server to choose one for create_history" in refused.content[0].text
+        assert galaxies == []
+        await client.call_tool_mcp("create_history", {"history_name": "x", "server": "default"})
+        assert galaxies == ["operator create_history x"]
