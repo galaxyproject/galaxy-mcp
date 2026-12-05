@@ -1,0 +1,69 @@
+{
+  "description": "Which Galaxy a tool call uses when a server holds several connections. Both implementations replay every case below through their own selection function, so the rule cannot drift between them.",
+  "parameter": {
+    "name": "server",
+    "description": "Which connected Galaxy to use: {aliases}. With several connected, name one.",
+    "description_with_default": "Which connected Galaxy to use: {aliases}. Reads use {default} when this is omitted; anything that changes Galaxy must name one."
+  },
+  "names": {
+    "description": "A connection is named by its Galaxy's host or by a shorter alias: lowercase letters, digits and . _ : -, starting with a letter or digit, at most 64 characters. Never a URL.",
+    "usable": ["us", "eu-2", "my_galaxy", "usegalaxy.eu", "localhost:8080"],
+    "unusable": ["", "US East", "UseGalaxy.eu", "https://usegalaxy.eu", "usegalaxy.eu/galaxy", ".eu", "-eu", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+  },
+  "sentences": {
+    "unknown": "Unknown server \"{server}\". Connected: {aliases}.",
+    "ambiguous": "Several Galaxies are connected ({aliases}). Pass server to choose one for {tool}."
+  },
+  "cases": [
+    {
+      "name": "one connection, nothing named",
+      "connections": ["us"], "default": null, "tool": "create_history", "read_only": false, "server": null,
+      "expect": { "server": "us" }
+    },
+    {
+      "name": "one connection, named",
+      "connections": ["us"], "default": null, "tool": "get_histories", "read_only": true, "server": "us",
+      "expect": { "server": "us" }
+    },
+    {
+      "name": "one connection, another one named",
+      "connections": ["us"], "default": null, "tool": "get_histories", "read_only": true, "server": "eu",
+      "expect": { "error": "Unknown server \"eu\". Connected: us." }
+    },
+    {
+      "name": "several connections, one named for a read",
+      "connections": ["us", "eu"], "default": "us", "tool": "get_histories", "read_only": true, "server": "eu",
+      "expect": { "server": "eu" }
+    },
+    {
+      "name": "several connections, one named for a write",
+      "connections": ["us", "eu"], "default": "us", "tool": "run_tool", "read_only": false, "server": "eu",
+      "expect": { "server": "eu" }
+    },
+    {
+      "name": "several connections, an unknown one named",
+      "connections": ["us", "eu"], "default": "us", "tool": "get_histories", "read_only": true, "server": "au",
+      "expect": { "error": "Unknown server \"au\". Connected: us, eu." }
+    },
+    {
+      "name": "several connections, a read falls back to the default",
+      "connections": ["us", "eu"], "default": "eu", "tool": "get_histories", "read_only": true, "server": null,
+      "expect": { "server": "eu" }
+    },
+    {
+      "name": "several connections, a read with no default",
+      "connections": ["us", "eu"], "default": null, "tool": "get_histories", "read_only": true, "server": null,
+      "expect": { "error": "Several Galaxies are connected (us, eu). Pass server to choose one for get_histories." }
+    },
+    {
+      "name": "several connections, a write never falls back",
+      "connections": ["us", "eu"], "default": "us", "tool": "create_history", "read_only": false, "server": null,
+      "expect": { "error": "Several Galaxies are connected (us, eu). Pass server to choose one for create_history." }
+    },
+    {
+      "name": "names are matched exactly",
+      "connections": ["us", "eu"], "default": "us", "tool": "get_histories", "read_only": true, "server": "US",
+      "expect": { "error": "Unknown server \"US\". Connected: us, eu." }
+    }
+  ]
+}

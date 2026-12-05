@@ -12,6 +12,7 @@ import {
 import { galaxyLabel, registerCard, type CardSpec } from "./apps/card-page.js";
 import { datasetsCard, historiesCard, historyCard } from "./apps/cards.js";
 import { LaxArgumentsTransport } from "./lax-transport.js";
+import { pickServer, readGalaxies, SERVER_PARAMETER, serverShape } from "./servers.js";
 import { inWireNames, toOperationInput, wireShape } from "./wire-names.js";
 // The version a client is told, read from the package rather than written twice. tsup
 // inlines it into dist/, so nothing looks for a package.json at run time.
@@ -138,6 +139,13 @@ export interface ServerOptions {
   allowLocalFiles?: boolean;
   /** Whether to add the MCP Apps cards and the show_* tools that open them. Off by default. */
   apps?: boolean;
+  /** With several Galaxies: the one a read uses when it names none. Writes always name one. */
+  defaultServer?: string;
+  /**
+   * When tools take `server`. "auto", the default, adds it only when there are several Galaxies,
+   * so a server over one Galaxy is unchanged. "always" adds it for one named Galaxy too.
+   */
+  serverParameter?: "auto" | "always";
 }
 
 /**
@@ -181,17 +189,32 @@ const CARD_CALLABLE = new Set(
 );
 
 /**
- * One MCP server over one Galaxy context. The context is passed in rather than built here so
- * servers can share it, along with the Galaxy version it caches.
+ * One MCP server over one Galaxy context, or over several by name (see servers.ts). Contexts
+ * are passed in rather than built here so servers can share them, along with the Galaxy
+ * version each caches.
  */
-export function buildServer(ctx: GalaxyContext, { allowLocalFiles = true, apps = false }: ServerOptions = {}): McpServer {
+export function buildServer(
+  given: GalaxyContext | Record<string, GalaxyContext>,
+  { allowLocalFiles = true, apps = false, defaultServer, serverParameter }: ServerOptions = {},
+): McpServer {
+  const galaxies = readGalaxies(given, { defaultServer, serverParameter });
+  const serverParam = galaxies.named ? serverShape(galaxies) : {};
+  /** The Galaxy one call goes to, or the sentence that refuses it. */
+  const galaxyFor = (tool: string, readOnly: boolean, args: Record<string, unknown>) => {
+    const named = args[SERVER_PARAMETER];
+    const picked = pickServer(galaxies, { tool, readOnly, ...(typeof named === "string" && { server: named }) });
+    return "error" in picked ? picked : { server: picked.server, ctx: galaxies.contexts.get(picked.server)! };
+  };
+  /** Says which Galaxy answered, when there was a choice. */
+  const from = <T extends object>(result: T, name: string): T =>
+    galaxies.named && (result as { success?: boolean }).success ? { ...result, [SERVER_PARAMETER]: name } : result;
   const server = new McpServer({ name: "galaxy", version });
   const annotations = toolAnnotations();
   const shapes = new Map<string, ZodRawShape>();
   const register = (name: string, op: (typeof allOperations)[number], extra: { guidance?: string; _meta?: Record<string, unknown> } = {}) => {
     // Advertised, validated and decoded under the Python parameter names; the op is handed
     // back its own. See wire-names.ts for why the rename stops at the top level.
-    const { shape, object, toInput } = wireShape(op);
+    const { shape, object, toInput } = wireShape(op, serverParam);
     shapes.set(name, shape);
     const description = inWireNames(describeOperation(op), op.input);
     const meta = apps && !CARD_CALLABLE.has(name)
@@ -211,30 +234,38 @@ export function buildServer(ctx: GalaxyContext, { allowLocalFiles = true, apps =
         if (!allowLocalFiles && localFiles?.uses(input as Record<string, unknown>)) {
           return toolResult(name, { success: false, message: localFilesRefusal(localFiles) });
         }
-        return toolResult(name, await runWithEnvelope(op as never, input as never, ctx));
+        const galaxy = galaxyFor(name, op.readOnly !== false, args as Record<string, unknown>);
+        if ("error" in galaxy) return toolResult(name, { success: false, message: galaxy.error });
+        return toolResult(name, from(await runWithEnvelope(op as never, input as never, galaxy.ctx), galaxy.server));
       },
     );
   };
   for (const op of allOperations) register(op.name, op);
   if (apps) {
+    // A card names the Galaxy it shows; with several, which one depends on the call.
+    const origin = galaxies.named ? undefined : galaxyLabel(galaxies.contexts.get(galaxies.names[0]!)!.baseUrl);
     for (const { name, operation, card, guidance } of readCards) {
-      registerCard(server, name, card, galaxyLabel(ctx.baseUrl));
+      registerCard(server, name, card, origin);
       const op = allOperations.find((candidate) => candidate.name === operation)!;
       register(name, op, { guidance, _meta: { ui: { resourceUri: card.uri } } });
     }
-    registerCard(server, "show_datasets", datasetsCard, galaxyLabel(ctx.baseUrl));
-    shapes.set("show_datasets", showDatasetsShape);
+    registerCard(server, "show_datasets", datasetsCard, origin);
+    const shownShape = { ...showDatasetsShape, ...serverParam };
+    shapes.set("show_datasets", shownShape);
     server.registerTool(
       "show_datasets",
       {
         description: showDatasetsDescription,
-        inputSchema: z.object(showDatasetsShape).strict(),
+        inputSchema: z.object(shownShape).strict(),
         annotations: annotationsFor({}),
         _meta: { ui: { resourceUri: datasetsCard.uri } },
       },
-      async ({ history_id, dataset_ids, caption }) => {
+      async (args) => {
+        const { history_id, dataset_ids, caption } = args as { history_id: string; dataset_ids: string[]; caption?: string };
+        const galaxy = galaxyFor("show_datasets", true, args as Record<string, unknown>);
+        if ("error" in galaxy) return toolResult("show_datasets", { success: false, message: galaxy.error });
         try {
-          const shown = await getSelectedDatasets({ historyId: history_id, datasetIds: dataset_ids }, ctx);
+          const shown = await getSelectedDatasets({ historyId: history_id, datasetIds: dataset_ids }, galaxy.ctx);
           const count = shown.selected.length;
           const answer = {
             success: true,
@@ -242,7 +273,7 @@ export function buildServer(ctx: GalaxyContext, { allowLocalFiles = true, apps =
             message: `Showing ${shown.available} of ${count} selected datasets`,
             count,
           };
-          return toolResult("show_datasets", answer);
+          return toolResult("show_datasets", from(answer, galaxy.server));
         } catch (error) {
           return toolResult("show_datasets", { success: false, message: `Failed to show datasets: ${(error as Error).message}` });
         }

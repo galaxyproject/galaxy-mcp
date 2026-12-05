@@ -1,0 +1,138 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createGalaxyContext, type GalaxyContext } from "@galaxyproject/galaxy-ops";
+import { buildServer, type ServerOptions } from "../src/server";
+import { isUsableName, pickServer, serverShape } from "../src/servers";
+
+interface Contract {
+  parameter: { name: string; description: string; description_with_default: string };
+  names: { usable: string[]; unusable: string[] };
+  cases: {
+    name: string;
+    connections: string[];
+    default: string | null;
+    tool: string;
+    read_only: boolean;
+    server: string | null;
+    expect: { server?: string; error?: string };
+  }[];
+}
+
+const contract = JSON.parse(
+  readFileSync(fileURLToPath(new URL("../../../../contract/server-selection.json", import.meta.url)), "utf8"),
+) as Contract;
+
+/** A Galaxy that answers every history listing with one history named after itself. */
+function galaxy(name: string, seen: string[]): GalaxyContext {
+  return createGalaxyContext({
+    baseUrl: `https://${name}.example`,
+    apiKey: `key-${name}`,
+    serverVersion: "26.1",
+    fetchImpl: async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      seen.push(`${request.method} ${new URL(request.url).host} ${request.headers.get("x-api-key")}`);
+      return Response.json([{ id: `h-${name}`, name: `History on ${name}`, deleted: false }]);
+    },
+  });
+}
+
+async function connect(given: Parameters<typeof buildServer>[0], options?: ServerOptions): Promise<Client> {
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await buildServer(given, options).connect(serverSide);
+  const client = new Client({ name: "servers-test", version: "0" });
+  await client.connect(clientSide);
+  return client;
+}
+
+const properties = (tool: { inputSchema: { properties?: object } }) => Object.keys(tool.inputSchema.properties ?? {});
+const text = (result: Awaited<ReturnType<Client["callTool"]>>) => (result.content as { text: string }[])[0]!.text;
+
+describe("choosing a Galaxy for a call", () => {
+  it.each(contract.cases)("$name", ({ connections, default: defaultName, tool, read_only, server, expect: expected }) => {
+    const picked = pickServer(
+      { names: connections, ...(defaultName !== null && { defaultName }) },
+      { tool, readOnly: read_only, ...(server !== null && { server }) },
+    );
+    expect(picked).toEqual(expected);
+  });
+
+  it("describes the parameter in the contract's words", () => {
+    const fill = (template: string) => template.replace("{aliases}", "us, eu").replace("{default}", "us");
+    const described = (defaultName?: string) =>
+      (serverShape({ names: ["us", "eu"], ...(defaultName && { defaultName }) })[contract.parameter.name] as { description?: string }).description;
+    expect(described()).toBe(fill(contract.parameter.description));
+    expect(described("us")).toBe(fill(contract.parameter.description_with_default));
+  });
+
+  it("takes a Galaxy's host or an alias as a name, as the contract lists them", () => {
+    expect(contract.names.usable.filter((name) => !isUsableName(name))).toEqual([]);
+    expect(contract.names.unusable.filter(isUsableName)).toEqual([]);
+  });
+});
+
+describe("a server over several Galaxies", () => {
+  it("is unchanged over one Galaxy: no server parameter, no server in a result", async () => {
+    const seen: string[] = [];
+    const one = await connect(galaxy("us", seen));
+    const named = await connect({ us: galaxy("us", seen) });
+    const [plain, single] = await Promise.all([one.listTools(), named.listTools()]);
+    expect(single).toEqual(plain);
+    expect(plain.tools.some((tool) => properties(tool).includes("server"))).toBe(false);
+    const result = JSON.parse(text(await named.callTool({ name: "get_histories", arguments: {} })));
+    expect(result).not.toHaveProperty("server");
+  });
+
+  it("gives every tool the same optional server parameter and nothing else", async () => {
+    const seen: string[] = [];
+    const plain = (await (await connect(galaxy("us", seen))).listTools()).tools;
+    const several = (await (await connect({ us: galaxy("us", seen), eu: galaxy("eu", seen) }, { apps: false })).listTools()).tools;
+    expect(several.map((tool) => tool.name)).toEqual(plain.map((tool) => tool.name));
+    for (const [index, tool] of several.entries()) {
+      expect(properties(tool)).toEqual([...properties(plain[index]!), "server"]);
+      expect(tool.inputSchema.required ?? []).not.toContain("server");
+      expect(tool.description).toBe(plain[index]!.description);
+    }
+  });
+
+  it("sends a call to the Galaxy it names, with that Galaxy's key, and says which answered", async () => {
+    const seen: string[] = [];
+    const client = await connect({ us: galaxy("us", seen), eu: galaxy("eu", seen) }, { defaultServer: "us" });
+    const eu = JSON.parse(text(await client.callTool({ name: "get_histories", arguments: { server: "eu" } })));
+    expect(eu).toMatchObject({ success: true, server: "eu", data: [{ id: "h-eu" }] });
+    const fallback = JSON.parse(text(await client.callTool({ name: "get_histories", arguments: {} })));
+    expect(fallback).toMatchObject({ server: "us", data: [{ id: "h-us" }] });
+    expect(seen).toEqual(["GET eu.example key-eu", "GET us.example key-us"]);
+  });
+
+  it("refuses a write that names no Galaxy before anything is sent", async () => {
+    const seen: string[] = [];
+    const client = await connect({ us: galaxy("us", seen), eu: galaxy("eu", seen) }, { defaultServer: "us" });
+    const refused = await client.callTool({ name: "create_history", arguments: { history_name: "x" } });
+    expect(refused.isError).toBe(true);
+    expect(text(refused)).toBe(
+      "Error calling tool 'create_history': Several Galaxies are connected (us, eu). Pass server to choose one for create_history.",
+    );
+    const unknown = await client.callTool({ name: "get_histories", arguments: { server: "au" } });
+    expect(text(unknown)).toBe(`Error calling tool 'get_histories': Unknown server "au". Connected: us, eu.`);
+    expect(seen).toEqual([]);
+  });
+
+  it("can take the parameter over one named Galaxy, where it stays optional", async () => {
+    const seen: string[] = [];
+    const client = await connect({ us: galaxy("us", seen) }, { serverParameter: "always" });
+    const { tools } = await client.listTools();
+    expect(tools.every((tool) => properties(tool).includes("server"))).toBe(true);
+    const result = JSON.parse(text(await client.callTool({ name: "get_histories", arguments: {} })));
+    expect(result).toMatchObject({ success: true, server: "us" });
+  });
+
+  it("refuses names a model could not type back, and a default that is not connected", () => {
+    const seen: string[] = [];
+    expect(() => buildServer({ "US East": galaxy("us", seen) })).toThrow(/not a usable server name/);
+    expect(() => buildServer({ us: galaxy("us", seen) }, { defaultServer: "eu" })).toThrow(/is not one of: us/);
+    expect(() => buildServer({})).toThrow(/at least one Galaxy/);
+  });
+});

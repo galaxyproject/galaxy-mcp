@@ -1,0 +1,91 @@
+/**
+ * Several Galaxies behind one server.
+ *
+ * A server normally holds one Galaxy, and nothing here is in play. Given several, each under a
+ * name, every tool takes an optional `server` and a call is sent to the Galaxy it names. The
+ * rule for a call that names none is `contract/server-selection.json`, which the Python server
+ * is held to as well: a read may fall back to a default, and anything that changes Galaxy never
+ * does, because a history created on the wrong Galaxy is not undone by noticing.
+ */
+import { z, type ZodRawShape } from "zod";
+import type { GalaxyContext } from "@galaxyproject/galaxy-ops";
+
+export const SERVER_PARAMETER = "server";
+
+/** A connection is named by its Galaxy's host or by a shorter alias, never by a URL. */
+const NAME = /^[a-z0-9][a-z0-9._:-]{0,63}$/;
+
+export const isUsableName = (name: string): boolean => NAME.test(name);
+
+export interface ServerSelection {
+  /** Connection names, in the order they are listed to a model. */
+  names: string[];
+  /** The connection a read uses when it names none. */
+  defaultName?: string;
+}
+
+export type Picked = { server: string } | { error: string };
+
+/** Which connection one call uses, or the sentence that refuses it. */
+export function pickServer(
+  { names, defaultName }: ServerSelection,
+  call: { tool: string; readOnly: boolean; server?: string },
+): Picked {
+  const listed = names.join(", ");
+  if (call.server !== undefined) {
+    return names.includes(call.server)
+      ? { server: call.server }
+      : { error: `Unknown server "${call.server}". Connected: ${listed}.` };
+  }
+  if (names.length === 1) return { server: names[0]! };
+  if (call.readOnly && defaultName !== undefined) return { server: defaultName };
+  return { error: `Several Galaxies are connected (${listed}). Pass server to choose one for ${call.tool}.` };
+}
+
+/** The `server` parameter every tool takes when there is a choice to make. */
+export function serverShape({ names, defaultName }: ServerSelection): ZodRawShape {
+  const listed = names.join(", ");
+  const description = defaultName === undefined
+    ? `Which connected Galaxy to use: ${listed}. With several connected, name one.`
+    : `Which connected Galaxy to use: ${listed}. Reads use ${defaultName} when this is omitted; anything that changes Galaxy must name one.`;
+  return { [SERVER_PARAMETER]: z.string().optional().describe(description) };
+}
+
+export interface Galaxies extends ServerSelection {
+  contexts: ReadonlyMap<string, GalaxyContext>;
+  /** Whether tools take `server` and results say which Galaxy answered. */
+  named: boolean;
+}
+
+function isContext(value: GalaxyContext | Record<string, GalaxyContext>): value is GalaxyContext {
+  // A context carries the Galaxy client; a table of them, under whatever names, does not.
+  return typeof (value as { client?: { GET?: unknown } }).client?.GET === "function";
+}
+
+/**
+ * One Galaxy or several by name, as the server uses them. One unnamed Galaxy is the server as
+ * it has always been. Several add `server`; `always` adds it for one named Galaxy too, for a
+ * host whose users each bring a different number of them and should see one tool list.
+ */
+export function readGalaxies(
+  given: GalaxyContext | Record<string, GalaxyContext>,
+  { defaultServer, serverParameter = "auto" }: { defaultServer?: string; serverParameter?: "auto" | "always" } = {},
+): Galaxies {
+  if (isContext(given)) return { names: ["default"], contexts: new Map([["default", given]]), named: false };
+  const names = Object.keys(given);
+  if (!names.length) throw new Error("buildServer needs at least one Galaxy");
+  for (const name of names) {
+    if (!isUsableName(name)) {
+      throw new Error(`"${name}" is not a usable server name: use the Galaxy's host or a short lowercase alias`);
+    }
+  }
+  if (defaultServer !== undefined && !names.includes(defaultServer)) {
+    throw new Error(`defaultServer "${defaultServer}" is not one of: ${names.join(", ")}`);
+  }
+  return {
+    names,
+    contexts: new Map(Object.entries(given)),
+    named: names.length > 1 || serverParameter === "always",
+    ...(defaultServer !== undefined && { defaultName: defaultServer }),
+  };
+}
