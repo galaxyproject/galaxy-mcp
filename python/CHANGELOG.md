@@ -69,6 +69,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it is told so rather than sent elsewhere; anything that changes Galaxy has to name one. With
   one connection nothing changes. The rule, and what each tool does with Galaxy, is
   `contract/server-selection.json`.
+- `get_galaxy_connections` lists the Galaxies a session can use: for each, the name to pass as
+  `server`, its URL, whether it is the default, and whether it is connected. It never returns a
+  key, and a URL is shown without any user, password or query in it.
 - `get_page` answers with `content_hash`, the hash Galaxy's page assistant uses over the
   editable source. Galaxy neither returns nor checks it; it is computed from the page as
   Galaxy sent it.

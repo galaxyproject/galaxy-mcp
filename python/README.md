@@ -90,7 +90,7 @@ How you authenticate depends on your transport:
   host or a shorter alias: `connect(url=..., api_key=..., name="usegalaxy.eu")`. Every tool
   then takes `server` (`"usegalaxy.eu"`, or `"default"` for the connection made without a
   name). Reads fall back to `default`; a tool that changes Galaxy has to say which one it
-  means.
+  means. `get_galaxy_connections` lists them.
 
 You can also steer the transport with `GALAXY_MCP_TRANSPORT` (`stdio`, `streamable-http`, or `sse`).
 All variables can be placed in a `.env` file for convenience (the server uses the nearest one,
@@ -259,6 +259,8 @@ editable markdown, which is what it is for.
 ### Connection and account
 
 - `connect`: Point the session at a Galaxy instance and validate the credentials
+- `get_galaxy_connections`: The Galaxies this session can use, by the name `server` takes,
+  with the default marked; never their keys
 - `get_server_info`: Version, URL, and public configuration of the connected Galaxy, plus
   the tools it is too old to run
 - `get_user`: The authenticated user

@@ -204,7 +204,9 @@ $CLI download_dataset <datasetId> --file-path ./result.txt
 
 `galaxy-mcp` speaks MCP over **stdio** and reads its connection from the
 environment. It registers every operation as an MCP tool (read-only operations
-are flagged with `readOnlyHint`).
+are flagged with `readOnlyHint`), plus `get_galaxy_connections`, which lists the
+Galaxies the server holds -- the name `server` takes, the URL, which is the
+default -- and never their keys.
 
 Tool parameters are spelled the way the Python MCP server spells them, so one
 `tools/call` payload works against either server:
