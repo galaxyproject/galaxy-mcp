@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import mcp.types as mt
 import pytest
 from fastmcp import Client, Context
 
@@ -243,3 +244,23 @@ async def test_an_unknown_server_is_refused_before_the_tool_runs(galaxies, answe
         refused = await client.call_tool_mcp("answers_without_galaxy", {"server": "bogus"})
         assert refused.is_error
         assert 'Unknown server "bogus". Connected: default, eu.' in refused.content[0].text
+
+
+@pytest.mark.asyncio
+async def test_the_client_hears_of_a_new_tool_list_only_when_it_changes(galaxies):
+    changes: list[str] = []
+
+    async def heard(message):
+        if isinstance(message, mt.ToolListChangedNotification):
+            changes.append("changed")
+
+    async def connect(args):
+        await client.call_tool_mcp("connect", args)
+        await client.ping()  # lets a notification sent during the call arrive
+        return len(changes)
+
+    async with Client(server.mcp, mode="legacy", message_handler=heard) as client:
+        assert await connect({"url": US, "api_key": "k-us"}) == 0
+        assert await connect({"url": EU, "api_key": "k-eu", "name": "eu"}) == 1
+        assert await connect({"url": US, "api_key": "k-us", "name": "us2"}) == 1
+        assert await connect({"url": REFUSING, "api_key": "wrong"}) == 1

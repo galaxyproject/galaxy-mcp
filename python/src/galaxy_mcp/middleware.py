@@ -86,8 +86,12 @@ class ServerSelectionMiddleware(Middleware):
     ) -> ToolResult:
         name = context.message.name
         if name == "connect":
+            # Tools take server only while there are several Galaxies, so the list changes only
+            # when a connect crosses that line.
+            several = len(self._names()) > 1
             result = await call_next(context)
-            await _tool_list_changed(context)
+            if (len(self._names()) > 1) != several:
+                await _tool_list_changed(context)
             return result
         tool = await _find_tool(context)
         if tool is not None and not _routed(tool):
