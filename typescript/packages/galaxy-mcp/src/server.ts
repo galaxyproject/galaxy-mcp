@@ -251,9 +251,13 @@ export function buildServer(
   for (const op of allOperations) register(op.name, op);
   if (apps) {
     // A card names the Galaxy it shows; with several, the one its result came from.
+    // Two connections to one Galaxy, say under two accounts, would share a label, so each then
+    // names its connection too.
     const labelOf = (name: string) => galaxyLabel(galaxies.contexts.get(name)!.baseUrl);
+    const labels = new Map(galaxies.names.map((name) => [name, labelOf(name) ?? name]));
+    const shared = (label: string) => [...labels.values()].filter((other) => other === label).length > 1;
     const origin = galaxies.named
-      ? Object.fromEntries(galaxies.names.map((name) => [name, labelOf(name) ?? name]))
+      ? Object.fromEntries([...labels].map(([name, label]) => [name, shared(label) ? `${name} \u00b7 ${label}` : label]))
       : labelOf(galaxies.names[0]!);
     for (const { name, operation, card, guidance } of readCards) {
       registerCard(server, name, card, origin);

@@ -182,6 +182,22 @@ describe("a server over several Galaxies", () => {
     expect(seen.every((call) => call.includes("eu.example"))).toBe(true);
   });
 
+  it("names the connection on a card when two connections share a Galaxy", async () => {
+    const at = (apiKey: string) => createGalaxyContext({ baseUrl: "https://same.example", apiKey, serverVersion: "26.1", fetchImpl: async () => Response.json([]) });
+    const client = await connect({ mine: at("k1"), lab: at("k2"), eu: galaxy("eu", []) }, { apps: true, defaultServer: "mine" });
+    const page = ((await client.readResource({ uri: HISTORIES_CARD_URI })).contents[0] as { text: string }).text;
+    const labelled = async (server: string) => {
+      const card = runCard(page);
+      await card.initialize();
+      const answer = { success: true, data: [], pagination: { total_items: 0, has_next: false, next_offset: null }, server };
+      await card.deliver({ method: "ui/notifications/tool-result", params: { content: [{ type: "text", text: JSON.stringify(answer) }] } });
+      return card.origin();
+    };
+    expect(await labelled("lab")).toBe("lab \u00b7 same.example");
+    expect(await labelled("mine")).toBe("mine \u00b7 same.example");
+    expect(await labelled("eu")).toBe("eu.example");
+  });
+
   it("keeps a result within the output budget with its server named", async () => {
     // 100 datasets whose page, without a server named, is exactly the budget.
     const listing = (padding: number, extra: number) =>
