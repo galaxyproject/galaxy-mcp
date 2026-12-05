@@ -1,5 +1,5 @@
 {
-  "description": "Which Galaxy a tool call uses when a server holds several connections. Both implementations replay every case below through their own selection function, so the rule cannot drift between them.",
+  "description": "Which Galaxy a tool call uses when a server holds several connections. Each implementation's tests replay every case below through its own selection function, and check its own tools against the table under tools.",
   "parameter": {
     "name": "server",
     "description": "Which connected Galaxy to use: {aliases}. With several connected, name one.",

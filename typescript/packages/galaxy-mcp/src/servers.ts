@@ -3,9 +3,9 @@
  *
  * A server normally holds one Galaxy, and nothing here is in play. Given several, each under a
  * name, every tool takes an optional `server` and a call is sent to the Galaxy it names. The
- * rule for a call that names none is `contract/server-selection.json`, which the Python server
- * is held to as well: a read may fall back to a default, and anything that changes Galaxy never
- * does, because a history created on the wrong Galaxy is not undone by noticing.
+ * rule for a call that names none is `contract/server-selection.json`, whose cases these tests
+ * replay: a read may fall back to a default, and anything that changes Galaxy never does,
+ * because a history created on the wrong Galaxy is not undone by noticing.
  */
 import { z, type ZodRawShape } from "zod";
 import type { GalaxyContext } from "@galaxyproject/galaxy-ops";
