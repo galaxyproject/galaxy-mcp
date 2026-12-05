@@ -10,7 +10,7 @@ does, because a history created on the wrong Galaxy is not undone by noticing.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 
@@ -36,6 +36,29 @@ class Call:
 
 
 current_call: ContextVar[Call | None] = ContextVar("galaxy_mcp_current_call", default=None)
+
+
+# Tools that never reach Galaxy: they read the IWC manifest or look up biocontainers.
+OFF_GALAXY = frozenset(
+    {
+        "get_iwc_workflows",
+        "get_iwc_workflow_details",
+        "search_iwc_workflows",
+        "recommend_iwc_workflows",
+        "recommend_biocontainer",
+    }
+)
+
+
+def galaxy_use(tool: str, tags: Collection[str]) -> str:
+    """What a tool does with Galaxy: ``read``, ``write`` (tagged so) or ``none``.
+
+    That is what the selection rule asks, and ``contract/server-selection.json`` lists it for
+    every tool; the tests hold this to it.
+    """
+    if tool in OFF_GALAXY:
+        return "none"
+    return "write" if "write" in tags else "read"
 
 
 class ServerSelectionError(ValueError):

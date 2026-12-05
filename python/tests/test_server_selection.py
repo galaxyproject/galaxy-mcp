@@ -9,6 +9,7 @@ from galaxy_mcp.servers import (
     DEFAULT_SERVER,
     SERVER_PARAMETER,
     ServerSelectionError,
+    galaxy_use,
     is_usable_name,
     pick_server,
     server_parameter_description,
@@ -57,3 +58,15 @@ def test_a_name_is_a_galaxys_host_or_an_alias_as_the_contract_lists_them():
     assert [name for name in names["unusable"] if is_usable_name(name)] == []
     # Python's own: the connection made without a name already answers to this one.
     assert not is_usable_name(DEFAULT_SERVER)
+
+
+@pytest.mark.asyncio
+async def test_every_tool_does_with_galaxy_what_the_contract_says():
+    from galaxy_mcp import server
+
+    use = CONTRACT["tools"]["use"]
+    for tool in await server.mcp.list_tools():
+        if tool.name == "connect":
+            continue
+        assert tool.name in use, tool.name
+        assert galaxy_use(tool.name, tool.tags or ()) == use[tool.name], tool.name

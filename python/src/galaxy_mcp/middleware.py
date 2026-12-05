@@ -27,6 +27,7 @@ from galaxy_mcp.servers import (
     SERVER_PARAMETER,
     Call,
     current_call,
+    galaxy_use,
     server_parameter_description,
 )
 
@@ -45,9 +46,10 @@ class ServerSelectionMiddleware(Middleware):
     of the call, and a result says which Galaxy answered. Which connection a call gets is
     decided where the connection is looked up, by ``galaxy_mcp.servers.pick_server``.
 
-    Galaxy tools are the tagged ones. An untagged tool, such as code mode's ``run_galaxy_tool``,
-    reaches Galaxy only through the tools it calls, which are routed one by one, so it is left
-    as it is.
+    Galaxy tools are the tagged ones that reach Galaxy (``galaxy_use``). An untagged tool, such
+    as code mode's ``run_galaxy_tool``, reaches Galaxy only through the tools it calls, which are
+    routed one by one, and a tool that never reaches Galaxy has none to choose, so both are left
+    as they are.
     """
 
     def __init__(self, *, connection_names: ConnectionNamesFn) -> None:
@@ -99,7 +101,7 @@ class ServerSelectionMiddleware(Middleware):
         else:
             server = None
         # A tool that cannot be found is treated as one that changes Galaxy.
-        read_only = tool is not None and "write" not in (tool.tags or ())
+        read_only = tool is not None and galaxy_use(tool.name, tool.tags or ()) == "read"
         call = Call(tool=name, read_only=read_only, server=server)
         token = current_call.set(call)
         try:
@@ -130,8 +132,8 @@ def _with_server_parameter(tool: Tool, description: str) -> Tool:
 
 
 def _routed(tool: Tool) -> bool:
-    """Whether a tool takes ``server``: a Galaxy tool, tagged, other than ``connect``."""
-    return tool.name != "connect" and bool(tool.tags)
+    """Whether a tool takes ``server``: a tagged tool that reaches Galaxy, but not ``connect``."""
+    return tool.name != "connect" and bool(tool.tags) and galaxy_use(tool.name, tool.tags) != "none"
 
 
 async def _find_tool(context: MiddlewareContext[mt.CallToolRequestParams]) -> Tool | None:

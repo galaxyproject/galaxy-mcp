@@ -7,6 +7,7 @@ is given, the Galaxy that answers a call, and the sentence it gets when it has t
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
@@ -15,6 +16,11 @@ from fastmcp import Client, Context
 from galaxy_mcp import server
 from galaxy_mcp.client import GalaxyInstance
 
+CONTRACT = json.loads(
+    (Path(__file__).resolve().parents[2] / "contract" / "server-selection.json").read_text()
+)
+# What the contract says never reaches Galaxy, and so never takes server.
+OFF_GALAXY_TOOLS = {name: use == "none" for name, use in CONTRACT["tools"]["use"].items()}
 US = "https://us.example/"
 EU = "https://eu.example/"
 
@@ -81,7 +87,7 @@ async def test_a_named_connection_sits_beside_the_first(galaxies):
         tools = await client.list_tools()
         assert [tool.name for tool in tools] == [tool.name for tool in plain]
         for tool, was in zip(tools, plain, strict=True):
-            extra = [] if tool.name == "connect" else ["server"]
+            extra = [] if tool.name == "connect" or OFF_GALAXY_TOOLS.get(tool.name) else ["server"]
             assert list(tool.input_schema["properties"]) == [
                 *was.input_schema["properties"],
                 *extra,
@@ -163,3 +169,15 @@ async def test_a_tool_that_calls_galaxy_tools_leaves_the_routing_to_them(galaxie
         assert "server" not in outer
         assert outer["inner"]["data"]["username"] == "eu"
         assert outer["inner"]["server"] == "eu"
+
+
+@pytest.mark.asyncio
+async def test_a_tool_that_never_reaches_galaxy_takes_no_server(galaxies):
+    async with Client(server.mcp, mode="legacy") as client:
+        await client.call_tool_mcp("connect", {"url": US, "api_key": "k-us"})
+        await client.call_tool_mcp("connect", {"url": EU, "api_key": "k-eu", "name": "eu"})
+        assert "server" not in _properties(await client.list_tools(), "search_iwc_workflows")
+        refused = await client.call_tool_mcp(
+            "search_iwc_workflows", {"query": "rna", "server": "bogus"}
+        )
+        assert refused.is_error
