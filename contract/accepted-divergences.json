@@ -72,7 +72,7 @@
     },
     "ratchet": {
       "$comment": "The same down-only counter as above, counted over this section's rows alone. It starts at the number the first run found, because nobody had compared the two surfaces before this one: every row is a difference somebody now has to rule on, and the way the number comes down is a tool changing on one side or somebody reading a row and giving it a reviewed status.",
-      "unreviewedGaps": 56
+      "unreviewedGaps": 57
     },
     "divergences": [
       {
@@ -88,7 +88,7 @@
         "param": "name",
         "kind": "missing-builtin-param",
         "observed": "python=type=string required=false default=none",
-        "status": "intentional",
+        "status": "unreviewed-gap",
         "reason": "Ours can hold several Galaxies in one session and names each; the built-in is served by the one Galaxy it runs in, so there is nothing to name."
       },
       {
