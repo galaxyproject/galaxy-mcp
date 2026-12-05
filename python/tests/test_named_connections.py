@@ -408,3 +408,23 @@ async def test_a_lost_default_falls_back_to_the_operators_galaxy(galaxies):
         assert galaxies == []
         await client.call_tool_mcp("create_history", {"history_name": "x", "server": "default"})
         assert galaxies == ["operator create_history x"]
+
+
+@pytest.mark.asyncio
+async def test_a_session_lists_only_its_own_connections(galaxies):
+    async with Client(server.mcp, mode="legacy") as a, Client(server.mcp, mode="legacy") as b:
+        await a.call_tool_mcp("connect", {"url": US, "api_key": "k-us"})
+        await a.call_tool_mcp("connect", {"url": EU, "api_key": "k-eu", "name": "eu"})
+        await b.call_tool_mcp("connect", {"url": US, "api_key": "k-us-b"})
+
+        assert [
+            c["server"] for c in _connections(await a.call_tool_mcp("get_galaxy_connections", {}))
+        ] == ["default", "eu"]
+        assert _connections(await b.call_tool_mcp("get_galaxy_connections", {})) == [
+            {"server": "default", "url": US, "default": True, "connected": True}
+        ]
+        borrowed = await b.call_tool_mcp("create_history", {"history_name": "x", "server": "eu"})
+        assert borrowed.content[0].text == (
+            "Error calling tool 'create_history': Unknown server \"eu\". Connected: default."
+        )
+        assert galaxies == []
