@@ -264,3 +264,14 @@ async def test_the_client_hears_of_a_new_tool_list_only_when_it_changes(galaxies
         assert await connect({"url": EU, "api_key": "k-eu", "name": "eu"}) == 1
         assert await connect({"url": US, "api_key": "k-us", "name": "us2"}) == 1
         assert await connect({"url": REFUSING, "api_key": "wrong"}) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_name_needs_an_unnamed_connection_beside_it(galaxies):
+    async with Client(server.mcp, mode="legacy") as client:
+        refused = await client.call_tool_mcp(
+            "connect", {"url": EU, "api_key": "k-eu", "name": "eu"}
+        )
+        assert refused.is_error
+        assert "connect without a name first" in refused.content[0].text
+        assert galaxies == []

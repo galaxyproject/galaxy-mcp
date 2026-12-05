@@ -1708,6 +1708,12 @@ def connect(
             raise _ConnectRefusedError(
                 "A named connection needs the Galaxy's url (and its api_key)."
             )
+        if not _connection_names():
+            # A name tells this Galaxy apart from the unnamed connection, which calls that name
+            # none go to; with nothing beside it there is nothing to tell apart.
+            raise _ConnectRefusedError(
+                "A named connection sits beside the unnamed one: connect without a name first."
+            )
     use_url, use_api_key = _resolve_connect_credentials(url, api_key)
     galaxy_url: str | None = None
 
