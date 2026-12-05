@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createGalaxyContext, type GalaxyContext } from "@galaxyproject/galaxy-ops";
+import { createGalaxyContext, OUTPUT_BUDGET_BYTES, type GalaxyContext } from "@galaxyproject/galaxy-ops";
 import { HISTORIES_CARD_URI } from "../src/apps/cards";
 import { buildServer, type ServerOptions } from "../src/server";
 import { isUsableName, pickServer, serverShape } from "../src/servers";
@@ -150,6 +150,28 @@ describe("a server over several Galaxies", () => {
     // What the card asks for goes to the Galaxy it came from, never to the default.
     expect(JSON.parse(text(await client.callTool(paged)))).toMatchObject({ success: true, server: "eu", data: [{ id: "h-eu-1" }] });
     expect(seen.every((call) => call.includes("eu.example"))).toBe(true);
+  });
+
+  it("keeps a result within the output budget with its server named", async () => {
+    // 100 datasets whose page, without a server named, is exactly the budget.
+    const listing = (padding: number, extra: number) =>
+      Array.from({ length: 100 }, (_, index) => ({
+        id: `d${index}`, hid: index + 1, name: "x".repeat(padding + (index ? 0 : extra)),
+        history_content_type: "dataset", extension: "txt", state: "ok",
+      }));
+    const over = (rows: object[]) =>
+      createGalaxyContext({
+        baseUrl: "https://eu.example", apiKey: "k", serverVersion: "26.1",
+        fetchImpl: async () => Response.json({ contents: rows, stats: { total_matches: rows.length } }),
+      });
+    const sized = async (given: Parameters<typeof buildServer>[0], args: Record<string, unknown> = {}) =>
+      text(await (await connect(given)).callTool({ name: "get_history_contents", arguments: { history_id: "h1", limit: 100, ...args } }));
+    const room = OUTPUT_BUDGET_BYTES - (await sized(over(listing(0, 0)))).length;
+    const exact = listing(Math.floor(room / 100), room % 100);
+    expect((await sized(over(exact))).length).toBe(OUTPUT_BUDGET_BYTES);
+    const named = await sized({ us: galaxy("us", []), eu: over(exact) }, { server: "eu" });
+    expect(named.length).toBeLessThanOrEqual(OUTPUT_BUDGET_BYTES);
+    expect(JSON.parse(named)).toMatchObject({ success: true, server: "eu" });
   });
 
   it("refuses names a model could not type back, and a default that is not connected", () => {

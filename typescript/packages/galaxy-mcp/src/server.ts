@@ -236,7 +236,10 @@ export function buildServer(
         }
         const galaxy = galaxyFor(name, op.readOnly !== false, args as Record<string, unknown>);
         if ("error" in galaxy) return toolResult(name, { success: false, message: galaxy.error });
-        return toolResult(name, from(await runWithEnvelope(op as never, input as never, galaxy.ctx), galaxy.server));
+        // The budget is measured on what is sent, so on the result with its server named.
+        const tagged = <T extends object>(result: T) => from(result, galaxy.server);
+        const result = await runWithEnvelope(op as never, input as never, galaxy.ctx, (r) => JSON.stringify(tagged(r)));
+        return toolResult(name, tagged(result));
       },
     );
   };
