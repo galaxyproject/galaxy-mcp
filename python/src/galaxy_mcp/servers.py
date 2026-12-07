@@ -30,15 +30,17 @@ def is_usable_name(name: str) -> bool:
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 # The only addresses shown: a plain http(s) URL in printable ASCII, whose host is an ASCII
 # name (no "xn--" label), a dotted IPv4 address or a bracketed IPv6 one, and whose path has no
-# percent-encoding, no ";" and no "@". Anything rarer is shown as null, because the two servers'
-# URL parsers read it differently, and an "@" or a "/" in a password can move part of it into
-# the host or the path.
+# percent-encoding, no ";", no "@" and no segment such as ".well-known". Anything rarer is
+# shown as null, because the two servers' URL parsers read it differently, and an "@" or a "/"
+# in a password can move part of it into the host or the path.
 _SHOWABLE = re.compile(
     r"(?i:https?)://(?:[^/?#\\\[\]]*@)?(?:\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._-]+)(?::[0-9]*)?"
     r"(?:/[A-Za-z0-9._~!$&'()*+,=:/-]*)?(?:[?#][^@\\]*)?"
 )
 _PRINTABLE = re.compile(r"[\x21-\x7e]*")
 _NUMERIC_LABEL = re.compile(r"[0-9]+|0[xX][0-9A-Fa-f]*")
+# A path segment such as ".well-known": Node's URL parser then leaves "." and ".." unresolved.
+_DOTTED_NAME = re.compile(r"\.(?!\.?$).*")
 _DOTTED_QUAD = re.compile(r"(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}")
 
 
@@ -78,13 +80,13 @@ def shown_url(url: str | None) -> str | None:
     except ValueError:
         return None
     host = _host(parts.hostname or "")
-    if not host:
+    given = parts.path.split("/")[1:]
+    if not host or any(_DOTTED_NAME.fullmatch(segment) for segment in given):
         return None
     if port not in (None, _DEFAULT_PORTS[parts.scheme]):
         host = f"{host}:{port}"
     # Dot segments resolve as a URL parser resolves them: one at the end leaves a slash behind.
     segments: list[str] = []
-    given = parts.path.split("/")[1:]
     for index, segment in enumerate(given):
         if segment in (".", ".."):
             if segment == ".." and segments:

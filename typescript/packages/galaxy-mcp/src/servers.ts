@@ -20,9 +20,9 @@ export const isUsableName = (name: string): boolean => NAME.test(name);
 /**
  * The only addresses shown: a plain http(s) URL in printable ASCII, whose host is an ASCII
  * name (no "xn--" label), a dotted IPv4 address or a bracketed IPv6 one, and whose path has no
- * percent-encoding, no ";" and no "@". Anything rarer is shown as null, because the two servers'
- * URL parsers read it differently, and an "@" or a "/" in a password can move part of it into
- * the host or the path.
+ * percent-encoding, no ";", no "@" and no segment such as ".well-known". Anything rarer is
+ * shown as null, because the two servers' URL parsers read it differently, and an "@" or a "/"
+ * in a password can move part of it into the host or the path.
  */
 const SHOWABLE =
   /^[Hh][Tt][Tt][Pp][Ss]?:\/\/(?:[^/?#\\[\]]*@)?(?:\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._-]+)(?::[0-9]*)?(?:\/[A-Za-z0-9._~!$&'()*+,=:/-]*)?(?:[?#][^@\\]*)?$/;
@@ -30,6 +30,8 @@ const PRINTABLE = /^[\x21-\x7e]*$/;
 const NUMERIC_LABEL = /^(?:[0-9]+|0[xX][0-9A-Fa-f]*)$/;
 /** An IPv4-mapped IPv6 address, which some Python releases write with a dotted tail. */
 const IPV4_MAPPED = /^\[::ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4}\]$/;
+/** A path segment such as ".well-known": Node's URL parser then leaves "." and ".." unresolved. */
+const DOTTED_NAME = /^\.(?!\.?$)/;
 const DOTTED_QUAD = /^(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}$/;
 
 /** Whether both servers' URL parsers read the host the same: no punycode, and IPv4 only dotted. */
@@ -55,6 +57,9 @@ function plainHost(url: string): boolean {
  */
 export function shownUrl(url: string | undefined): string | null {
   if (!url || !PRINTABLE.test(url) || !SHOWABLE.test(url) || !plainHost(url)) return null;
+  const rest = url.slice(url.indexOf("//") + 2);
+  const given = rest.slice(rest.search(/[/?#]|$/)).split(/[?#]/)[0] ?? "";
+  if (given.split("/").some((segment) => DOTTED_NAME.test(segment))) return null;
   let parsed: URL;
   try {
     parsed = new URL(url);
