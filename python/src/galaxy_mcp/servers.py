@@ -34,7 +34,7 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 # shown as null, because the two servers' URL parsers read it differently, and an "@" or a "/"
 # in a password can move part of it into the host or the path.
 _SHOWABLE = re.compile(
-    r"(?i:https?)://(?:[^/?#\\\[\]]*@)?(?:\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._-]+)(?::[0-9]*)?"
+    r"(?i:https?)://(?:[^/?#\\\[\]]*@)?(?:\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._-]+)(?::[0-9]{0,5})?"
     r"(?:/[A-Za-z0-9._~!$&'()*+,=:/-]*)?(?:[?#][^@\\]*)?"
 )
 _PRINTABLE = re.compile(r"[\x21-\x7e]*")

@@ -25,7 +25,7 @@ export const isUsableName = (name: string): boolean => NAME.test(name);
  * in a password can move part of it into the host or the path.
  */
 const SHOWABLE =
-  /^[Hh][Tt][Tt][Pp][Ss]?:\/\/(?:[^/?#\\[\]]*@)?(?:\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._-]+)(?::[0-9]*)?(?:\/[A-Za-z0-9._~!$&'()*+,=:/-]*)?(?:[?#][^@\\]*)?$/;
+  /^[Hh][Tt][Tt][Pp][Ss]?:\/\/(?:[^/?#\\[\]]*@)?(?:\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._-]+)(?::[0-9]{0,5})?(?:\/[A-Za-z0-9._~!$&'()*+,=:/-]*)?(?:[?#][^@\\]*)?$/;
 const PRINTABLE = /^[\x21-\x7e]*$/;
 const NUMERIC_LABEL = /^(?:[0-9]+|0[xX][0-9A-Fa-f]*)$/;
 /** An IPv4-mapped IPv6 address, which some Python releases write with a dotted tail. */

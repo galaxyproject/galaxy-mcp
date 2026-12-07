@@ -15,7 +15,7 @@
     "ambiguous": "Several Galaxies are connected ({aliases}). Pass server to choose one for {tool}."
   },
   "urls": {
-    "description": "How get_galaxy_connections shows a Galaxy's address, so the same Galaxy reads the same from either server: only a plain http or https address is shown, in printable ASCII, with a host that is an ASCII name (no \"xn--\" label), a dotted IPv4 address or a bracketed IPv6 one, and a path without percent-encoding, \";\", \"@\" or a segment such as \".well-known\". It is shown without user, password, query, fragment or the scheme's default port, with dot segments resolved and a slash at the end. Anything else is shown as null. Each implementation's tests replay these.",
+    "description": "How get_galaxy_connections shows a Galaxy's address, so the same Galaxy reads the same from either server: only a plain http or https address is shown, in printable ASCII, with a host that is an ASCII name (no \"xn--\" label), a dotted IPv4 address or a bracketed IPv6 one, a port of at most five digits, and a path without percent-encoding, \";\", \"@\" or a segment such as \".well-known\". It is shown without user, password, query, fragment or the scheme's default port, with dot segments resolved and a slash at the end. Anything else is shown as null. Each implementation's tests replay these.",
     "cases": [
       {"given": "https://us.example", "shown": "https://us.example/"},
       {"given": "https://US.Example/Galaxy", "shown": "https://us.example/Galaxy/"},
@@ -57,6 +57,8 @@
       {"given": "https://us.example/a//b/..", "shown": "https://us.example/a//"},
       {"given": "https://us.example/galaxy/.well-known/..", "shown": null},
       {"given": "https://us.example/.b/../galaxy", "shown": null},
+      {"given": "https://us.example:00443/", "shown": "https://us.example/"},
+      {"given": "https://us.example:000443/", "shown": null},
       {"given": "", "shown": null}
     ]
   },
