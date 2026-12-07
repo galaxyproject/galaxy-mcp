@@ -82,12 +82,16 @@ def shown_url(url: str | None) -> str | None:
         return None
     if port not in (None, _DEFAULT_PORTS[parts.scheme]):
         host = f"{host}:{port}"
+    # Dot segments resolve as a URL parser resolves them: one at the end leaves a slash behind.
     segments: list[str] = []
-    for segment in parts.path.split("/")[1:]:
-        if segment == "..":
-            if segments:
+    given = parts.path.split("/")[1:]
+    for index, segment in enumerate(given):
+        if segment in (".", ".."):
+            if segment == ".." and segments:
                 segments.pop()
-        elif segment != ".":
+            if index == len(given) - 1:
+                segments.append("")
+        else:
             segments.append(segment)
     path = "/" + "/".join(segments)
     return f"{parts.scheme}://{host}{path if path.endswith('/') else path + '/'}"

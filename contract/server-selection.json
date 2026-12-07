@@ -53,6 +53,8 @@
       {"given": "http://[a]/", "shown": null},
       {"given": "https://user:p[a]ss@us.example/", "shown": null},
       {"given": "http://[::ffff:102:304]/", "shown": null},
+      {"given": "https://us.example/a//.", "shown": "https://us.example/a//"},
+      {"given": "https://us.example/a//b/..", "shown": "https://us.example/a//"},
       {"given": "", "shown": null}
     ]
   },
