@@ -25,9 +25,11 @@ export const isUsableName = (name: string): boolean => NAME.test(name);
  * the host or the path.
  */
 const SHOWABLE =
-  /^[Hh][Tt][Tt][Pp][Ss]?:\/\/(?:[^/?#\\]*@)?(?:\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._-]+)(?::[0-9]*)?(?:\/[A-Za-z0-9._~!$&'()*+,=:/-]*)?(?:[?#][^@\\]*)?$/;
+  /^[Hh][Tt][Tt][Pp][Ss]?:\/\/(?:[^/?#\\[\]]*@)?(?:\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._-]+)(?::[0-9]*)?(?:\/[A-Za-z0-9._~!$&'()*+,=:/-]*)?(?:[?#][^@\\]*)?$/;
 const PRINTABLE = /^[\x21-\x7e]*$/;
 const NUMERIC_LABEL = /^(?:[0-9]+|0[xX][0-9A-Fa-f]*)$/;
+/** An IPv4-mapped IPv6 address, which some Python releases write with a dotted tail. */
+const IPV4_MAPPED = /^\[::ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4}\]$/;
 const DOTTED_QUAD = /^(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}$/;
 
 /** Whether both servers' URL parsers read the host the same: no punycode, and IPv4 only dotted. */
@@ -59,6 +61,7 @@ export function shownUrl(url: string | undefined): string | null {
   } catch {
     return null;
   }
+  if (IPV4_MAPPED.test(parsed.hostname)) return null;
   const path = parsed.pathname.endsWith("/") ? parsed.pathname : `${parsed.pathname}/`;
   return `${parsed.protocol}//${parsed.host}${path}`;
 }

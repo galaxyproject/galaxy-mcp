@@ -51,6 +51,8 @@
       {"given": "http://[::ffff:1.2.3.4]/", "shown": null},
       {"given": "http://[::1", "shown": null},
       {"given": "http://[a]/", "shown": null},
+      {"given": "https://user:p[a]ss@us.example/", "shown": null},
+      {"given": "http://[::ffff:102:304]/", "shown": null},
       {"given": "", "shown": null}
     ]
   },

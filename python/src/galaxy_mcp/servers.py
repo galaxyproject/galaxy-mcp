@@ -34,7 +34,7 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 # URL parsers read it differently, and an "@" or a "/" in a password can move part of it into
 # the host or the path.
 _SHOWABLE = re.compile(
-    r"(?i:https?)://(?:[^/?#\\]*@)?(?:\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._-]+)(?::[0-9]*)?"
+    r"(?i:https?)://(?:[^/?#\\\[\]]*@)?(?:\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._-]+)(?::[0-9]*)?"
     r"(?:/[A-Za-z0-9._~!$&'()*+,=:/-]*)?(?:[?#][^@\\]*)?"
 )
 _PRINTABLE = re.compile(r"[\x21-\x7e]*")
@@ -45,9 +45,11 @@ _DOTTED_QUAD = re.compile(r"(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}"
 def _host(hostname: str) -> str | None:
     if ":" in hostname:
         try:
-            return f"[{ipaddress.IPv6Address(hostname).compressed}]"
+            address = ipaddress.IPv6Address(hostname)
         except ValueError:
             return None
+        # Some Python releases write an IPv4-mapped address with a dotted tail; a URL parser never.
+        return None if address.ipv4_mapped else f"[{address.compressed}]"
     if any(label.startswith("xn--") for label in hostname.split(".")):
         return None
     # A URL parser reads a host ending in a number as an IPv4 address, in any of several
