@@ -9,12 +9,10 @@ because a history created on the wrong Galaxy is not undone by noticing.
 
 from __future__ import annotations
 
-import ipaddress
 import re
 from collections.abc import Collection, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
-from urllib.parse import urlsplit
 
 SERVER_PARAMETER = "server"
 # The connection made without a name: the configured Galaxy, an OAuth login, or a plain connect().
@@ -28,64 +26,63 @@ def is_usable_name(name: str) -> bool:
 
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
-# The only addresses shown: a plain http(s) URL in printable ASCII, whose host is an ASCII
-# name (no "xn--" label), a dotted IPv4 address or a bracketed IPv6 one, and whose path has no
-# percent-encoding, no ";", no "@" and no segment such as ".well-known". Anything rarer is
-# shown as null, because the two servers' URL parsers read it differently, and an "@" or a "/"
-# in a password can move part of it into the host or the path.
+# The only addresses shown: a plain http(s) URL in printable ASCII, whose host is an ASCII name,
+# a dotted IPv4 address or a bracketed IPv6 one, and whose path has no percent-encoding, no ";"
+# and no "@". Anything else is shown as null; an "@" or a "/" in a password could otherwise move
+# part of it into the host or the path. The TypeScript server reads an address with the same
+# pattern and the same steps, without a URL parser, so the two always agree.
 _SHOWABLE = re.compile(
-    r"(?i:https?)://(?:[^/?#\\\[\]]*@)?(?:\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._-]+)(?::[0-9]{0,5})?"
-    r"(?:/[A-Za-z0-9._~!$&'()*+,=:/-]*)?(?:[?#][^@\\]*)?"
+    r"([Hh][Tt][Tt][Pp][Ss]?)://(?:[^/?#\\\[\]]*@)?(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._-]+)(?::([0-9]{0,5}))?"
+    r"(/[A-Za-z0-9._~!$&'()*+,=:/-]*)?(?:[?#][^@\\]*)?"
 )
 _PRINTABLE = re.compile(r"[\x21-\x7e]*")
-_NUMERIC_LABEL = re.compile(r"[0-9]+|0[xX][0-9A-Fa-f]*")
-# A path segment such as ".well-known": Node's URL parser then leaves "." and ".." unresolved.
-_DOTTED_NAME = re.compile(r"\.(?!\.?$).*")
+_HEX_GROUP = re.compile(r"[0-9a-f]{1,4}")
+_NUMERIC_LABEL = re.compile(r"[0-9]+|0x[0-9a-f]*")
 _DOTTED_QUAD = re.compile(r"(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}")
 
 
-def _host(hostname: str) -> str | None:
-    if ":" in hostname:
-        try:
-            address = ipaddress.IPv6Address(hostname)
-        except ValueError:
-            return None
-        # Some Python releases write an IPv4-mapped address with a dotted tail; a URL parser never.
-        return None if address.ipv4_mapped else f"[{address.compressed}]"
-    if any(label.startswith("xn--") for label in hostname.split(".")):
-        return None
-    # A URL parser reads a host ending in a number as an IPv4 address, in any of several
-    # spellings; only the usual one reads the same everywhere.
-    last = hostname.removesuffix(".").rsplit(".", 1)[-1]
+def _is_ipv6(text: str) -> bool:
+    halves = text.split("::")
+    groups = [group for half in halves if half for group in half.split(":")]
+    if len(halves) > 2 or not all(_HEX_GROUP.fullmatch(group) for group in groups):
+        return False
+    return len(groups) < 8 if len(halves) == 2 else len(groups) == 8
+
+
+def _host(host: str) -> str | None:
+    host = host.lower()
+    if host.startswith("["):
+        return host if _is_ipv6(host[1:-1]) else None
+    # A host ending in a number is an IPv4 address, which has several spellings; only the usual
+    # one is shown, so that what is shown is the address a client reaches.
+    last = host.removesuffix(".").rsplit(".", 1)[-1]
     if _NUMERIC_LABEL.fullmatch(last) and not (
-        _DOTTED_QUAD.fullmatch(hostname) and all(int(n) <= 255 for n in hostname.split("."))
+        _DOTTED_QUAD.fullmatch(host) and all(int(n) <= 255 for n in host.split("."))
     ):
         return None
-    return hostname
+    return host
 
 
 def shown_url(url: str | None) -> str | None:
     """A Galaxy's address as get_galaxy_connections shows it, or None.
 
     Only a plain http or https address is shown, and without anything that could carry a secret:
-    no user, password, query or fragment. The default port goes, dot segments are resolved and
-    the path ends in a slash, so the same Galaxy reads the same from the TypeScript server.
+    no user, password, query or fragment. The scheme and host are lowercased, the default port
+    goes, dot segments are resolved and the path ends in a slash.
     contract/server-selection.json lists the cases.
     """
-    if not url or not _PRINTABLE.fullmatch(url) or not _SHOWABLE.fullmatch(url):
+    match = _SHOWABLE.fullmatch(url) if url and _PRINTABLE.fullmatch(url) else None
+    if not match:
         return None
-    try:
-        parts = urlsplit(url)
-        port = parts.port
-    except ValueError:
+    scheme, host, port, path = match.groups()
+    scheme = scheme.lower()
+    host = _host(host)
+    if host is None or (port and int(port) > 65535):
         return None
-    host = _host(parts.hostname or "")
-    given = parts.path.split("/")[1:]
-    if not host or any(_DOTTED_NAME.fullmatch(segment) for segment in given):
-        return None
-    if port not in (None, _DEFAULT_PORTS[parts.scheme]):
-        host = f"{host}:{port}"
-    # Dot segments resolve as a URL parser resolves them: one at the end leaves a slash behind.
+    if port and int(port) != _DEFAULT_PORTS[scheme]:
+        host = f"{host}:{int(port)}"
+    # Dot segments resolve as RFC 3986 resolves them: one at the end leaves a slash behind.
+    given = (path or "").split("/")[1:]
     segments: list[str] = []
     for index, segment in enumerate(given):
         if segment in (".", ".."):
@@ -96,7 +93,7 @@ def shown_url(url: str | None) -> str | None:
         else:
             segments.append(segment)
     path = "/" + "/".join(segments)
-    return f"{parts.scheme}://{host}{path if path.endswith('/') else path + '/'}"
+    return f"{scheme}://{host}{path if path.endswith('/') else path + '/'}"
 
 
 @dataclass

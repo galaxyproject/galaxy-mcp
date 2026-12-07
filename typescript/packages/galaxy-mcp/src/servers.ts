@@ -18,57 +18,68 @@ const NAME = /^[a-z0-9][a-z0-9._:-]{0,63}$/;
 export const isUsableName = (name: string): boolean => NAME.test(name);
 
 /**
- * The only addresses shown: a plain http(s) URL in printable ASCII, whose host is an ASCII
- * name (no "xn--" label), a dotted IPv4 address or a bracketed IPv6 one, and whose path has no
- * percent-encoding, no ";", no "@" and no segment such as ".well-known". Anything rarer is
- * shown as null, because the two servers' URL parsers read it differently, and an "@" or a "/"
- * in a password can move part of it into the host or the path.
+ * The only addresses shown: a plain http(s) URL in printable ASCII, whose host is an ASCII name,
+ * a dotted IPv4 address or a bracketed IPv6 one, and whose path has no percent-encoding, no ";"
+ * and no "@". Anything else is shown as null; an "@" or a "/" in a password could otherwise move
+ * part of it into the host or the path. The Python server reads an address with the same pattern
+ * and the same steps, without a URL parser, so the two always agree.
  */
 const SHOWABLE =
-  /^[Hh][Tt][Tt][Pp][Ss]?:\/\/(?:[^/?#\\[\]]*@)?(?:\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._-]+)(?::[0-9]{0,5})?(?:\/[A-Za-z0-9._~!$&'()*+,=:/-]*)?(?:[?#][^@\\]*)?$/;
+  /^([Hh][Tt][Tt][Pp][Ss]?):\/\/(?:[^/?#\\[\]]*@)?(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._-]+)(?::([0-9]{0,5}))?(\/[A-Za-z0-9._~!$&'()*+,=:/-]*)?(?:[?#][^@\\]*)?$/;
 const PRINTABLE = /^[\x21-\x7e]*$/;
-const NUMERIC_LABEL = /^(?:[0-9]+|0[xX][0-9A-Fa-f]*)$/;
-/** An IPv4-mapped IPv6 address, which some Python releases write with a dotted tail. */
-const IPV4_MAPPED = /^\[::ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4}\]$/;
-/** A path segment such as ".well-known": Node's URL parser then leaves "." and ".." unresolved. */
-const DOTTED_NAME = /^\.(?!\.?$)/;
+const HEX_GROUP = /^[0-9a-f]{1,4}$/;
+const NUMERIC_LABEL = /^(?:[0-9]+|0x[0-9a-f]*)$/;
 const DOTTED_QUAD = /^(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}$/;
+const DEFAULT_PORTS: Record<string, number> = { http: 80, https: 443 };
 
-/** Whether both servers' URL parsers read the host the same: no punycode, and IPv4 only dotted. */
-function plainHost(url: string): boolean {
-  const authority = url.slice(url.indexOf("//") + 2).split(/[/?#]/)[0] ?? "";
-  const host = authority.slice(authority.lastIndexOf("@") + 1).replace(/:[0-9]*$/, "");
-  if (host.startsWith("[")) return true;
-  if (host.split(".").some((label) => label.toLowerCase().startsWith("xn--"))) return false;
-  // A URL parser reads a host ending in a number as an IPv4 address, in any of several
-  // spellings; only the usual one reads the same everywhere.
+function isIpv6(text: string): boolean {
+  const halves = text.split("::");
+  const groups = halves.filter(Boolean).flatMap((half) => half.split(":"));
+  if (halves.length > 2 || !groups.every((group) => HEX_GROUP.test(group))) return false;
+  return halves.length === 2 ? groups.length < 8 : groups.length === 8;
+}
+
+function plainHost(given: string): string | null {
+  const host = given.toLowerCase();
+  if (host.startsWith("[")) return isIpv6(host.slice(1, -1)) ? host : null;
+  // A host ending in a number is an IPv4 address, which has several spellings; only the usual
+  // one is shown, so that what is shown is the address a client reaches.
   const last = host.replace(/\.$/, "").split(".").pop() ?? "";
-  if (!NUMERIC_LABEL.test(last)) return true;
-  return DOTTED_QUAD.test(host) && host.split(".").every((part) => Number(part) <= 255);
+  if (NUMERIC_LABEL.test(last) && !(DOTTED_QUAD.test(host) && host.split(".").every((n) => Number(n) <= 255))) {
+    return null;
+  }
+  return host;
 }
 
 /**
  * A Galaxy's address as get_galaxy_connections shows it, or null.
  *
  * Only a plain http or https address is shown, and without anything that could carry a secret:
- * no user, password, query or fragment. The URL parser drops the default port and resolves dot
- * segments, and the path ends in a slash, so the same Galaxy reads the same from the Python
- * server. contract/server-selection.json lists the cases.
+ * no user, password, query or fragment. The scheme and host are lowercased, the default port
+ * goes, dot segments are resolved and the path ends in a slash.
+ * contract/server-selection.json lists the cases.
  */
 export function shownUrl(url: string | undefined): string | null {
-  if (!url || !PRINTABLE.test(url) || !SHOWABLE.test(url) || !plainHost(url)) return null;
-  const rest = url.slice(url.indexOf("//") + 2);
-  const given = rest.slice(rest.search(/[/?#]|$/)).split(/[?#]/)[0] ?? "";
-  if (given.split("/").some((segment) => DOTTED_NAME.test(segment))) return null;
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return null;
-  }
-  if (IPV4_MAPPED.test(parsed.hostname)) return null;
-  const path = parsed.pathname.endsWith("/") ? parsed.pathname : `${parsed.pathname}/`;
-  return `${parsed.protocol}//${parsed.host}${path}`;
+  const match = url && PRINTABLE.test(url) ? SHOWABLE.exec(url) : null;
+  if (!match) return null;
+  const [, givenScheme = "", givenHost = "", port, givenPath] = match;
+  const scheme = givenScheme.toLowerCase();
+  let host = plainHost(givenHost);
+  if (host === null || (port && Number(port) > 65535)) return null;
+  if (port && Number(port) !== DEFAULT_PORTS[scheme]) host = `${host}:${Number(port)}`;
+  // Dot segments resolve as RFC 3986 resolves them: one at the end leaves a slash behind.
+  const given = (givenPath ?? "").split("/").slice(1);
+  const segments: string[] = [];
+  given.forEach((segment, index) => {
+    if (segment === "." || segment === "..") {
+      if (segment === "..") segments.pop();
+      if (index === given.length - 1) segments.push("");
+    } else {
+      segments.push(segment);
+    }
+  });
+  const path = `/${segments.join("/")}`;
+  return `${scheme}://${host}${path.endsWith("/") ? path : `${path}/`}`;
 }
 
 export interface ServerSelection {
