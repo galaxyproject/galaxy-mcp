@@ -9,6 +9,7 @@ because a history created on the wrong Galaxy is not undone by noticing.
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from collections.abc import Collection, Sequence
 from contextvars import ContextVar
@@ -27,26 +28,56 @@ def is_usable_name(name: str) -> bool:
 
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
+# The only addresses shown: a plain http(s) URL in printable ASCII, whose host is an ASCII
+# name (no "xn--" label), a dotted IPv4 address or a bracketed IPv6 one, and whose path has no
+# percent-encoding, no ";" and no "@". Anything rarer is shown as null, because the two servers'
+# URL parsers read it differently, and an "@" or a "/" in a password can move part of it into
+# the host or the path.
+_SHOWABLE = re.compile(
+    r"(?i:https?)://(?:[^/?#\\]*@)?(?:\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._-]+)(?::[0-9]*)?"
+    r"(?:/[A-Za-z0-9._~!$&'()*+,=:/-]*)?(?:[?#][^@\\]*)?"
+)
+_PRINTABLE = re.compile(r"[\x21-\x7e]*")
+_NUMERIC_LABEL = re.compile(r"[0-9]+|0[xX][0-9A-Fa-f]*")
+_DOTTED_QUAD = re.compile(r"(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}")
+
+
+def _host(hostname: str) -> str | None:
+    if ":" in hostname:
+        try:
+            return f"[{ipaddress.IPv6Address(hostname).compressed}]"
+        except ValueError:
+            return None
+    if any(label.startswith("xn--") for label in hostname.split(".")):
+        return None
+    # A URL parser reads a host ending in a number as an IPv4 address, in any of several
+    # spellings; only the usual one reads the same everywhere.
+    last = hostname.removesuffix(".").rsplit(".", 1)[-1]
+    if _NUMERIC_LABEL.fullmatch(last) and not (
+        _DOTTED_QUAD.fullmatch(hostname) and all(int(n) <= 255 for n in hostname.split("."))
+    ):
+        return None
+    return hostname
 
 
 def shown_url(url: str | None) -> str | None:
     """A Galaxy's address as get_galaxy_connections shows it, or None.
 
-    Only an http or https address with a host is shown, and without anything that could carry a
-    secret: no user, password, query or fragment. The default port goes, dot segments are
-    resolved and the path ends in a slash, so the same Galaxy reads the same from the
-    TypeScript server. contract/server-selection.json lists the cases.
+    Only a plain http or https address is shown, and without anything that could carry a secret:
+    no user, password, query or fragment. The default port goes, dot segments are resolved and
+    the path ends in a slash, so the same Galaxy reads the same from the TypeScript server.
+    contract/server-selection.json lists the cases.
     """
-    if not url:
-        return None
-    parts = urlsplit(url)
-    if parts.scheme not in _DEFAULT_PORTS or not parts.hostname:
+    if not url or not _PRINTABLE.fullmatch(url) or not _SHOWABLE.fullmatch(url):
         return None
     try:
+        parts = urlsplit(url)
         port = parts.port
     except ValueError:
         return None
-    host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
+    host = _host(parts.hostname or "")
+    if not host:
+        return None
     if port not in (None, _DEFAULT_PORTS[parts.scheme]):
         host = f"{host}:{port}"
     segments: list[str] = []

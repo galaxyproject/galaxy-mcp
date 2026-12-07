@@ -18,22 +18,47 @@ const NAME = /^[a-z0-9][a-z0-9._:-]{0,63}$/;
 export const isUsableName = (name: string): boolean => NAME.test(name);
 
 /**
+ * The only addresses shown: a plain http(s) URL in printable ASCII, whose host is an ASCII
+ * name (no "xn--" label), a dotted IPv4 address or a bracketed IPv6 one, and whose path has no
+ * percent-encoding, no ";" and no "@". Anything rarer is shown as null, because the two servers'
+ * URL parsers read it differently, and an "@" or a "/" in a password can move part of it into
+ * the host or the path.
+ */
+const SHOWABLE =
+  /^[Hh][Tt][Tt][Pp][Ss]?:\/\/(?:[^/?#\\]*@)?(?:\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._-]+)(?::[0-9]*)?(?:\/[A-Za-z0-9._~!$&'()*+,=:/-]*)?(?:[?#][^@\\]*)?$/;
+const PRINTABLE = /^[\x21-\x7e]*$/;
+const NUMERIC_LABEL = /^(?:[0-9]+|0[xX][0-9A-Fa-f]*)$/;
+const DOTTED_QUAD = /^(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}$/;
+
+/** Whether both servers' URL parsers read the host the same: no punycode, and IPv4 only dotted. */
+function plainHost(url: string): boolean {
+  const authority = url.slice(url.indexOf("//") + 2).split(/[/?#]/)[0] ?? "";
+  const host = authority.slice(authority.lastIndexOf("@") + 1).replace(/:[0-9]*$/, "");
+  if (host.startsWith("[")) return true;
+  if (host.split(".").some((label) => label.toLowerCase().startsWith("xn--"))) return false;
+  // A URL parser reads a host ending in a number as an IPv4 address, in any of several
+  // spellings; only the usual one reads the same everywhere.
+  const last = host.replace(/\.$/, "").split(".").pop() ?? "";
+  if (!NUMERIC_LABEL.test(last)) return true;
+  return DOTTED_QUAD.test(host) && host.split(".").every((part) => Number(part) <= 255);
+}
+
+/**
  * A Galaxy's address as get_galaxy_connections shows it, or null.
  *
- * Only an http or https address with a host is shown, and without anything that could carry a
- * secret: no user, password, query or fragment. The URL parser drops the default port and
- * resolves dot segments, and the path ends in a slash, so the same Galaxy reads the same from
- * the Python server. contract/server-selection.json lists the cases.
+ * Only a plain http or https address is shown, and without anything that could carry a secret:
+ * no user, password, query or fragment. The URL parser drops the default port and resolves dot
+ * segments, and the path ends in a slash, so the same Galaxy reads the same from the Python
+ * server. contract/server-selection.json lists the cases.
  */
 export function shownUrl(url: string | undefined): string | null {
-  if (!url) return null;
+  if (!url || !PRINTABLE.test(url) || !SHOWABLE.test(url) || !plainHost(url)) return null;
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
     return null;
   }
-  if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.hostname) return null;
   const path = parsed.pathname.endsWith("/") ? parsed.pathname : `${parsed.pathname}/`;
   return `${parsed.protocol}//${parsed.host}${path}`;
 }
