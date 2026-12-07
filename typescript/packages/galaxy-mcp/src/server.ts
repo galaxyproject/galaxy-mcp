@@ -222,8 +222,10 @@ export function buildServer(ctx: GalaxyContext, { allowLocalFiles = true, apps =
         if (!allowLocalFiles && localFiles?.uses(input as Record<string, unknown>)) {
           return toolResult(name, { success: false, message: localFilesRefusal(localFiles) });
         }
+        // Started beside the read rather than after it; `also` settles its own failures.
+        const added = extra.also?.(input as Record<string, unknown>, ctx);
         const answer = await runWithEnvelope(op as never, input as never, ctx);
-        if (answer.success && extra.also) Object.assign(answer.data as object, await extra.also(input as Record<string, unknown>, ctx));
+        if (answer.success && added) Object.assign(answer.data as object, await added);
         return toolResult(name, answer);
       },
     );
