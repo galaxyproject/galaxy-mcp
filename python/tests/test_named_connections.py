@@ -295,6 +295,22 @@ async def test_a_session_whose_named_connections_were_evicted_hears_of_it(galaxi
 
 
 @pytest.mark.asyncio
+async def test_a_session_that_keeps_using_its_named_connection_keeps_it(galaxies, monkeypatch):
+    monkeypatch.setattr(server, "_MAX_SESSION_CONNECTIONS", 2)
+    async with Client(server.mcp, mode="legacy") as client:
+        await client.call_tool_mcp("connect", {"url": US, "api_key": "k-us"})
+        await client.call_tool_mcp("connect", {"url": EU, "api_key": "k-eu", "name": "eu"})
+        server._set_named_connection("another-session", "x", url=EU, api_key="k", gi=Mock())
+        # Used after the other session connected, so the other session is now the older one.
+        await client.call_tool_mcp("create_history", {"history_name": "a", "server": "eu"})
+        server._set_named_connection("a-third-session", "x", url=EU, api_key="k", gi=Mock())
+        result = await client.call_tool_mcp("create_history", {"history_name": "b", "server": "eu"})
+        assert not result.is_error
+        assert server._get_named_connections("another-session") == {}
+    assert galaxies == ["eu create_history a", "eu create_history b"]
+
+
+@pytest.mark.asyncio
 async def test_a_forgotten_session_hears_of_a_connect(galaxies):
     from galaxy_mcp.middleware import ServerSelectionMiddleware
 

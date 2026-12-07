@@ -286,7 +286,12 @@ def _get_named_connections(session_id: ConnectionKey | None) -> dict[str, Sessio
     if session_id is None:
         return {}
     with _session_state_lock:
-        return dict(_named_connections.get(session_id, {}))
+        named = _named_connections.pop(session_id, None)
+        if named is None:
+            return {}
+        # Re-inserted last, so a session that keeps using its connections keeps them.
+        _named_connections[session_id] = named
+        return dict(named)
 
 
 def _set_named_connection(
@@ -302,7 +307,7 @@ def _set_named_connection(
         named[name] = SessionGalaxyConnection(
             url=url, api_key=api_key, gi=gi, last_accessed_at=time.monotonic()
         )
-        # Re-inserted last, so the session used longest ago is the first to go.
+        # Re-inserted last; reads do the same, so the session used longest ago is the first to go.
         _named_connections[session_id] = named
         while len(_named_connections) > _MAX_SESSION_CONNECTIONS:
             _named_connections.pop(next(iter(_named_connections)))
