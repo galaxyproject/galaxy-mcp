@@ -6,6 +6,17 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### A request Galaxy refuses is `validation`, not `connection`
+
+A 4xx reply other than 401, 403, 404, 408 and 429 (a 400, 409 or 422, say) is now a
+`validation` failure: the caller has to change the request, and retrying it cannot help. It used
+to be `connection`, which told an agent to back off and retry. On the CLI it exits 64 instead of 69;
+on the MCP server the `errorKind` changes the same way. A 408 or 429 stays `connection` (exit 69),
+as does a 5xx. Among the cases that move: `refused_by_galaxy` for `create_page`, `create_history`,
+`create_user_tool`, `import_workflow`, `import_workflow_from_iwc`, `invoke_workflow` and
+`update_history`; `version_out_of_range` for `invoke_workflow` and `get_workflow_input_template`;
+and a malformed history id for `list_jobs`. The exit-code table that `gxy skill` prints says so.
+
 ### `gxy auth` honours `--format json`
 
 `status` and `token` treat the global `--format json` as their `--json`, `env` prints its two
