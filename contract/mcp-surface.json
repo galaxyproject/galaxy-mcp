@@ -1,7 +1,7 @@
 {
   "$comment": "Generated snapshot of the Galaxy MCP tool surface -- do not edit by hand. Regenerate with `uv run python -m tests.surface_manifest`.",
   "source": "python/src/galaxy_mcp/server.py",
-  "toolCount": 51,
+  "toolCount": 50,
   "tools": [
     {
       "name": "cancel_workflow_invocation",
@@ -1726,41 +1726,6 @@
       }
     },
     {
-      "name": "search_tools_by_keywords",
-      "tags": [
-        "extended",
-        "read",
-        "tools"
-      ],
-      "annotations": {},
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "keywords": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "description": "A list of keywords or phrases describing what you're looking for,\ne.g., [\"csv\", \"rna\", \"alignment\", \"visualization\"]. The search will match tools\nwhose name, description, or accepted input formats contain any of these keywords."
-          },
-          "limit": {
-            "default": 50,
-            "type": "integer",
-            "description": "Maximum tools to return per page (default 50, max 200). A page is\n   also cut short when it would not fit the output budget."
-          },
-          "offset": {
-            "default": 0,
-            "type": "integer",
-            "description": "Skip this many matches (default 0). Pass pagination.next_offset for\nthe following page."
-          }
-        },
-        "required": [
-          "keywords"
-        ],
-        "type": "object"
-      }
-    },
-    {
       "name": "search_tools_by_name",
       "tags": [
         "extended",
@@ -1773,7 +1738,7 @@
         "properties": {
           "query": {
             "type": "string",
-            "description": "Search query - matches against tool name, ID, or description.\n   Examples: \"fastq\", \"alignment\", \"filter\", \"bwa\""
+            "description": "A tool name or ID, or a few words describing the task.\n   Examples: \"fastqc\", \"bwa mem\", \"sort rows by column\", \"Cut1\""
           },
           "limit": {
             "default": 25,

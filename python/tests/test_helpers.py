@@ -56,7 +56,6 @@ from galaxy_mcp.server import (
     run_tool,
     run_user_tool,
     search_iwc_workflows,
-    search_tools_by_keywords,
     search_tools_by_name,
     update_history,
     update_page,
@@ -77,7 +76,6 @@ cancel_workflow_invocation_fn = get_function(cancel_workflow_invocation)
 connect_fn = get_function(connect)
 create_history_fn = get_function(create_history)
 download_dataset_fn = get_function(download_dataset)
-search_tools_by_keywords_fn = get_function(search_tools_by_keywords)
 get_collection_details_fn = get_function(get_collection_details)
 get_dataset_details_fn = get_function(get_dataset_details)
 get_histories_fn = get_function(get_histories)
@@ -133,7 +131,6 @@ __all__ = [
     "connect_fn",
     "create_history_fn",
     "download_dataset_fn",
-    "search_tools_by_keywords_fn",
     "get_collection_details_fn",
     "get_dataset_details_fn",
     "get_histories_fn",

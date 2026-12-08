@@ -17,20 +17,80 @@ const TOOLS = [
 ];
 
 describe("search_tools_by_name", () => {
-  it("sends in_panel=false and filters by name substring (case-insensitive)", async () => {
+  it("reads the listing with in_panel=false, asks Galaxy's search, and filters by name", async () => {
+    const asked: unknown[] = [];
     const client = mockClient({
       GET: (path, init) => {
         expect(path).toBe("/api/tools");
-        expect(init.params.query.in_panel).toBe(false);
-        return { data: TOOLS, response: { status: 200 } };
+        asked.push(init.params.query);
+        return init.params.query.q === undefined
+          ? { data: TOOLS, response: { status: 200 } }
+          : { data: [], response: { status: 200 } };
       },
     });
     const { items: out } = await searchToolsByName({ query: "fastqc" }, ctxWith(client));
     expect(out).toHaveLength(1);
     expect(out[0].id).toBe("fastqc_tool");
+    expect(asked).toEqual([{ in_panel: false }, { q: "fastqc" }]);
   });
 
-  it("adds the tools holding every word of the query, after the substring matches", async () => {
+  it("returns one row per tool, the newest version, and adds what only Galaxy's search found", async () => {
+    const guid = "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool";
+    const listing = [
+      { id: `${guid}/1.1.0`, name: "Select first", description: "", version: "1.1.0", versions: ["1.1.0", "9.3"] },
+      { id: `${guid}/9.3`, name: "Select first", description: "", version: "9.3", versions: ["1.1.0", "9.3"] },
+      { id: "cat1", name: "Concatenate", description: "" },
+    ];
+    const client = mockClient({
+      GET: (_path, init) =>
+        init.params.query.q === undefined
+          ? { data: listing, response: { status: 200 } }
+          : { data: [`${guid}/1.1.0`], response: { status: 200 } },
+    });
+    const { items } = await searchToolsByName({ query: "print the top of a file" }, ctxWith(client));
+    expect(items.map((t) => t.id)).toEqual([`${guid}/9.3`]);
+  });
+
+  it("puts the tool whose ID is the query first and finds a hidden one by ID", async () => {
+    const listing = [
+      { id: "tp_sort_header_tool", name: "Sort", description: "like sort1" },
+      { id: "cat1", name: "Concatenate", description: "" },
+    ];
+    const asked: string[] = [];
+    const client = mockClient({
+      GET: (path, init) => {
+        asked.push(path === "/api/tools" ? path : `${path}:${init.params.path.tool_id}`);
+        if (path === "/api/tools/{tool_id}") {
+          return init.params.path.tool_id === "sort1"
+            ? { data: { id: "sort1", name: "Sort", hidden: true, inputs: [] }, response: { status: 200 } }
+            : { data: undefined, error: { err_msg: "not found" }, response: { status: 404 } };
+        }
+        return init.params.query.q === undefined
+          ? { data: listing, response: { status: 200 } }
+          : { data: [], response: { status: 200 } };
+      },
+    });
+    const { items } = await searchToolsByName({ query: "Sort1" }, ctxWith(client));
+    expect(items.map((t) => t.id)).toEqual(["sort1", "tp_sort_header_tool"]);
+    expect(items[0]).toEqual({ id: "sort1", name: "Sort", hidden: true });
+    expect(asked).toContain("/api/tools/{tool_id}:Sort1");
+    expect(asked).toContain("/api/tools/{tool_id}:sort1");
+    const { items: listed } = await searchToolsByName({ query: "CAT1" }, ctxWith(client));
+    expect(listed[0]?.id).toBe("cat1");
+  });
+
+  it("falls back on the listing when Galaxy's search fails", async () => {
+    const client = mockClient({
+      GET: (_path, init) =>
+        init.params.query.q === undefined
+          ? { data: TOOLS, response: { status: 200 } }
+          : { data: undefined, error: { err_msg: "broken" }, response: { status: 500 } },
+    });
+    const { items } = await searchToolsByName({ query: "concatenate" }, ctxWith(client));
+    expect(items.map((t) => t.id)).toEqual(["cat1"]);
+  });
+
+  it("finds the tools holding the words of the query", async () => {
     const tools = [
       { id: "Count1", name: "Count", description: "occurrences of each record" },
       { id: "htseq_count", name: "htseq-count", description: "Count aligned reads" },
@@ -42,14 +102,15 @@ describe("search_tools_by_name", () => {
     expect(await ids("Count occurrences")).toEqual(["Count1"]);
     expect(await ids("count reads")).toEqual(["htseq_count"]);
     expect(await ids("count bases")).toEqual([]);
-    // A single character is in nearly every tool, so a query with one finds no more.
+    // A single character is in nearly every tool, so it is no word: "R count" searches for
+    // count, and a query of single characters finds nothing.
     expect(await ids("c o u n t")).toEqual([]);
-    expect(await ids("R count")).toEqual([]);
+    expect(await ids("R count")).toEqual(["Count1", "htseq_count"]);
     // Punctuation around a word is no part of it, and punctuation alone is no word.
     expect(await ids("Sort - data in ascending or descending order")).toEqual(["sort1"]);
     expect(await ids("(Count) occurrences,")).toEqual(["Count1"]);
     expect(await ids("- -")).toEqual([]);
-    expect(await ids("(count)")).toEqual([]);
+    expect(await ids("(count)")).toEqual(["Count1", "htseq_count"]);
   });
 
   it("matches against id when name/description do not match", async () => {

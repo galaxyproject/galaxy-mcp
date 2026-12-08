@@ -1,8 +1,8 @@
 {
   "$comment": "Generated golden envelopes from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `input` is spelled in the server's own parameter names, which is what the MCP wire takes. A case whose `outcome` is \"failure\" pins the tool result a failed call answers with instead of an envelope.",
   "source": "python/src/galaxy_mcp/server.py",
-  "caseCount": 301,
-  "failureCaseCount": 107,
+  "caseCount": 300,
+  "failureCaseCount": 106,
   "cases": [
     {
       "tool": "search_tools_by_name",
@@ -85,7 +85,7 @@
     {
       "tool": "search_tools_by_name",
       "case": "every_word",
-      "note": "a phrase found as a substring first, then the tool holding every word of it",
+      "note": "a phrase held as a substring by one tool and word by word by another",
       "outcome": "success",
       "input": {
         "query": "count occurrences",
@@ -96,65 +96,56 @@
       "replies": "search_tools_by_name/every_word.galaxy.json"
     },
     {
-      "tool": "search_tools_by_keywords",
-      "case": "full_page",
-      "note": "a full page of keyword matches",
+      "tool": "search_tools_by_name",
+      "case": "galaxy_index_one_row_per_tool",
+      "note": "candidates from Galaxy's own search, one row per tool, the newest version",
       "outcome": "success",
       "input": {
-        "keywords": [
-          "section 0 tool"
-        ],
+        "query": "first lines",
         "limit": 10,
         "offset": 0
       },
-      "envelope": "search_tools_by_keywords/full_page.json",
-      "replies": "search_tools_by_keywords/full_page.galaxy.json"
+      "envelope": "search_tools_by_name/galaxy_index_one_row_per_tool.json",
+      "replies": "search_tools_by_name/galaxy_index_one_row_per_tool.galaxy.json"
     },
     {
-      "tool": "search_tools_by_keywords",
-      "case": "last_short_page",
-      "note": "the last page of keyword matches",
+      "tool": "search_tools_by_name",
+      "case": "id_first",
+      "note": "the tool whose ID is the query, case ignored, before everything else",
       "outcome": "success",
       "input": {
-        "keywords": [
-          "section 0 tool"
-        ],
-        "limit": 20,
-        "offset": 20
-      },
-      "envelope": "search_tools_by_keywords/last_short_page.json",
-      "replies": "search_tools_by_keywords/full_page.galaxy.json"
-    },
-    {
-      "tool": "search_tools_by_keywords",
-      "case": "past_the_end",
-      "note": "an offset past the last keyword match",
-      "outcome": "success",
-      "input": {
-        "keywords": [
-          "section 0 tool"
-        ],
-        "limit": 10,
-        "offset": 300
-      },
-      "envelope": "search_tools_by_keywords/past_the_end.json",
-      "replies": "search_tools_by_keywords/full_page.galaxy.json"
-    },
-    {
-      "tool": "search_tools_by_keywords",
-      "case": "two_keywords",
-      "note": "two keywords, which the sentence lists in the order they were given",
-      "outcome": "success",
-      "input": {
-        "keywords": [
-          "section 0 tool",
-          "nothing matches this"
-        ],
+        "query": "SORT1",
         "limit": 10,
         "offset": 0
       },
-      "envelope": "search_tools_by_keywords/two_keywords.json",
-      "replies": "search_tools_by_keywords/full_page.galaxy.json"
+      "envelope": "search_tools_by_name/id_first.json",
+      "replies": "search_tools_by_name/id_first.galaxy.json"
+    },
+    {
+      "tool": "search_tools_by_name",
+      "case": "hidden_tool_by_id",
+      "note": "a hidden tool, absent from the listing, found by its exact ID",
+      "outcome": "success",
+      "input": {
+        "query": "sort1",
+        "limit": 10,
+        "offset": 0
+      },
+      "envelope": "search_tools_by_name/hidden_tool_by_id.json",
+      "replies": "search_tools_by_name/hidden_tool_by_id.galaxy.json"
+    },
+    {
+      "tool": "search_tools_by_name",
+      "case": "galaxy_search_fails",
+      "note": "Galaxy's own search answers 500; the listing alone is searched",
+      "outcome": "success",
+      "input": {
+        "query": "concatenate",
+        "limit": 10,
+        "offset": 0
+      },
+      "envelope": "search_tools_by_name/galaxy_search_fails.json",
+      "replies": "search_tools_by_name/galaxy_search_fails.galaxy.json"
     },
     {
       "tool": "get_tool_panel",
@@ -2696,19 +2687,6 @@
       "input": {},
       "envelope": "get_invocations/error_body_under_a_200.json",
       "replies": "get_invocations/error_body_under_a_200.galaxy.json"
-    },
-    {
-      "tool": "search_tools_by_keywords",
-      "case": "server_error",
-      "note": "its own sentence over the panel fetch",
-      "outcome": "failure",
-      "input": {
-        "keywords": [
-          "align"
-        ]
-      },
-      "envelope": "search_tools_by_keywords/server_error.json",
-      "replies": "search_tools_by_keywords/server_error.galaxy.json"
     },
     {
       "tool": "get_tool_input_template",

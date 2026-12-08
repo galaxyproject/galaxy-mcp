@@ -6,6 +6,18 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `search_tools_by_name` ranks, and `search_tools_by_keywords` is gone
+
+`search_tools_by_name` asks Galaxy's own search index (`GET /api/tools?q=`) as well as reading the
+tool listing, returns one row per tool (its newest installed version) instead of a row per version,
+and orders the matches: the tool whose ID or name is the query, then tools whose name or ID contains
+it, then by how many of the query's words their name, ID, description and panel section hold. A
+one-word query that looks like an ID and is not listed is looked up directly, so hidden tools such as
+`sort1` are found. The same change as the Python server's, held to the same golden envelopes.
+
+`search_tools_by_keywords` is removed from all three surfaces: `search_tools_by_name` takes several
+words, and the keyword search fetched the details of every tool that did not match by name.
+
 ### `gxy auth` honours `--format json`
 
 `status` and `token` treat the global `--format json` as their `--json`, `env` prints its two

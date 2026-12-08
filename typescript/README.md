@@ -182,7 +182,7 @@ $CLI create_history "My new analysis"
 $CLI upload_file ./reads.fastq.gz --history-id <historyId>
 
 # Find a tool, then inspect how to call it
-$CLI search_tools_by_keywords --keywords fastqc
+$CLI search_tools_by_name "quality control fastq"
 $CLI get_tool_input_template toolshed.g2.bx.psu.edu/repos/devteam/fastqc/fastqc/0.74
 
 # Run a tool and wait for it to finish (10 min timeout)
@@ -383,8 +383,7 @@ exit code comes from (see [Output and exit codes](#output-and-exit-codes)). A Ty
 ### Tools
 | Operation | What it does |
 | --- | --- |
-| `search_tools_by_name` | Search tools by name, id, or description substring |
-| `search_tools_by_keywords` | Search tools by keywords (name, description, input extensions) |
+| `search_tools_by_name` | Search tools by name, ID or a phrase describing the task, best match first, one row per tool |
 | `get_tool_details` | A tool's metadata by id (name, version, description); `--tool-version` describes one installed version and is refused if Galaxy answers with another |
 | `get_tool_panel` | The tool panel's sections with their tool counts; name one with `--section-id` to list its tools |
 | `get_tool_citations` | Citations for a tool by id |

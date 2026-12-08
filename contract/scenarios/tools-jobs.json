@@ -7,7 +7,6 @@
     "get_user",
     "get_tool_panel",
     "search_tools_by_name",
-    "search_tools_by_keywords",
     "get_tool_details",
     "get_tool_input_template",
     "get_tool_run_examples",
@@ -259,7 +258,7 @@
     },
     {
       "id": "tools.search_name.substring",
-      "note": "Substring search over id, name and description finds the built-ins it should, pages consistently, and an empty match is a successful empty page.",
+      "note": "The ranked search finds the built-ins it should, pages consistently, and a query neither the listing nor Galaxy's search index matches is a successful empty page.",
       "ports": ["TestRealToolOperations::test_search_tools_by_name"],
       "requires": {"tools": ["upload1", "cat1"]},
       "steps": [
@@ -302,13 +301,13 @@
         },
         {
           "call": "search_tools_by_name",
-          "args": {"query": "${run.tag}"},
+          "args": {"query": "zzqxwvjq"},
           "expect": [
             {"path": "data", "equals": []},
             {"path": "count", "equals": 0},
             {"path": "pagination.total_items", "equals": 0},
             {"path": "pagination.has_next", "equals": false},
-            {"path": "message", "equals": "Found 0 tools matching '${run.tag}', returning 0"}
+            {"path": "message", "equals": "Found 0 tools matching 'zzqxwvjq', returning 0"}
           ],
           "parity": "exact"
         }
@@ -336,64 +335,6 @@
         {
           "call": "search_tools_by_name",
           "args": {"limit": 5},
-          "outcome": "failure",
-          "expect": [{"path": "failure.kind", "equals": "arguments"}]
-        }
-      ]
-    },
-    {
-      "id": "tools.search_keywords.match",
-      "note": "Keyword search matches names and descriptions first and accepted input formats after, in panel order, so the same page comes back from both servers. The format-matching pass is the expensive one (a detail lookup per tool), so the second step pins it with exact parity.",
-      "requires": {"tools": ["cat1"]},
-      "steps": [
-        {
-          "call": "search_tools_by_keywords",
-          "args": {"keywords": ["Concatenate"]},
-          "expect": [
-            {"path": "data", "has_item": {"id": "cat1"}},
-            {"path": "data", "each": [
-              {"path": "", "keys_equal": ["id", "name", "description", "versions"]}
-            ]},
-            {"path": "message", "matches": "^Found \\d+ tools matching keywords: Concatenate, returning \\d+$"}
-          ],
-          "parity": "exact"
-        },
-        {
-          "call": "search_tools_by_keywords",
-          "args": {"keywords": ["tabular", "maf"], "limit": 5, "offset": 2},
-          "expect": [
-            {"path": "count", "equals": 5},
-            {"path": "pagination.offset", "equals": 2},
-            {"path": "pagination.has_next", "equals": true},
-            {"path": "pagination.total_items", "gt": 7},
-            {"path": "message", "matches": "^Found \\d+ tools matching keywords: tabular, maf, returning 5$"}
-          ],
-          "parity": "exact"
-        },
-        {
-          "call": "search_tools_by_keywords",
-          "args": {"keywords": ["${run.tag}"]},
-          "expect": [
-            {"path": "data", "equals": []},
-            {"path": "count", "equals": 0}
-          ],
-          "parity": "exact"
-        }
-      ]
-    },
-    {
-      "id": "tools.search_keywords.refusals",
-      "note": "Window checks run before the panel is fetched; keywords must be a list of strings.",
-      "steps": [
-        {
-          "call": "search_tools_by_keywords",
-          "args": {"keywords": ["cat"], "limit": 201},
-          "outcome": "failure",
-          "expect": [{"path": "failure.sentence", "equals": "limit must be at most 200 (got 201); request 200 or fewer and use offset to page through the rest"}]
-        },
-        {
-          "call": "search_tools_by_keywords",
-          "args": {"keywords": "cat"},
           "outcome": "failure",
           "expect": [{"path": "failure.kind", "equals": "arguments"}]
         }

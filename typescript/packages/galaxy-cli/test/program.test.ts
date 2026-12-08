@@ -339,37 +339,36 @@ describe("buildProgram", () => {
   });
 
   it("takes a list parameter as a repeatable flag rather than a positional", async () => {
-    // A required array used to be offered as `<keywords>`, which could only ever arrive as one
+    // A required array used to be offered as a positional, which could only ever arrive as one
     // string -- and `z.array(z.string())` refuses a string, so the command had no working form.
     const program = buildProgram({ makeContext: ctxFactory });
-    const cmd = program.commands.find((c) => c.name() === "search_tools_by_keywords")!;
+    const cmd = program.commands.find((c) => c.name() === "recommend_biocontainer")!;
     expect(cmd.registeredArguments.map((a) => a.name())).toEqual([]);
-    expect(cmd.options.map((o) => o.flags)).toContain("--keywords <value...>");
+    expect(cmd.options.map((o) => o.flags)).toContain("--packages <value...>");
   });
 
   it("collects a repeated list flag into one array and runs the op", async () => {
     const asked: string[] = [];
-    const panel = [
-      { id: "bwa", name: "BWA", description: "Map low-divergent sequences" },
-      { id: "cat1", name: "Concatenate", description: "datasets tail-to-head" },
-    ];
-    const run = await runCli(
-      [
-        "search_tools_by_keywords",
-        "--keywords",
-        "bwa",
-        "--keywords",
-        "concatenate",
-        "--format",
-        "json",
-      ],
-      recordingContext(asked, panel),
-    );
-    expect(run.exitCode).toBe(0);
-    expect(asking(asked, "/api/tools")).toContain("in_panel=true");
-    expect(run.stdout).toContain('"success": true');
-    expect(run.stdout).toContain('"bwa"');
-    expect(run.stdout).toContain('"cat1"');
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(url);
+      return new Response(
+        JSON.stringify({ tags: { "1.17--h00cdaf9_0": { name: "1.17--h00cdaf9_0" } } }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+    try {
+      const run = await runCli(
+        ["recommend_biocontainer", "--packages", "samtools", "--packages", "bwa", "--format", "json"],
+        ctxFactory,
+      );
+      expect(run.exitCode).toBe(0);
+      expect(asked.map((url) => url.split("/").pop())).toEqual(
+        expect.arrayContaining(["samtools", "bwa"]),
+      );
+      expect(run.stdout).toContain('"success": true');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("runs recommend_biocontainer off --packages, with quay.io stubbed", async () => {

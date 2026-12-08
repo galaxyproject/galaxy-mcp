@@ -98,7 +98,6 @@ export {
 } from "./operations/get-tool-panel";
 export { getToolCitationsOp, getToolCitations, type ToolCitation, type ToolCitationsResult } from "./operations/get-tool-citations";
 export { getToolRunExamplesOp, getToolRunExamples, type ToolRunExamples } from "./operations/get-tool-run-examples";
-export { searchToolsByKeywordsOp, searchToolsByKeywords, type ToolKeywordMatch } from "./operations/search-tools-by-keywords";
 export { getJobDetailsOp, getJobDetails, type GetJobDetailsResult, type JobDetail } from "./operations/get-job-details";
 export { getJobLogsOp, getJobLogs, JOB_LOG_FIELDS, type JobLogs } from "./operations/get-job-logs";
 export { logEnds } from "./operations/log-ends";

@@ -23,7 +23,6 @@ from .test_helpers import (
     list_workflows_fn,
     recommend_iwc_workflows_fn,
     search_iwc_workflows_fn,
-    search_tools_by_keywords_fn,
     search_tools_fn,
 )
 
@@ -110,98 +109,6 @@ class TestSearchToolsByName:
 
         with connected(mock_galaxy_instance), pytest.raises(ValueError, match=message):
             search_tools_fn("matchable", **kwargs)
-
-
-class TestSearchToolsByKeywords:
-    def _panel(self, count):
-        return [
-            {
-                "id": "section1",
-                "name": "Section",
-                "elems": [
-                    {"id": f"tool{i}", "name": f"csv tool {i}", "description": "", "versions": []}
-                    for i in range(count)
-                ],
-            }
-        ]
-
-    def test_default_page_caps_a_big_result(self, mock_galaxy_instance):
-        mock_galaxy_instance.tools.get_tool_panel.return_value = self._panel(120)
-
-        with connected(mock_galaxy_instance):
-            result = search_tools_by_keywords_fn(["csv"])
-
-        assert len(result.data) == 50
-        assert_page_is_truthful(result, total=120, returned=50, limit=50, offset=0)
-
-    def test_explicit_limit_and_offset(self, mock_galaxy_instance):
-        mock_galaxy_instance.tools.get_tool_panel.return_value = self._panel(120)
-
-        with connected(mock_galaxy_instance):
-            result = search_tools_by_keywords_fn(["csv"], limit=5, offset=100)
-
-        assert [t["id"] for t in result.data] == [f"tool{i}" for i in range(100, 105)]
-        assert_page_is_truthful(result, total=120, returned=5, limit=5, offset=100)
-
-    def test_last_page_is_short_and_final(self, mock_galaxy_instance):
-        mock_galaxy_instance.tools.get_tool_panel.return_value = self._panel(12)
-
-        with connected(mock_galaxy_instance):
-            result = search_tools_by_keywords_fn(["csv"], limit=5, offset=10)
-
-        assert len(result.data) == 2
-        assert_page_is_truthful(result, total=12, returned=2, limit=5, offset=10)
-
-    def test_empty_result(self, mock_galaxy_instance):
-        mock_galaxy_instance.tools.get_tool_panel.return_value = self._panel(3)
-        mock_galaxy_instance.tools.show_tool.return_value = {"inputs": []}
-
-        with connected(mock_galaxy_instance):
-            result = search_tools_by_keywords_fn(["nomatch"])
-
-        assert result.data == []
-        assert_page_is_truthful(result, total=0, returned=0, limit=50, offset=0)
-
-    @pytest.mark.parametrize(
-        ("kwargs", "message"),
-        [
-            ({"limit": 0}, "limit must be at least 1"),
-            (
-                {"limit": 10_000},
-                f"limit must be at most {MAX_PAGE_SIZE['search_tools_by_keywords']}",
-            ),
-            ({"offset": -1}, "offset must be 0 or greater"),
-        ],
-    )
-    def test_rejects_bad_parameters(self, mock_galaxy_instance, kwargs, message):
-        mock_galaxy_instance.tools.get_tool_panel.return_value = self._panel(3)
-
-        with connected(mock_galaxy_instance), pytest.raises(ValueError, match=message):
-            search_tools_by_keywords_fn(["csv"], **kwargs)
-
-    def test_panel_order_is_preserved_across_pages(self, mock_galaxy_instance):
-        """Format matches are gathered concurrently; paging needs a stable order."""
-        panel = [
-            {
-                "id": "section1",
-                "name": "Section",
-                "elems": [
-                    {"id": f"tool{i}", "name": f"tool {i}", "description": "", "versions": []}
-                    for i in range(20)
-                ],
-            }
-        ]
-        mock_galaxy_instance.tools.get_tool_panel.return_value = panel
-        mock_galaxy_instance.tools.show_tool.return_value = {
-            "inputs": [{"extensions": ["csv"]}],
-        }
-
-        with connected(mock_galaxy_instance):
-            first = search_tools_by_keywords_fn(["csv"], limit=20)
-            second = search_tools_by_keywords_fn(["csv"], limit=20)
-
-        assert [t["id"] for t in first.data] == [f"tool{i}" for i in range(20)]
-        assert [t["id"] for t in second.data] == [t["id"] for t in first.data]
 
 
 class TestGetToolPanel:
@@ -719,7 +626,8 @@ def huge_user_tool(i):
 
 def huge_tool_entry(i):
     entry = json.loads(json.dumps(FAT_TOOL_ENTRY))
-    entry["id"] = f"{FAT_TOOL_ENTRY['id']}/{i}"
+    # A distinct tool each, not a version each: the search returns one row per tool.
+    entry["id"] = FAT_TOOL_ENTRY["id"].replace("/2.15.1+galaxy1", f"_{i}/2.15.1+galaxy1")
     entry["name"] = f"{CJK_NAME} {i}"
     entry["description"] = "\u3053\u306e\u30c4\u30fc\u30eb\u306e\u8aac\u660e\u3002" * 40
     return entry
@@ -943,25 +851,6 @@ class TestEveryPageFitsTheBudget:
                 lambda tool: tool["id"],
                 "search_tools_by_name",
                 MAX_PAGE_SIZE["search_tools_by_name"],
-            )
-        assert len(seen) == len(corpus)
-
-    def test_search_tools_by_keywords(self, mock_galaxy_instance):
-        corpus = [huge_tool_entry(i) for i in range(120)]
-        mock_galaxy_instance.tools.get_tool_panel.return_value = [
-            {"id": "sec", "name": "Section", "elems": corpus}
-        ]
-
-        with connected(mock_galaxy_instance):
-            seen = walk_every_page(
-                "search_tools_by_keywords",
-                lambda limit, offset: search_tools_by_keywords_fn(
-                    [CJK_NAME], limit=limit, offset=offset
-                ),
-                lambda r: r.data,
-                lambda tool: tool["id"],
-                "search_tools_by_keywords",
-                MAX_PAGE_SIZE["search_tools_by_keywords"],
             )
         assert len(seen) == len(corpus)
 

@@ -6,7 +6,6 @@ import { listHistoryIdsOp } from "../../src/operations/list-history-ids";
 import { listUserToolsOp } from "../../src/operations/list-user-tools";
 import { listWorkflowsOp } from "../../src/operations/list-workflows";
 import { searchToolsByNameOp } from "../../src/operations/search-tools-by-name";
-import { searchToolsByKeywordsOp } from "../../src/operations/search-tools-by-keywords";
 import { getToolPanelOp } from "../../src/operations/get-tool-panel";
 import { runWithEnvelope } from "../../src/operations/registry";
 import { __setIwcCacheForTest, __resetIwcCacheForTest } from "../../src/iwc-manifest";
@@ -60,21 +59,6 @@ describe("every page fits the output budget", () => {
       label: "search_tools_by_name",
     });
     expect(seen).toHaveLength(corpus.length);
-  });
-
-  it("search_tools_by_keywords", async () => {
-    const panel = hugeToolPanel(1, 300);
-    const seen = await walkEveryPage({
-      op: searchToolsByKeywordsOp as never,
-      ctx: ctxWith(serving(panel)),
-      input: (limit, offset) => ({ keywords: ["ゲノム"], limit, offset }),
-      rows,
-      uncutRows: pagedItems,
-      id: byId,
-      limit: 200,
-      label: "search_tools_by_keywords",
-    });
-    expect(seen).toHaveLength(300);
   });
 
   it("get_tool_panel, listing the sections", async () => {

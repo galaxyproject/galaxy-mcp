@@ -6,9 +6,28 @@
       "method": "GET",
       "path": "/api/tools",
       "query": {},
+      "status": 200,
+      "headers": {},
+      "body": [
+        {
+          "id": "cat1",
+          "name": "Concatenate",
+          "description": ""
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/tools",
+      "query": {
+        "q": "concatenate"
+      },
       "status": 500,
       "headers": {},
-      "bodyText": "{\"err_msg\": \"Uncaught exception in exposed API method:\", \"err_code\": 0}"
+      "body": {
+        "err_msg": "broken",
+        "err_code": 0
+      }
     }
   ]
 }
