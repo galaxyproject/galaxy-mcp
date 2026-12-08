@@ -86,9 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which also reads help text and EDAM terms) finds for the query, in Galaxy's order, so a
   phrase describing the task finds tools too. Each tool is one row, its newest installed
   version (or the version a full versioned ID names), instead of a row per version. The
-  tool whose ID is the query comes first; a one-word query that looks like an ID and is not
-  listed is looked up directly, so hidden tools such as `sort1` are found. When the index
-  fails or finds nothing listed, the tool listing is matched as before.
+  tool whose ID is the query comes first. When the index fails or finds nothing listed, the
+  tool listing is matched as before.
 
 - `search_tools_by_keywords` searches Galaxy's index once per keyword, as Galaxy's own MCP
   server does, and returns the tools found, those whose name or description holds more of

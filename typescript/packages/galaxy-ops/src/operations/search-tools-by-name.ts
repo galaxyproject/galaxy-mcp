@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { GalaxyContext } from "../context";
 import { legacyGet } from "../legacy";
-import { isPySpace, isPyWordChar, pyContains, pyLower, pySplitWhitespace, pyStrip } from "../python-str";
+import { isPyWordChar, pyContains, pyLower, pySplitWhitespace, pyStrip } from "../python-str";
 import { paginate, shrinkPaged, validatePagination, wirePagination, type Paged } from "./pagination";
 import { register, runOperation } from "./registry";
 import type { AnyOperation, InputOf, Operation } from "./types";
@@ -40,20 +40,9 @@ async function run(i: In, ctx: GalaxyContext): Promise<Paged<ToolListItem>> {
   });
   // A 200 carrying something other than a list is Galaxy breaking its contract.
   const tools = Array.isArray(listed) ? listed : [];
-  const matches = rankTools(
-    i.query,
-    tools,
-    await galaxyToolSearch(ctx, i.query),
-    await hiddenToolById(ctx, i.query, tools),
-  );
+  const matches = rankTools(i.query, tools, await galaxyToolSearch(ctx, i.query));
   return paginate(matches, { limit, offset, noun: "tools" });
 }
-
-/** The fields a tool listing row carries; a hidden tool found by its ID is cut down to them. */
-const TOOL_ROW_KEYS = [
-  "model_class", "id", "name", "version", "description", "labels", "edam_operations",
-  "edam_topics", "hidden", "versions", "panel_section_id", "panel_section_name",
-] as const;
 
 /** A tool ID without its version: a Tool Shed GUID loses its last segment. */
 export function toolFamily(toolId: string): string {
@@ -79,7 +68,6 @@ export function rankTools(
   query: string,
   allTools: ToolListItem[],
   galaxyIds: string[],
-  extraRows: ToolListItem[] = [],
 ): ToolListItem[] {
   const queryLower = pyStrip(pyLower(query));
   const newest = new Map<string, ToolListItem>();
@@ -97,7 +85,6 @@ export function rankTools(
   const add = (family: string, row: ToolListItem) => {
     if (!ranked.has(family)) ranked.set(family, row);
   };
-  for (const row of extraRows) add(toolFamily(text(row.id)), row);
   if (queryLower) {
     for (const tool of allTools) {
       const toolId = text(tool.id);
@@ -141,45 +128,6 @@ export async function galaxyToolSearch(ctx: GalaxyContext, query: string): Promi
   } catch {
     return [];
   }
-}
-
-/**
- * The tool a query names by its exact ID when the listing does not show it. Galaxy's listing
- * leaves hidden tools out, so a query that looks like an ID -- one word with a digit, underscore,
- * dot, slash or dash -- and matches no listed tool's ID is looked up directly, as typed and then
- * lowercased. server.py's `_hidden_tool_by_id`.
- */
-async function hiddenToolById(
-  ctx: GalaxyContext,
-  query: string,
-  allTools: ToolListItem[],
-): Promise<ToolListItem[]> {
-  const stripped = pyStrip(query);
-  if (!stripped || [...stripped].some((c) => isPySpace(c.codePointAt(0) ?? 0))) return [];
-  if (!/[0-9_./-]/.test(stripped)) return [];
-  const lowered = pyLower(stripped);
-  for (const tool of allTools) {
-    const toolId = pyLower(text(tool.id));
-    if (lowered === toolId || lowered === shortToolId(toolId) || lowered === toolFamily(toolId)) return [];
-  }
-  for (const candidate of new Set([stripped, lowered])) {
-    let detail: unknown;
-    try {
-      detail = await legacyGet<unknown>(ctx, "/api/tools/{tool_id}", {
-        params: { path: { tool_id: candidate } },
-      });
-    } catch {
-      continue;
-    }
-    if (detail && typeof detail === "object" && !Array.isArray(detail) && (detail as ToolListItem).id) {
-      const row: Record<string, unknown> = {};
-      for (const key of TOOL_ROW_KEYS) {
-        if (key in (detail as object)) row[key] = (detail as Record<string, unknown>)[key];
-      }
-      return [row as ToolListItem];
-    }
-  }
-  return [];
 }
 
 /**

@@ -640,34 +640,6 @@ def cases() -> list[Case]:  # noqa: PLR0915 -- a flat table reads better than he
             ),
         ],
     )
-    # A hidden tool is left out of the listing; a query that looks like an ID is looked
-    # up directly, and the tool comes back as a listing row would.
-    add(
-        "search_tools_by_name",
-        "hidden_tool_by_id",
-        "a hidden tool, absent from the listing, found by its exact ID",
-        {"query": "sort1", "limit": 10, "offset": 0},
-        lambda: search_tools_fn("sort1", limit=10, offset=0),
-        [
-            route("/api/tools", [{"id": "cat1", "name": "Concatenate", "description": ""}]),
-            route("/api/tools", [], query={"q": "sort1"}),
-            route(
-                "/api/tools/sort1",
-                {
-                    "model_class": "Tool",
-                    "id": "sort1",
-                    "name": "Sort",
-                    "version": "1.2.0",
-                    "description": "data in ascending or descending order",
-                    "hidden": True,
-                    "versions": ["1.2.0"],
-                    "panel_section_name": None,
-                    "inputs": [],
-                    "help": "long help text that a listing row does not carry",
-                },
-            ),
-        ],
-    )
     # A server whose search index fails still answers from its listing.
     add(
         "search_tools_by_name",

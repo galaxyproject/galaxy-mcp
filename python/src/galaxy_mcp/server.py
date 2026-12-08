@@ -1764,23 +1764,6 @@ def _word_matches(
     return matches
 
 
-# The fields a tool listing row carries; a hidden tool found by its ID is cut down to them.
-_TOOL_ROW_KEYS = (
-    "model_class",
-    "id",
-    "name",
-    "version",
-    "description",
-    "labels",
-    "edam_operations",
-    "edam_topics",
-    "hidden",
-    "versions",
-    "panel_section_id",
-    "panel_section_name",
-)
-
-
 def _tool_family(tool_id: str) -> str:
     """A tool ID without its version: a Tool Shed GUID loses its last segment.
 
@@ -1800,13 +1783,11 @@ def _rank_tools(
     query: str,
     all_tools: list[dict[str, Any]],
     galaxy_ids: list[str],
-    extra_rows: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """The tools a search returns, one row per tool, in the order of Galaxy's own search.
 
     ``all_tools`` is Galaxy's tool listing, a row per installed version. ``galaxy_ids`` is what
-    Galaxy's search index answered for the query, best first, as versioned IDs. ``extra_rows``
-    are tools found outside the listing (a hidden tool looked up by its ID).
+    Galaxy's search index answered for the query, best first, as versioned IDs.
 
     First come the tools whose ID is the query, case ignored: a full versioned ID returns that
     version, a short or unversioned ID the newest. Then Galaxy's answer, each tool once, as the
@@ -1827,8 +1808,6 @@ def _rank_tools(
             newest[family] = tool
 
     ranked: dict[str, dict[str, Any]] = {}
-    for row in extra_rows or []:
-        ranked.setdefault(_tool_family(str(row.get("id") or "")), row)
     if query_lower:
         for tool in all_tools:
             tool_id = str(tool.get("id") or "")
@@ -1874,35 +1853,6 @@ def _galaxy_tool_search(gi: GalaxyInstance, query: str) -> list[str]:
     return [item for item in found if isinstance(item, str)] if isinstance(found, list) else []
 
 
-def _hidden_tool_by_id(
-    gi: GalaxyInstance, query: str, all_tools: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """The tool a query names by its exact ID when the listing does not show it.
-
-    Galaxy's listing leaves hidden tools out (Sort, sort1, is one on usegalaxy.org), so a
-    query that looks like an ID -- one word with a digit, underscore, dot, slash or dash --
-    and matches no listed tool's ID is looked up directly, as typed and then lowercased.
-    Nothing is looked up for anything else.
-    """
-    query = query.strip()
-    if not query or any(c.isspace() for c in query) or not re.search(r"[0-9_./-]", query):
-        return []
-    lowered = query.lower()
-    for tool in all_tools:
-        tool_id = str(tool.get("id") or "").lower()
-        if lowered in (tool_id, _short_tool_id(tool_id), _tool_family(tool_id)):
-            return []
-    # IDs are case-sensitive, and an agent often capitalises one (Sort1 for sort1).
-    for candidate in dict.fromkeys((query, lowered)):
-        try:
-            detail = gi.tools.show_tool(candidate)
-        except Exception:
-            continue
-        if isinstance(detail, dict) and detail.get("id"):
-            return [{key: detail[key] for key in _TOOL_ROW_KEYS if key in detail}]
-    return []
-
-
 @mcp.tool(tags={"tools", "read", "extended"})
 def search_tools_by_name(query: str, limit: int = 25, offset: int = 0) -> GalaxyResult:
     """
@@ -1912,7 +1862,7 @@ def search_tools_by_name(query: str, limit: int = 25, offset: int = 0) -> Galaxy
     Takes a tool name ("fastqc"), an ID ("tp_head_tool"), or a few words saying what the
     tool does ("select first lines", "convert xlsx to tabular"). Results come from Galaxy's
     own search index, which also reads help text and EDAM terms, in its order; a tool whose
-    ID is the query comes first, hidden tools included. Each tool appears once, as its newest
+    ID is the query comes first. Each tool appears once, as its newest
     installed version (or the version a full versioned ID names); the others are in its
     versions. If Galaxy's search fails or finds nothing, the tool listing is matched instead.
 
@@ -1969,7 +1919,6 @@ def search_tools_by_name(query: str, limit: int = 25, offset: int = 0) -> Galaxy
             query,
             all_tools,
             _galaxy_tool_search(gi, query),
-            _hidden_tool_by_id(gi, query, all_tools),
         )
 
         # Galaxy's tool index has no pagination either, so the window is applied here.

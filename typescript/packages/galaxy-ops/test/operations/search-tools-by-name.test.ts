@@ -54,7 +54,7 @@ describe("search_tools_by_name", () => {
     expect(exact.map((t) => t.id)).toEqual([`${guid}/1.1.0`, "cat1"]);
   });
 
-  it("puts the tool whose ID is the query first and finds a hidden one by ID", async () => {
+  it("puts the tool whose ID is the query first, and looks up no hidden tool", async () => {
     const listing = [
       { id: "tp_sort_header_tool", name: "Sort", description: "like sort1" },
       { id: "cat1", name: "Concatenate", description: "" },
@@ -62,24 +62,16 @@ describe("search_tools_by_name", () => {
     const asked: string[] = [];
     const client = mockClient({
       GET: (path, init) => {
-        asked.push(path === "/api/tools" ? path : `${path}:${init.params.path.tool_id}`);
-        if (path === "/api/tools/{tool_id}") {
-          return init.params.path.tool_id === "sort1"
-            ? { data: { id: "sort1", name: "Sort", hidden: true, inputs: [] }, response: { status: 200 } }
-            : { data: undefined, error: { err_msg: "not found" }, response: { status: 404 } };
-        }
+        asked.push(path);
         return init.params.query.q === undefined
           ? { data: listing, response: { status: 200 } }
-          : { data: [], response: { status: 200 } };
+          : { data: ["tp_sort_header_tool", "cat1"], response: { status: 200 } };
       },
     });
-    const { items } = await searchToolsByName({ query: "Sort1" }, ctxWith(client));
-    expect(items.map((t) => t.id)).toEqual(["sort1", "tp_sort_header_tool"]);
-    expect(items[0]).toEqual({ id: "sort1", name: "Sort", hidden: true });
-    expect(asked).toContain("/api/tools/{tool_id}:Sort1");
-    expect(asked).toContain("/api/tools/{tool_id}:sort1");
-    const { items: listed } = await searchToolsByName({ query: "CAT1" }, ctxWith(client));
-    expect(listed[0]?.id).toBe("cat1");
+    const { items } = await searchToolsByName({ query: "CAT1" }, ctxWith(client));
+    expect(items.map((t) => t.id)).toEqual(["cat1", "tp_sort_header_tool"]);
+    await searchToolsByName({ query: "sort1" }, ctxWith(client));
+    expect(asked.every((path) => path === "/api/tools")).toBe(true);
   });
 
   it("falls back on the listing when Galaxy's search fails", async () => {

@@ -81,13 +81,6 @@ class TestRankTools:
         ranked = _rank_tools(f"{GUID}/1.1.0", listing, ["cat1", f"{GUID}/9.3"])
         assert ids(ranked) == [f"{GUID}/1.1.0", "cat1"]
 
-    def test_a_hidden_tool_found_by_id_comes_first(self):
-        hidden = tool("sort1", "Sort")
-        assert ids(_rank_tools("sort1", [tool("cat1", "Concatenate")], ["cat1"], [hidden])) == [
-            "sort1",
-            "cat1",
-        ]
-
     def test_without_galaxy_the_listing_is_matched_in_its_order(self):
         listing = [
             tool("count1", "Count", "occurrences of each record"),
@@ -140,25 +133,9 @@ class TestSearchToolsByName:
 
         assert ids(search_tools_fn("concatenate").data) == ["cat1"]
 
-    def test_hidden_tool_found_by_id_capitalised(self, connected):
-        connected.tools.get_tools.return_value = [tool("cat1", "Concatenate")]
-        galaxy_answers(connected, [])
-        connected.tools.show_tool.side_effect = lambda tool_id: (
-            {"id": "sort1", "name": "Sort", "hidden": True, "inputs": [], "help": "..."}
-            if tool_id == "sort1"
-            else (_ for _ in ()).throw(RuntimeError("404"))
-        )
-
-        result = search_tools_fn("Sort1")
-
-        assert result.data == [{"id": "sort1", "name": "Sort", "hidden": True}]
-        assert [c.args[0] for c in connected.tools.show_tool.call_args_list] == ["Sort1", "sort1"]
-
-    @pytest.mark.parametrize("query", ["sort", "sort rows", "cat1"])
-    def test_no_lookup_for_words_or_listed_ids(self, connected, query):
+    def test_hidden_tools_are_not_looked_up(self, connected):
         connected.tools.get_tools.return_value = [tool("cat1", "Concatenate")]
         galaxy_answers(connected, [])
 
-        search_tools_fn(query)
-
+        assert search_tools_fn("sort1").data == []
         connected.tools.show_tool.assert_not_called()
