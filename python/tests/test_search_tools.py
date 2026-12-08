@@ -81,24 +81,25 @@ class TestRankTools:
         ranked = _rank_tools(f"{GUID}/1.1.0", listing, ["cat1", f"{GUID}/9.3"])
         assert ids(ranked) == [f"{GUID}/1.1.0", "cat1"]
 
-    def test_without_galaxy_the_listing_is_matched_in_its_order(self):
+    def test_when_galaxy_search_fails_the_listing_is_matched_in_its_order(self):
         listing = [
             tool("count1", "Count", "occurrences of each record"),
             tool("cat1", "Concatenate", "count occurrences, then join"),
             tool("grep1", "Select", "matching lines, and count them"),
         ]
         # The substring match first, then the tool holding every word.
-        assert ids(_rank_tools("count occurrences", listing, [])) == ["cat1", "count1"]
-        # Galaxy answering only tools the listing does not hold counts as no answer.
-        assert ids(_rank_tools("count occurrences", listing, ["gone1"])) == ["cat1", "count1"]
+        assert ids(_rank_tools("count occurrences", listing, None)) == ["cat1", "count1"]
+        # Galaxy finding nothing, or only tools the listing does not hold, is an answer.
+        assert _rank_tools("count occurrences", listing, []) == []
+        assert _rank_tools("count occurrences", listing, ["gone1"]) == []
 
     def test_every_substring_match_is_still_returned(self):
         listing = [tool(f"t{i}", f"Matchable {i}", "x") for i in range(30)]
-        assert len(_rank_tools("atchab", listing, [])) == 30
+        assert len(_rank_tools("atchab", listing, None)) == 30
 
     def test_rows_without_an_id_are_skipped(self):
         listing = [{"name": "Concatenate"}, tool("cat1", "Concatenate")]
-        assert ids(_rank_tools("concatenate", listing, [])) == ["cat1"]
+        assert ids(_rank_tools("concatenate", listing, None)) == ["cat1"]
         assert ids(_rank_tools("concatenate", listing, ["cat1"])) == ["cat1"]
 
 
@@ -120,12 +121,24 @@ class TestSearchToolsByName:
             f"{connected.url}/tools", params={"q": "first lines of a file"}
         )
 
-    def test_an_empty_query_is_not_sent_to_galaxy_search(self, connected):
+    def test_an_empty_query_finds_nothing_and_is_not_sent(self, connected):
         connected.tools.get_tools.return_value = [tool("cat1", "Concatenate")]
         galaxy_answers(connected, ["cat1"])
 
-        assert ids(search_tools_fn("  ").data) == ["cat1"]
+        assert search_tools_fn("  ").data == []
         connected.make_get_request.assert_not_called()
+
+    def test_galaxy_finding_nothing_is_not_matched_in_the_listing(self, connected):
+        connected.tools.get_tools.return_value = [tool("cat1", "Concatenate")]
+        galaxy_answers(connected, [])
+
+        assert search_tools_fn("concatenate").data == []
+
+    def test_an_answer_that_is_no_list_of_ids_counts_as_a_failure(self, connected):
+        connected.tools.get_tools.return_value = [tool("cat1", "Concatenate")]
+        galaxy_answers(connected, [{"id": "cat1"}])
+
+        assert ids(search_tools_fn("concatenate").data) == ["cat1"]
 
     def test_a_failing_galaxy_search_leaves_the_listing(self, connected):
         connected.tools.get_tools.return_value = [tool("cat1", "Concatenate")]

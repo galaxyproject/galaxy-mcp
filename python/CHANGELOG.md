@@ -86,8 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which also reads help text and EDAM terms) finds for the query, in Galaxy's order, so a
   phrase describing the task finds tools too. Each tool is one row, its newest installed
   version (or the version a full versioned ID names), instead of a row per version. The
-  tool whose ID is the query comes first. When the index fails or finds nothing listed, the
-  tool listing is matched as before.
+  tool whose ID is the query comes first. When the index request fails, the tool listing is
+  matched as before.
 
 - `search_tools_by_keywords` searches Galaxy's index once per keyword, as Galaxy's own MCP
   server does, and returns the tools found, those whose name or description holds more of
@@ -126,8 +126,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `search_tools_by_name`, when it matches the tool listing (Galaxy's search index failed
-  or found nothing), also returns, after its substring matches, the tools whose name, ID
+- `search_tools_by_name`, when it matches the tool listing (Galaxy's search index
+  failed), also returns, after its substring matches, the tools whose name, ID
   and description hold every word of the query between them. A phrase that is no
   substring of any one of them, such as `count occurrences` for Count ("occurrences of
   each record"), found nothing. Punctuation around a word is ignored; a query with a

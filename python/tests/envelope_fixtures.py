@@ -507,9 +507,10 @@ def cases() -> list[Case]:  # noqa: PLR0915 -- a flat table reads better than he
     )
 
     # "count occurrences" is a substring of one tool's description and of no field of
-    # Count, whose name and description hold the two words between them. With no answer
-    # from Galaxy's search the listing is matched: the substring match comes first, the
-    # word match after it, and a tool holding only one of the words stays out.
+    # Count, whose name and description hold the two words between them. Galaxy's search
+    # answers here with no list of IDs, which counts as a failure, so the listing is
+    # matched: the substring match comes first, the word match after it, and a tool
+    # holding only one of the words stays out.
     add(
         "search_tools_by_name",
         "every_word",

@@ -25,7 +25,7 @@ describe("search_tools_by_name", () => {
         asked.push(init.params.query);
         return init.params.query.q === undefined
           ? { data: TOOLS, response: { status: 200 } }
-          : { data: [], response: { status: 200 } };
+          : { data: ["fastqc_tool"], response: { status: 200 } };
       },
     });
     const { items: out } = await searchToolsByName({ query: "fastqc" }, ctxWith(client));
@@ -72,6 +72,17 @@ describe("search_tools_by_name", () => {
     expect(items.map((t) => t.id)).toEqual(["cat1", "tp_sort_header_tool"]);
     await searchToolsByName({ query: "sort1" }, ctxWith(client));
     expect(asked.every((path) => path === "/api/tools")).toBe(true);
+  });
+
+  it("returns nothing when Galaxy's search finds nothing, without matching the listing", async () => {
+    const client = mockClient({
+      GET: (_path, init) =>
+        init.params.query.q === undefined
+          ? { data: TOOLS, response: { status: 200 } }
+          : { data: [], response: { status: 200 } },
+    });
+    const { items } = await searchToolsByName({ query: "concatenate" }, ctxWith(client));
+    expect(items).toEqual([]);
   });
 
   it("falls back on the listing when Galaxy's search fails", async () => {

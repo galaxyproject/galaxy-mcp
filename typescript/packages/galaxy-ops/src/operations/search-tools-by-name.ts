@@ -61,13 +61,13 @@ const text = (value: unknown): string => (typeof value === "string" ? value : ""
  * The tools a search returns, one row per tool, in the order of Galaxy's own search. server.py's
  * `_rank_tools`, step for step; its docstring is the specification. In short: the tools whose ID
  * is the query come first (a full versioned ID names that version, a short or unversioned one the
- * newest), then Galaxy's answer, each tool once as its newest listed version; when Galaxy
- * answers nothing listed, the listing's substring and every-word matches take its place.
+ * newest), then Galaxy's answer, each tool once as its newest listed version; when Galaxy's
+ * search failed (`galaxyIds` null), the listing's substring and every-word matches take its place.
  */
 export function rankTools(
   query: string,
   allTools: ToolListItem[],
-  galaxyIds: string[],
+  galaxyIds: string[] | null,
 ): ToolListItem[] {
   const queryLower = pyStrip(pyLower(query));
   const newest = new Map<string, ToolListItem>();
@@ -97,8 +97,10 @@ export function rankTools(
     }
   }
 
-  let found = galaxyIds.map(toolFamily).filter((family) => newest.has(family));
-  if (found.length === 0) {
+  let found: string[];
+  if (galaxyIds !== null) {
+    found = galaxyIds.map(toolFamily);
+  } else {
     const listed = allTools.filter(
       (tool) =>
         pyContains(pyLower(text(tool.name)), queryLower) ||
@@ -117,17 +119,19 @@ export function rankTools(
 
 /**
  * The tool IDs Galaxy's own search index returns for a query, best first. GET /api/tools?q=
- * searches names, descriptions, help text and EDAM terms. A server whose search fails answers
- * nothing here, and the search falls back on the listing alone; an empty query is not sent.
+ * searches names, descriptions, help text and EDAM terms. Null when the search fails or answers
+ * with something other than a list of IDs, and the search then falls back on the listing. An
+ * empty query is not sent and finds nothing, as in Galaxy. server.py's `_galaxy_tool_search`.
  */
-export async function galaxyToolSearch(ctx: GalaxyContext, query: string): Promise<string[]> {
+export async function galaxyToolSearch(ctx: GalaxyContext, query: string): Promise<string[] | null> {
   if (!pyStrip(query)) return [];
+  let found: unknown;
   try {
-    const found = await legacyGet<unknown>(ctx, "/api/tools", { params: { query: { q: query } } });
-    return Array.isArray(found) ? found.filter((item): item is string => typeof item === "string") : [];
+    found = await legacyGet<unknown>(ctx, "/api/tools", { params: { query: { q: query } } });
   } catch {
-    return [];
+    return null;
   }
+  return Array.isArray(found) && found.every((item) => typeof item === "string") ? (found as string[]) : null;
 }
 
 /**

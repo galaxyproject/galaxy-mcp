@@ -11,7 +11,7 @@ entry covers all three; where something only affects one surface, it says which.
 `search_tools_by_name` returns what Galaxy's own search index (`GET /api/tools?q=`) finds, in
 Galaxy's order, one row per tool (its newest installed version, or the version a full versioned ID
 names) instead of a row per version. The tool whose ID is the query comes first. When the index
-fails or finds nothing listed, the tool listing is matched as before. The same change as the Python
+request fails, the tool listing is matched as before. The same change as the Python
 server's, held to the same golden envelopes.
 
 `search_tools_by_keywords` searches Galaxy's index once per keyword, as Galaxy's own MCP server does,

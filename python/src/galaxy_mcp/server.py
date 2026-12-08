@@ -1782,19 +1782,20 @@ def _short_tool_id(tool_id: str) -> str:
 def _rank_tools(
     query: str,
     all_tools: list[dict[str, Any]],
-    galaxy_ids: list[str],
+    galaxy_ids: list[str] | None,
 ) -> list[dict[str, Any]]:
     """The tools a search returns, one row per tool, in the order of Galaxy's own search.
 
     ``all_tools`` is Galaxy's tool listing, a row per installed version. ``galaxy_ids`` is what
-    Galaxy's search index answered for the query, best first, as versioned IDs.
+    Galaxy's search index answered for the query, best first, as versioned IDs, or None when
+    the search failed.
 
     First come the tools whose ID is the query, case ignored: a full versioned ID returns that
     version, a short or unversioned ID the newest. Then Galaxy's answer, each tool once, as the
     listing row whose version is the last of its ``versions``; IDs the listing does not hold are
-    dropped. When Galaxy answers nothing usable (its search failed or found nothing listed), the
-    listing's own matches take its place, in listing order: the query as a substring of a
-    tool's name, ID or description, or every word of it held across them.
+    dropped. When Galaxy's search failed, the listing's own matches take its place, in listing
+    order: the query as a substring of a tool's name, ID or description, or every word of it
+    held across them.
     """
     query_lower = query.lower().strip()
     newest: dict[str, dict[str, Any]] = {}
@@ -1817,8 +1818,9 @@ def _rank_tools(
             if query_lower in (_short_tool_id(str(tool["id"])).lower(), family.lower()):
                 ranked.setdefault(family, tool)
 
-    found = [family for family in map(_tool_family, galaxy_ids) if family in newest]
-    if not found:
+    if galaxy_ids is not None:
+        found = [_tool_family(galaxy_id) for galaxy_id in galaxy_ids]
+    else:
         listed = [
             tool
             for tool in all_tools
@@ -1834,12 +1836,13 @@ def _rank_tools(
     return list(ranked.values())
 
 
-def _galaxy_tool_search(gi: GalaxyInstance, query: str) -> list[str]:
+def _galaxy_tool_search(gi: GalaxyInstance, query: str) -> list[str] | None:
     """The tool IDs Galaxy's own search index returns for a query, best first.
 
     GET /api/tools?q= searches names, descriptions, help text and EDAM terms; bioblend has
-    no wrapper for it. A server whose search fails answers nothing here, and the search
-    falls back on the listing alone; an empty query is not sent.
+    no wrapper for it. None when the search fails or answers with something other than a
+    list of IDs, and the search then falls back on the listing. An empty query is not sent
+    and finds nothing, as in Galaxy.
     """
     if not query.strip():
         return []
@@ -1849,8 +1852,10 @@ def _galaxy_tool_search(gi: GalaxyInstance, query: str) -> list[str]:
         found = response.json()
     except Exception as e:
         logger.debug("Galaxy tool search failed for %r: %s", query, e)
-        return []
-    return [item for item in found if isinstance(item, str)] if isinstance(found, list) else []
+        return None
+    if not isinstance(found, list) or not all(isinstance(item, str) for item in found):
+        return None
+    return found
 
 
 @mcp.tool(tags={"tools", "read", "extended"})
@@ -1864,7 +1869,7 @@ def search_tools_by_name(query: str, limit: int = 25, offset: int = 0) -> Galaxy
     own search index, which also reads help text and EDAM terms, in its order; a tool whose
     ID is the query comes first. Each tool appears once, as its newest
     installed version (or the version a full versioned ID names); the others are in its
-    versions. If Galaxy's search fails or finds nothing, the tool listing is matched instead.
+    versions. If Galaxy's search fails, the tool listing is matched instead.
 
     Results are paginated. pagination.total_items is how many tools matched in total;
     pagination.next_offset is where the next page starts (None on the last page).

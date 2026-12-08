@@ -259,7 +259,7 @@
     },
     {
       "id": "tools.search_name.substring",
-      "note": "The search finds the built-ins it should, pages consistently, and a query neither Galaxy's search index nor the listing matches is a successful empty page.",
+      "note": "The search finds the built-ins it should, pages consistently, and a query Galaxy's search index does not match is a successful empty page.",
       "ports": ["TestRealToolOperations::test_search_tools_by_name"],
       "requires": {"tools": ["upload1", "cat1"]},
       "steps": [
