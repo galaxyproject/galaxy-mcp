@@ -11,7 +11,7 @@ import {
 } from "../src/errors";
 
 describe("error classification", () => {
-  it("maps 401/403/429 -> auth, 404 -> not found, all other 4xx -> validation", () => {
+  it("maps 401/403 -> auth, 404 -> not found, 408/429 -> connection, all other 4xx -> validation", () => {
     expect(classifyHttp(400, undefined)).toBeInstanceOf(GalaxyValidationError);
     expect(classifyHttp(401, undefined)).toBeInstanceOf(GalaxyAuthError);
     expect(classifyHttp(403, undefined)).toBeInstanceOf(GalaxyAuthError);
