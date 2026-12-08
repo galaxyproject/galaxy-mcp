@@ -1,0 +1,38 @@
+{
+  "data": [
+    {
+      "id": "csv2tab",
+      "name": "Convert",
+      "description": "csv to tabular",
+      "versions": [
+        "1.0"
+      ]
+    },
+    {
+      "id": "csv_tool",
+      "name": "CSV Parser",
+      "description": "",
+      "versions": []
+    },
+    {
+      "id": "tab_tool",
+      "name": "Tabular sort",
+      "description": "",
+      "versions": []
+    }
+  ],
+  "success": true,
+  "message": "Found 3 tools matching keywords: csv, tabular, returning 3",
+  "count": 3,
+  "pagination": {
+    "total_items": 3,
+    "returned_items": 3,
+    "limit": 10,
+    "offset": 0,
+    "has_next": false,
+    "has_previous": false,
+    "next_offset": null,
+    "previous_offset": null,
+    "helper_text": "Showing 3 of 3 tools (offset 0). This is the last page."
+  }
+}

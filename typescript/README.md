@@ -384,6 +384,7 @@ exit code comes from (see [Output and exit codes](#output-and-exit-codes)). A Ty
 | Operation | What it does |
 | --- | --- |
 | `search_tools_by_name` | Search tools by name, ID or a phrase describing the task through Galaxy's search index, one row per tool |
+| `search_tools_by_keywords` | Search Galaxy's index once per keyword, tools holding more of the keywords first |
 | `get_tool_details` | A tool's metadata by id (name, version, description); `--tool-version` describes one installed version and is refused if Galaxy answers with another |
 | `get_tool_panel` | The tool panel's sections with their tool counts; name one with `--section-id` to list its tools |
 | `get_tool_citations` | Citations for a tool by id |

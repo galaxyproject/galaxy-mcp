@@ -7,6 +7,7 @@ import { getJobLogsOp } from "../../src/operations/get-job-logs";
 import { listUserToolsOp } from "../../src/operations/list-user-tools";
 import { listWorkflowsOp, listWorkflows } from "../../src/operations/list-workflows";
 import { searchToolsByNameOp } from "../../src/operations/search-tools-by-name";
+import { searchToolsByKeywordsOp } from "../../src/operations/search-tools-by-keywords";
 import { getToolPanelOp, getToolPanel } from "../../src/operations/get-tool-panel";
 import { getCollectionDetailsOp } from "../../src/operations/get-collection-details";
 import { getWorkflowDetailsOp } from "../../src/operations/get-workflow-details";
@@ -59,6 +60,7 @@ const integerInputs: Array<[string, { safeParse(v: unknown): { success: boolean 
   ["list_workflows.limit", listWorkflowsOp.input.limit],
   ["search_tools_by_name.limit", searchToolsByNameOp.input.limit],
   ["search_tools_by_name.offset", searchToolsByNameOp.input.offset],
+  ["search_tools_by_keywords.limit", searchToolsByKeywordsOp.input.limit],
   ["get_tool_panel.limit", getToolPanelOp.input.limit],
   ["get_iwc_workflows.limit", getIwcWorkflowsOp.input.limit],
   ["search_iwc_workflows.limit", searchIwcWorkflowsOp.input.limit],

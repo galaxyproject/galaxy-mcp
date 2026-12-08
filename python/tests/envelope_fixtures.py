@@ -92,6 +92,7 @@ from .test_helpers import (
     run_tool_fn,
     run_user_tool_fn,
     search_iwc_workflows_fn,
+    search_tools_by_keywords_fn,
     search_tools_fn,
     update_history_fn,
     update_page_fn,
@@ -682,6 +683,65 @@ def cases() -> list[Case]:  # noqa: PLR0915 -- a flat table reads better than he
                 query={"q": "concatenate"},
                 status=500,
             ),
+        ],
+    )
+
+    # -- search_tools_by_keywords -------------------------------------------
+    # Galaxy's search finds all 30 listed tools for the keyword, in reverse listing order,
+    # and that order comes back: every tool holds the keyword, so none moves ahead.
+    keyword_routes = [
+        route("/api/tools", tool_rows(30)),
+        route("/api/tools", [f"tool{i}" for i in reversed(range(30))], query={"q": "matchable"}),
+    ]
+    add(
+        "search_tools_by_keywords",
+        "full_page",
+        "a full page of keyword matches, in Galaxy's order",
+        {"keywords": ["matchable"], "limit": 10, "offset": 0},
+        lambda: search_tools_by_keywords_fn(["matchable"], limit=10, offset=0),
+        keyword_routes,
+    )
+    add(
+        "search_tools_by_keywords",
+        "last_short_page",
+        "the last page of keyword matches",
+        {"keywords": ["matchable"], "limit": 20, "offset": 20},
+        lambda: search_tools_by_keywords_fn(["matchable"], limit=20, offset=20),
+        keyword_routes,
+    )
+    add(
+        "search_tools_by_keywords",
+        "past_the_end",
+        "an offset past the last keyword match",
+        {"keywords": ["matchable"], "limit": 10, "offset": 300},
+        lambda: search_tools_by_keywords_fn(["matchable"], limit=10, offset=300),
+        keyword_routes,
+    )
+    # Each keyword is one search. A tool either search finds comes back once, and the
+    # one whose name or description holds both keywords comes first; the sentence
+    # lists the keywords in the order they were given.
+    add(
+        "search_tools_by_keywords",
+        "two_keywords",
+        "two searches merged, the tool holding both keywords first",
+        {"keywords": ["csv", "tabular"], "limit": 10, "offset": 0},
+        lambda: search_tools_by_keywords_fn(["csv", "tabular"], limit=10, offset=0),
+        [
+            route(
+                "/api/tools",
+                [
+                    {"id": "csv_tool", "name": "CSV Parser", "description": "", "versions": []},
+                    {"id": "tab_tool", "name": "Tabular sort", "description": "", "versions": []},
+                    {
+                        "id": "csv2tab",
+                        "name": "Convert",
+                        "description": "csv to tabular",
+                        "versions": ["1.0"],
+                    },
+                ],
+            ),
+            route("/api/tools", ["csv_tool", "csv2tab"], query={"q": "csv"}),
+            route("/api/tools", ["tab_tool", "csv2tab"], query={"q": "tabular"}),
         ],
     )
 
@@ -4658,6 +4718,13 @@ def http_failure_cases(add: AddFailure) -> None:
 
 def more_http_failure_cases(add: AddFailure) -> None:
     """The rest of the tools' refused requests, one shape each."""
+    add(
+        "search_tools_by_keywords",
+        "server_error",
+        "its own sentence over the listing fetch",
+        {"keywords": ["align"]},
+        [fail("/api/tools", 500, BROKEN)],
+    )
     add(
         "get_tool_input_template",
         "not_found",

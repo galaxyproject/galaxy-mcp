@@ -370,6 +370,7 @@ const EXIT_CODES: Record<string, number> = {
   "list_user_tools/server_error": 69,
   "recommend_iwc_workflows/manifest_refused": 69,
   "search_iwc_workflows/manifest_refused": 69,
+  "search_tools_by_keywords/server_error": 69,
   "update_history/refused_by_galaxy": 69,
   // EX_PROTOCOL 76 -- version: the server is too old and nothing was sent
   "create_page/galaxy_too_old": 76,

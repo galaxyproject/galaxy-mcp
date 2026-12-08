@@ -312,6 +312,7 @@ MAX_PAGE_SIZE = {
     "list_workflows": 200,
     "recommend_iwc_workflows": 25,
     "search_iwc_workflows": 100,
+    "search_tools_by_keywords": 200,
     "search_tools_by_name": 100,
 }
 
@@ -1154,8 +1155,8 @@ Two kinds of "tool" exist here and are easy to confuse:
   `run_tool`, `get_histories`, `invoke_workflow`. They appear in tools/list.
 - Galaxy tools (FastQC, Trimmomatic, Bowtie2, ...) are bioinformatics programs
   inside a Galaxy instance. They are NOT in the MCP tools/list. Find them with
-  the MCP tool `search_tools_by_name` (which queries the connected Galaxy's
-  tool catalog), then execute via
+  the MCP tools `search_tools_by_name` or `search_tools_by_keywords` (which
+  query the connected Galaxy's tool catalog), then execute via
   `run_tool(history_id, tool_id, inputs)`.
 
 For curated multi-step analyses, prefer `search_iwc_workflows` to find a
@@ -1989,6 +1990,74 @@ def search_tools_by_name(query: str, limit: int = 25, offset: int = 0) -> Galaxy
         )
     except Exception as e:
         raise ValueError(format_error("Search tools", e, {"query": query})) from e
+
+
+@mcp.tool(tags={"tools", "read", "extended"})
+def search_tools_by_keywords(keywords: list[str], limit: int = 50, offset: int = 0) -> GalaxyResult:
+    """
+    Search Galaxy tools by several keywords at once, as Galaxy's own MCP server does.
+
+    Each keyword is searched for on its own, as search_tools_by_name searches a query:
+    through Galaxy's search index, which reads names, descriptions, help text and EDAM
+    terms. The tools found by any keyword come back once each, those whose name or
+    description holds more of the keywords first, otherwise in the order they were found.
+    Results are paginated: pagination.total_items is the full match count,
+    pagination.next_offset is where the next page starts.
+
+    For one name, ID or phrase, use search_tools_by_name.
+
+    Args:
+        keywords (list[str]): Keywords or short phrases describing what you're looking for,
+            e.g., ["rna", "alignment"] or ["csv", "convert"].
+        limit: Maximum tools to return per page (default 50, max 200). A page is
+               also cut short when it would not fit the output budget.
+        offset: Skip this many matches (default 0). Pass pagination.next_offset for
+            the following page.
+
+    Returns:
+        GalaxyResult with this page of tools in data, the page size in count, and the
+        total match count in pagination.total_items
+    """
+    _validate_pagination(limit, offset, max_limit=MAX_PAGE_SIZE["search_tools_by_keywords"])
+
+    state = ensure_connected()
+    gi: GalaxyInstance = state["gi"]
+
+    try:
+        all_tools = gi.tools.get_tools()
+        found: dict[str, dict[str, Any]] = {}
+        for keyword in keywords:
+            if not keyword.strip():
+                continue
+            for tool in _rank_tools(keyword, all_tools, _galaxy_tool_search(gi, keyword)):
+                found.setdefault(_tool_family(str(tool["id"])), tool)
+        keywords_lower = [k.lower() for k in keywords if k.strip()]
+
+        def held(tool: dict[str, Any]) -> int:
+            name = (tool.get("name") or "").lower()
+            description = (tool.get("description") or "").lower()
+            return sum(kw in name or kw in description for kw in keywords_lower)
+
+        slim_tools = [_slim_tool(tool) for tool in sorted(found.values(), key=lambda t: -held(t))]
+
+        return _budgeted_page(
+            slim_tools,
+            limit=limit,
+            offset=offset,
+            noun="tools",
+            build=lambda page, pagination: GalaxyResult(
+                data=page,
+                success=True,
+                message=(
+                    f"Found {len(slim_tools)} tools matching keywords: "
+                    f"{', '.join(keywords)}, returning {len(page)}"
+                ),
+                count=len(page),
+                pagination=pagination,
+            ),
+        )
+    except Exception as e:
+        raise ValueError(f"Failed to search tools by keywords: {str(e)}") from e
 
 
 @mcp.tool(tags={"tools", "read", "extended"})

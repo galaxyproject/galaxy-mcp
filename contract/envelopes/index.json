@@ -1,8 +1,8 @@
 {
   "$comment": "Generated golden envelopes from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `input` is spelled in the server's own parameter names, which is what the MCP wire takes. A case whose `outcome` is \"failure\" pins the tool result a failed call answers with instead of an envelope.",
   "source": "python/src/galaxy_mcp/server.py",
-  "caseCount": 301,
-  "failureCaseCount": 106,
+  "caseCount": 306,
+  "failureCaseCount": 107,
   "cases": [
     {
       "tool": "search_tools_by_name",
@@ -159,6 +159,67 @@
       },
       "envelope": "search_tools_by_name/galaxy_search_fails.json",
       "replies": "search_tools_by_name/galaxy_search_fails.galaxy.json"
+    },
+    {
+      "tool": "search_tools_by_keywords",
+      "case": "full_page",
+      "note": "a full page of keyword matches, in Galaxy's order",
+      "outcome": "success",
+      "input": {
+        "keywords": [
+          "matchable"
+        ],
+        "limit": 10,
+        "offset": 0
+      },
+      "envelope": "search_tools_by_keywords/full_page.json",
+      "replies": "search_tools_by_keywords/full_page.galaxy.json"
+    },
+    {
+      "tool": "search_tools_by_keywords",
+      "case": "last_short_page",
+      "note": "the last page of keyword matches",
+      "outcome": "success",
+      "input": {
+        "keywords": [
+          "matchable"
+        ],
+        "limit": 20,
+        "offset": 20
+      },
+      "envelope": "search_tools_by_keywords/last_short_page.json",
+      "replies": "search_tools_by_keywords/full_page.galaxy.json"
+    },
+    {
+      "tool": "search_tools_by_keywords",
+      "case": "past_the_end",
+      "note": "an offset past the last keyword match",
+      "outcome": "success",
+      "input": {
+        "keywords": [
+          "matchable"
+        ],
+        "limit": 10,
+        "offset": 300
+      },
+      "envelope": "search_tools_by_keywords/past_the_end.json",
+      "replies": "search_tools_by_keywords/full_page.galaxy.json"
+    },
+    {
+      "tool": "search_tools_by_keywords",
+      "case": "two_keywords",
+      "note": "two searches merged, the tool holding both keywords first",
+      "outcome": "success",
+      "input": {
+        "keywords": [
+          "csv",
+          "tabular"
+        ],
+        "limit": 10,
+        "offset": 0
+      },
+      "envelope": "search_tools_by_keywords/two_keywords.json",
+      "replies": "search_tools_by_keywords/two_keywords.galaxy.json"
     },
     {
       "tool": "get_tool_panel",
@@ -2700,6 +2761,19 @@
       "input": {},
       "envelope": "get_invocations/error_body_under_a_200.json",
       "replies": "get_invocations/error_body_under_a_200.galaxy.json"
+    },
+    {
+      "tool": "search_tools_by_keywords",
+      "case": "server_error",
+      "note": "its own sentence over the listing fetch",
+      "outcome": "failure",
+      "input": {
+        "keywords": [
+          "align"
+        ]
+      },
+      "envelope": "search_tools_by_keywords/server_error.json",
+      "replies": "search_tools_by_keywords/server_error.galaxy.json"
     },
     {
       "tool": "get_tool_input_template",

@@ -72,7 +72,7 @@
     },
     "ratchet": {
       "$comment": "The same down-only counter as above, counted over this section's rows alone. It starts at the number the first run found, because nobody had compared the two surfaces before this one: every row is a difference somebody now has to rule on, and the way the number comes down is a tool changing on one side or somebody reading a row and giving it a reviewed status.",
-      "unreviewedGaps": 54
+      "unreviewedGaps": 56
     },
     "divergences": [
       {
@@ -557,11 +557,19 @@
       },
       {
         "tool": "search_tools_by_keywords",
-        "param": null,
-        "kind": "missing-py-tool",
-        "observed": "builtin=write (mcp default) params=[keywords type=array&items<string> required=true default=none]",
-        "status": "intentional",
-        "reason": "Only Galaxy's. Ours was removed: search_tools_by_name takes several words, asks Galaxy's search index as Galaxy's does, and ranks the matches; the keyword search fetched every unmatched tool's details to compare input formats, about 2,400 requests a call on usegalaxy.org."
+        "param": "limit",
+        "kind": "missing-builtin-param",
+        "observed": "python=type=integer required=false default=50",
+        "status": "unreviewed-gap",
+        "reason": "Ours pages the matches; Galaxy's returns them all."
+      },
+      {
+        "tool": "search_tools_by_keywords",
+        "param": "offset",
+        "kind": "missing-builtin-param",
+        "observed": "python=type=integer required=false default=0",
+        "status": "unreviewed-gap",
+        "reason": "The other half of that window; Galaxy's has none."
       },
       {
         "tool": "search_tools_by_name",

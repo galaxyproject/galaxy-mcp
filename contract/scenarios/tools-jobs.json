@@ -7,6 +7,7 @@
     "get_user",
     "get_tool_panel",
     "search_tools_by_name",
+    "search_tools_by_keywords",
     "get_tool_details",
     "get_tool_input_template",
     "get_tool_run_examples",
@@ -335,6 +336,64 @@
         {
           "call": "search_tools_by_name",
           "args": {"limit": 5},
+          "outcome": "failure",
+          "expect": [{"path": "failure.kind", "equals": "arguments"}]
+        }
+      ]
+    },
+    {
+      "id": "tools.search_keywords.match",
+      "note": "Keyword search asks Galaxy's search index once per keyword and returns the tools found, those whose name or description holds more of the keywords first, so the same page comes back from both servers.",
+      "requires": {"tools": ["cat1"]},
+      "steps": [
+        {
+          "call": "search_tools_by_keywords",
+          "args": {"keywords": ["Concatenate"]},
+          "expect": [
+            {"path": "data", "has_item": {"id": "cat1"}},
+            {"path": "data", "each": [
+              {"path": "", "keys_equal": ["id", "name", "description", "versions"]}
+            ]},
+            {"path": "message", "matches": "^Found \\d+ tools matching keywords: Concatenate, returning \\d+$"}
+          ],
+          "parity": "exact"
+        },
+        {
+          "call": "search_tools_by_keywords",
+          "args": {"keywords": ["tabular", "maf"], "limit": 5, "offset": 2},
+          "expect": [
+            {"path": "count", "equals": 5},
+            {"path": "pagination.offset", "equals": 2},
+            {"path": "pagination.has_next", "equals": true},
+            {"path": "pagination.total_items", "gt": 7},
+            {"path": "message", "matches": "^Found \\d+ tools matching keywords: tabular, maf, returning 5$"}
+          ],
+          "parity": "exact"
+        },
+        {
+          "call": "search_tools_by_keywords",
+          "args": {"keywords": ["zzqxwvjq"]},
+          "expect": [
+            {"path": "data", "equals": []},
+            {"path": "count", "equals": 0}
+          ],
+          "parity": "exact"
+        }
+      ]
+    },
+    {
+      "id": "tools.search_keywords.refusals",
+      "note": "Window checks run before Galaxy is asked; keywords must be a list of strings.",
+      "steps": [
+        {
+          "call": "search_tools_by_keywords",
+          "args": {"keywords": ["cat"], "limit": 201},
+          "outcome": "failure",
+          "expect": [{"path": "failure.sentence", "equals": "limit must be at most 200 (got 201); request 200 or fewer and use offset to page through the rest"}]
+        },
+        {
+          "call": "search_tools_by_keywords",
+          "args": {"keywords": "cat"},
           "outcome": "failure",
           "expect": [{"path": "failure.kind", "equals": "arguments"}]
         }

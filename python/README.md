@@ -280,6 +280,7 @@ editable markdown, which is what it is for.
 ### Galaxy tools
 
 - `search_tools_by_name`: Find tools by name, ID or a few words describing the task, through Galaxy's own search index and in its order, one row per tool; 25 per page
+- `search_tools_by_keywords`: Search Galaxy's index once per keyword, tools whose name or description holds more of the keywords first; 50 per page
 - `get_tool_details`: A tool's metadata, optionally including its full input schema; pass `tool_version` to describe one installed version, refused if Galaxy answers with another
 - `get_tool_panel`: Browse the tool panel one level at a time -- the sections and their sizes, or one section's tools with `section_id`. The whole panel is megabytes on a production server, so it is never returned whole; 100 entries per page
 - `get_tool_citations`: How to cite a tool

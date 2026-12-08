@@ -9,9 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
-- `search_tools_by_keywords` is removed. `search_tools_by_name` takes several words now;
-  the keyword search also compared input formats by fetching the details of every tool
-  that did not match by name, about 2,400 requests a call on usegalaxy.org.
 - Python 3.10 is no longer supported; galaxy-mcp now needs 3.11 or newer. 3.10 reached
   end of life on 2026-10-01, and Pillow 13, which carries a long run of security fixes,
   no longer installs on it.
@@ -92,6 +89,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tool whose ID is the query comes first; a one-word query that looks like an ID and is not
   listed is looked up directly, so hidden tools such as `sort1` are found. When the index
   fails or finds nothing listed, the tool listing is matched as before.
+
+- `search_tools_by_keywords` searches Galaxy's index once per keyword, as Galaxy's own MCP
+  server does, and returns the tools found, those whose name or description holds more of
+  the keywords first. It no longer matches the file formats a tool accepts: that fetched
+  the details of every tool that did not match by name, about 2,400 requests a call on
+  usegalaxy.org.
 
 - `import_workflow_from_iwc` posts to `POST /api/workflows`, as the TypeScript server
   does, instead of bioblend's deprecated `/api/workflows/upload`. Galaxy stores the

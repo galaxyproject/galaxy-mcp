@@ -6,7 +6,7 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
-### `search_tools_by_name` uses Galaxy's search index, and `search_tools_by_keywords` is gone
+### `search_tools_by_name` and `search_tools_by_keywords` use Galaxy's search index
 
 `search_tools_by_name` returns what Galaxy's own search index (`GET /api/tools?q=`) finds, in
 Galaxy's order, one row per tool (its newest installed version, or the version a full versioned ID
@@ -15,8 +15,10 @@ that looks like an ID and is not listed is looked up directly, so hidden tools s
 found. When the index fails or finds nothing listed, the tool listing is matched as before. The same
 change as the Python server's, held to the same golden envelopes.
 
-`search_tools_by_keywords` is removed from all three surfaces: `search_tools_by_name` takes several
-words, and the keyword search fetched the details of every tool that did not match by name.
+`search_tools_by_keywords` searches Galaxy's index once per keyword, as Galaxy's own MCP server does,
+and returns the tools found, those whose name or description holds more of the keywords first. It no
+longer matches the file formats a tool accepts, which fetched the details of every tool that did not
+match by name.
 
 ### `gxy auth` honours `--format json`
 

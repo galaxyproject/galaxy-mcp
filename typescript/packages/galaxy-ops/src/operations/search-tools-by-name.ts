@@ -133,7 +133,7 @@ export function rankTools(
  * searches names, descriptions, help text and EDAM terms. A server whose search fails answers
  * nothing here, and the search falls back on the listing alone; an empty query is not sent.
  */
-async function galaxyToolSearch(ctx: GalaxyContext, query: string): Promise<string[]> {
+export async function galaxyToolSearch(ctx: GalaxyContext, query: string): Promise<string[]> {
   if (!pyStrip(query)) return [];
   try {
     const found = await legacyGet<unknown>(ctx, "/api/tools", { params: { query: { q: query } } });

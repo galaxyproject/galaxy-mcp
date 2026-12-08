@@ -1,0 +1,98 @@
+{
+  "data": [
+    {
+      "id": "tool29",
+      "name": "Matchable Tool 29",
+      "description": "matchable tool number 29",
+      "versions": [
+        "1.0.0"
+      ]
+    },
+    {
+      "id": "tool28",
+      "name": "Matchable Tool 28",
+      "description": "matchable tool number 28",
+      "versions": [
+        "1.0.0"
+      ]
+    },
+    {
+      "id": "tool27",
+      "name": "Matchable Tool 27",
+      "description": "matchable tool number 27",
+      "versions": [
+        "1.0.0"
+      ]
+    },
+    {
+      "id": "tool26",
+      "name": "Matchable Tool 26",
+      "description": "matchable tool number 26",
+      "versions": [
+        "1.0.0"
+      ]
+    },
+    {
+      "id": "tool25",
+      "name": "Matchable Tool 25",
+      "description": "matchable tool number 25",
+      "versions": [
+        "1.0.0"
+      ]
+    },
+    {
+      "id": "tool24",
+      "name": "Matchable Tool 24",
+      "description": "matchable tool number 24",
+      "versions": [
+        "1.0.0"
+      ]
+    },
+    {
+      "id": "tool23",
+      "name": "Matchable Tool 23",
+      "description": "matchable tool number 23",
+      "versions": [
+        "1.0.0"
+      ]
+    },
+    {
+      "id": "tool22",
+      "name": "Matchable Tool 22",
+      "description": "matchable tool number 22",
+      "versions": [
+        "1.0.0"
+      ]
+    },
+    {
+      "id": "tool21",
+      "name": "Matchable Tool 21",
+      "description": "matchable tool number 21",
+      "versions": [
+        "1.0.0"
+      ]
+    },
+    {
+      "id": "tool20",
+      "name": "Matchable Tool 20",
+      "description": "matchable tool number 20",
+      "versions": [
+        "1.0.0"
+      ]
+    }
+  ],
+  "success": true,
+  "message": "Found 30 tools matching keywords: matchable, returning 10",
+  "count": 10,
+  "pagination": {
+    "total_items": 30,
+    "returned_items": 10,
+    "limit": 10,
+    "offset": 0,
+    "has_next": true,
+    "has_previous": false,
+    "next_offset": 10,
+    "previous_offset": null,
+    "helper_text": "Showing 10 of 30 tools (offset 0). Use offset=10 for the next page."
+  }
+}

@@ -172,8 +172,8 @@ Poll yourself, with a pause that grows (start near 5 s, cap near 30 s) and a lim
 
 - Start with §get_user§ (who you are, and that the login works) and §get_server_info§ (the Galaxy
   version, and the operations it is too old to run). An operation marked §Galaxy >=N§ needs that version.
-- Tools: §search_tools_by_name <query>§ (a name, an ID or a few words saying what the tool does), or
-  browse with §get_tool_panel§ (§get_tool_panel --section-id <id>§ lists one section). Then §get_tool_details <toolId>§ and
+- Tools: §search_tools_by_name <query>§ or §search_tools_by_keywords --keywords <word>§, or browse
+  with §get_tool_panel§ (§get_tool_panel --section-id <id>§ lists one section). Then §get_tool_details <toolId>§ and
   §get_tool_input_template <toolId>§, which gives an inputs skeleton to fill in for §run_tool§.
 - Workflows: §list_workflows§, §get_workflow_details <workflowId>§, and §get_workflow_input_template
   <workflowId>§ before §invoke_workflow§.

@@ -28,21 +28,21 @@ Two differences with that server are recorded once here rather than as a row per
 
 | Status | Differences |
 | --- | --- |
-| `intentional` | `11` |
+| `intentional` | `10` |
 | `pending-port` | `0` |
 | `pending-decision` | `4` |
-| `unreviewed-gap` | `54` |
-| **total** | `69` |
+| `unreviewed-gap` | `56` |
+| **total** | `70` |
 
-These are counted apart and ratcheted apart -- at 54 -- because they are not this repository's to close on its own: each one is a rename, an addition or a removal somebody has to agree with galaxyproject/galaxy. 15 have been ruled on so far; the rest have not.
+These are counted apart and ratcheted apart -- at 56 -- because they are not this repository's to close on its own: each one is a rename, an addition or a removal somebody has to agree with galaxyproject/galaxy. 14 have been ruled on so far; the rest have not.
 
 ## What each surface is missing
 
 Every tool any surface has, against the surfaces that do not have it. A name here is either a tool somebody has not written yet or the same tool under another name; the rows further down say which, one tool at a time.
 
-**Missing from Python** (5): `get_invocation_details`, `get_job_status`, `list_file_source_templates`, `list_user_file_sources`, `search_tools_by_keywords`
+**Missing from Python** (4): `get_invocation_details`, `get_job_status`, `list_file_source_templates`, `list_user_file_sources`
 
-**Missing from TypeScript** (6): `connect`, `get_invocation_details`, `get_job_status`, `list_file_source_templates`, `list_user_file_sources`, `search_tools_by_keywords`
+**Missing from TypeScript** (5): `connect`, `get_invocation_details`, `get_job_status`, `list_file_source_templates`, `list_user_file_sources`
 
 **Missing from Built-in** (11): `extract_workflow_from_history`, `get_iwc_workflows`, `get_job_logs`, `get_tool_input_template`, `get_user_tool`, `get_workflow_input_template`, `import_workflow`, `list_jobs`, `recommend_iwc_workflows`, `update_history`, `upload_file`
 
@@ -150,7 +150,9 @@ A row per tool, then a row per parameter the surfaces disagree about. `--` means
 | `search_iwc_workflows` |  | `5` | `read (tag)` | `read (hint)` | `write (mcp default)` |  |  |  |
 | `search_iwc_workflows` | `limit` |  | `type=integer required=false default=20` | `type=integer required=false default=20` | `type=integer required=false default=10` | `vs built-in: default-mismatch` | `unreviewed-gap` | Both cap the ranking and the caps differ: 20 here, 10 there. |
 | `search_iwc_workflows` | `offset` |  | `type=integer required=false default=0` | `type=integer required=false default=0` | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | Ours pages the results; Galaxy's returns the top `limit` and no more. |
-| `search_tools_by_keywords` |  | `0` | -- | -- | `write (mcp default)` | `vs built-in: missing-py-tool` | `intentional` | Only Galaxy's. Ours was removed: search_tools_by_name takes several words, asks Galaxy's search index as Galaxy's does, and ranks the matches; the keyword search fetched every unmatched tool's details to compare input formats, about 2,400 requests a call on usegalaxy.org. |
+| `search_tools_by_keywords` |  | `5` | `read (tag)` | `read (hint)` | `write (mcp default)` |  |  |  |
+| `search_tools_by_keywords` | `limit` |  | `type=integer required=false default=50` | `type=integer required=false default=50` | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | Ours pages the matches; Galaxy's returns them all. |
+| `search_tools_by_keywords` | `offset` |  | `type=integer required=false default=0` | `type=integer required=false default=0` | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | The other half of that window; Galaxy's has none. |
 | `search_tools_by_name` |  | `13` | `read (tag)` | `read (hint)` | `write (mcp default)` |  |  |  |
 | `search_tools_by_name` | `limit` |  | `type=integer required=false default=25` | `type=integer required=false default=25` | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | Ours pages the matches; Galaxy's returns them all. |
 | `search_tools_by_name` | `offset` |  | `type=integer required=false default=0` | `type=integer required=false default=0` | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | The other half of that window; Galaxy's has none. |
