@@ -1,0 +1,37 @@
+{
+  "data": [
+    {
+      "id": "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/1.1.0",
+      "name": "Select first",
+      "description": "lines from a dataset",
+      "version": "1.1.0",
+      "versions": [
+        "1.1.0",
+        "9.3+galaxy1"
+      ]
+    },
+    {
+      "id": "sort1",
+      "name": "Sort",
+      "description": "data in ascending or descending order",
+      "version": "1.2.0",
+      "versions": [
+        "1.2.0"
+      ]
+    }
+  ],
+  "success": true,
+  "message": "Found 2 tools matching 'toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/1.1.0', returning 2",
+  "count": 2,
+  "pagination": {
+    "total_items": 2,
+    "returned_items": 2,
+    "limit": 10,
+    "offset": 0,
+    "has_next": false,
+    "has_previous": false,
+    "next_offset": null,
+    "previous_offset": null,
+    "helper_text": "Showing 2 of 2 tools (offset 0). This is the last page."
+  }
+}

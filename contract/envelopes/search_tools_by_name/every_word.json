@@ -1,14 +1,14 @@
 {
   "data": [
     {
-      "id": "count1",
-      "name": "Count",
-      "description": "occurrences of each record"
-    },
-    {
       "id": "cat1",
       "name": "Concatenate",
       "description": "count occurrences, then join"
+    },
+    {
+      "id": "count1",
+      "name": "Count",
+      "description": "occurrences of each record"
     }
   ],
   "success": true,

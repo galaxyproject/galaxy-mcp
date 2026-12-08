@@ -506,13 +506,13 @@ def cases() -> list[Case]:  # noqa: PLR0915 -- a flat table reads better than he
     )
 
     # "count occurrences" is a substring of one tool's description and of no field of
-    # Count, whose name and description hold the two words between them. Both are found;
-    # Count comes first because one of the words is its name, and a tool holding only
-    # one of the words stays out.
+    # Count, whose name and description hold the two words between them. With no answer
+    # from Galaxy's search the listing is matched: the substring match comes first, the
+    # word match after it, and a tool holding only one of the words stays out.
     add(
         "search_tools_by_name",
         "every_word",
-        "a phrase held as a substring by one tool and word by word by another",
+        "a phrase found as a substring first, then the tool holding every word of it",
         {"query": "count occurrences", "limit": 10, "offset": 0},
         lambda: search_tools_fn("count occurrences", limit=10, offset=0),
         [
@@ -539,8 +539,8 @@ def cases() -> list[Case]:  # noqa: PLR0915 -- a flat table reads better than he
     # Galaxy's own search finds what no field holds as a substring, and the listing has
     # a row per installed version. "first lines" is in no name, ID or description below;
     # Galaxy's index (which reads help text) answers with two versions of tp_head_tool
-    # and with Show beginning. One row per tool comes back, the newest version's, and
-    # tp_head_tool first: Galaxy put it first, and "lines" is in its name.
+    # and with Show beginning. One row per tool comes back, the newest version's, in
+    # Galaxy's order; sort1, which Galaxy did not return, stays out.
     search_listing = [
         {
             "id": "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/1.1.0",
@@ -574,7 +574,7 @@ def cases() -> list[Case]:  # noqa: PLR0915 -- a flat table reads better than he
     add(
         "search_tools_by_name",
         "galaxy_index_one_row_per_tool",
-        "candidates from Galaxy's own search, one row per tool, the newest version",
+        "Galaxy's own search, in its order, one row per tool, the newest version",
         {"query": "first lines", "limit": 10, "offset": 0},
         lambda: search_tools_fn("first lines", limit=10, offset=0),
         [
@@ -590,8 +590,8 @@ def cases() -> list[Case]:  # noqa: PLR0915 -- a flat table reads better than he
             ),
         ],
     )
-    # The tool whose ID is the query comes first, case ignored, ahead of tools that
-    # only hold it in their description and ahead of Galaxy's own order.
+    # The tool whose ID is the query comes first, case ignored, ahead of Galaxy's own
+    # order.
     add(
         "search_tools_by_name",
         "id_first",
@@ -607,6 +607,36 @@ def cases() -> list[Case]:  # noqa: PLR0915 -- a flat table reads better than he
                 ],
             ),
             route("/api/tools", ["tp_sort_header_tool", "sort1"], query={"q": "SORT1"}),
+        ],
+    )
+    # A full versioned ID names one installed version: that row comes back, first, though
+    # a newer version is listed and Galaxy put another tool first.
+    add(
+        "search_tools_by_name",
+        "older_version_id",
+        "a full versioned ID returns that version, first",
+        {
+            "query": "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/1.1.0",
+            "limit": 10,
+            "offset": 0,
+        },
+        lambda: search_tools_fn(
+            "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/1.1.0",
+            limit=10,
+            offset=0,
+        ),
+        [
+            route("/api/tools", search_listing),
+            route(
+                "/api/tools",
+                [
+                    "sort1",
+                    "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/9.3+galaxy1",
+                ],
+                query={
+                    "q": "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/1.1.0"
+                },
+            ),
         ],
     )
     # A hidden tool is left out of the listing; a query that looks like an ID is looked

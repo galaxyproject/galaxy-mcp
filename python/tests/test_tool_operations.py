@@ -71,15 +71,14 @@ class TestToolOperations:
             assert ids("Count occurrences") == ["Count1"]
             assert ids("count reads") == ["htseq_count"]
             assert ids("count bases") == []
-            # A single character is in nearly every tool, so it is no word: "R count"
-            # searches for count, and a query of single characters finds nothing.
+            # A single character is in nearly every tool, so a query with one finds no more.
             assert ids("c o u n t") == []
-            assert ids("R count") == ["Count1", "htseq_count"]
+            assert ids("R count") == []
             # Punctuation around a word is no part of it, and punctuation alone is no word.
             assert ids("Sort - data in ascending or descending order") == ["sort1"]
             assert ids("(Count) occurrences,") == ["Count1"]
             assert ids("- -") == []
-            assert ids("(count)") == ["Count1", "htseq_count"]
+            assert ids("(count)") == []
 
     def test_search_tools_with_results(self, mock_galaxy_instance):
         """Test search tools returns filtered results"""

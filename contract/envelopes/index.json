@@ -1,7 +1,7 @@
 {
   "$comment": "Generated golden envelopes from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `input` is spelled in the server's own parameter names, which is what the MCP wire takes. A case whose `outcome` is \"failure\" pins the tool result a failed call answers with instead of an envelope.",
   "source": "python/src/galaxy_mcp/server.py",
-  "caseCount": 300,
+  "caseCount": 301,
   "failureCaseCount": 106,
   "cases": [
     {
@@ -85,7 +85,7 @@
     {
       "tool": "search_tools_by_name",
       "case": "every_word",
-      "note": "a phrase held as a substring by one tool and word by word by another",
+      "note": "a phrase found as a substring first, then the tool holding every word of it",
       "outcome": "success",
       "input": {
         "query": "count occurrences",
@@ -98,7 +98,7 @@
     {
       "tool": "search_tools_by_name",
       "case": "galaxy_index_one_row_per_tool",
-      "note": "candidates from Galaxy's own search, one row per tool, the newest version",
+      "note": "Galaxy's own search, in its order, one row per tool, the newest version",
       "outcome": "success",
       "input": {
         "query": "first lines",
@@ -120,6 +120,19 @@
       },
       "envelope": "search_tools_by_name/id_first.json",
       "replies": "search_tools_by_name/id_first.galaxy.json"
+    },
+    {
+      "tool": "search_tools_by_name",
+      "case": "older_version_id",
+      "note": "a full versioned ID returns that version, first",
+      "outcome": "success",
+      "input": {
+        "query": "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/1.1.0",
+        "limit": 10,
+        "offset": 0
+      },
+      "envelope": "search_tools_by_name/older_version_id.json",
+      "replies": "search_tools_by_name/older_version_id.galaxy.json"
     },
     {
       "tool": "search_tools_by_name",

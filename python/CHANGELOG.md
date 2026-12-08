@@ -85,15 +85,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `search_tools_by_name` finds tools by a phrase as well as a name or ID, best match
-  first, one row per tool. Candidates come from Galaxy's own search index
-  (`GET /api/tools?q=`, which also reads help text and EDAM terms) as well as the tool
-  listing; the tool whose ID or name is the query comes first, then tools whose name or ID
-  contains it, then by how many of the query's words their name, ID, description and panel
-  section hold. Each tool is one row, its newest installed version, instead of a row per
-  version. A one-word query that looks like an ID and is not listed is looked up directly,
-  so hidden tools such as `sort1` are found. A server whose search index fails is searched
-  through its listing alone, as before.
+- `search_tools_by_name` returns what Galaxy's own search index (`GET /api/tools?q=`,
+  which also reads help text and EDAM terms) finds for the query, in Galaxy's order, so a
+  phrase describing the task finds tools too. Each tool is one row, its newest installed
+  version (or the version a full versioned ID names), instead of a row per version. The
+  tool whose ID is the query comes first; a one-word query that looks like an ID and is not
+  listed is looked up directly, so hidden tools such as `sort1` are found. When the index
+  fails or finds nothing listed, the tool listing is matched as before.
 
 - `import_workflow_from_iwc` posts to `POST /api/workflows`, as the TypeScript server
   does, instead of bioblend's deprecated `/api/workflows/upload`. Galaxy stores the

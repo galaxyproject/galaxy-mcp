@@ -34,7 +34,7 @@ describe("search_tools_by_name", () => {
     expect(asked).toEqual([{ in_panel: false }, { q: "fastqc" }]);
   });
 
-  it("returns one row per tool, the newest version, and adds what only Galaxy's search found", async () => {
+  it("returns Galaxy's answer in its order, one row per tool, the newest version", async () => {
     const guid = "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool";
     const listing = [
       { id: `${guid}/1.1.0`, name: "Select first", description: "", version: "1.1.0", versions: ["1.1.0", "9.3"] },
@@ -45,10 +45,13 @@ describe("search_tools_by_name", () => {
       GET: (_path, init) =>
         init.params.query.q === undefined
           ? { data: listing, response: { status: 200 } }
-          : { data: [`${guid}/1.1.0`], response: { status: 200 } },
+          : { data: ["cat1", `${guid}/1.1.0`, `${guid}/9.3`], response: { status: 200 } },
     });
     const { items } = await searchToolsByName({ query: "print the top of a file" }, ctxWith(client));
-    expect(items.map((t) => t.id)).toEqual([`${guid}/9.3`]);
+    expect(items.map((t) => t.id)).toEqual(["cat1", `${guid}/9.3`]);
+    // A full versioned ID names that version, and comes first.
+    const { items: exact } = await searchToolsByName({ query: `${guid}/1.1.0` }, ctxWith(client));
+    expect(exact.map((t) => t.id)).toEqual([`${guid}/1.1.0`, "cat1"]);
   });
 
   it("puts the tool whose ID is the query first and finds a hidden one by ID", async () => {
@@ -102,15 +105,14 @@ describe("search_tools_by_name", () => {
     expect(await ids("Count occurrences")).toEqual(["Count1"]);
     expect(await ids("count reads")).toEqual(["htseq_count"]);
     expect(await ids("count bases")).toEqual([]);
-    // A single character is in nearly every tool, so it is no word: "R count" searches for
-    // count, and a query of single characters finds nothing.
+    // A single character is in nearly every tool, so a query with one finds no more.
     expect(await ids("c o u n t")).toEqual([]);
-    expect(await ids("R count")).toEqual(["Count1", "htseq_count"]);
+    expect(await ids("R count")).toEqual([]);
     // Punctuation around a word is no part of it, and punctuation alone is no word.
     expect(await ids("Sort - data in ascending or descending order")).toEqual(["sort1"]);
     expect(await ids("(Count) occurrences,")).toEqual(["Count1"]);
     expect(await ids("- -")).toEqual([]);
-    expect(await ids("(count)")).toEqual(["Count1", "htseq_count"]);
+    expect(await ids("(count)")).toEqual([]);
   });
 
   it("matches against id when name/description do not match", async () => {

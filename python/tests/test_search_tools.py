@@ -35,68 +35,78 @@ def galaxy_answers(mock_gi, found=None, error=None):
 
 
 class TestRankTools:
-    def test_one_row_per_tool_the_newest_version(self):
+    def test_galaxy_order_one_row_per_tool_the_newest_version(self):
         listing = [
             tool(f"{GUID}/1.1.0", "Select first", "lines", "1.1.0", ["1.1.0", "9.3"]),
+            tool("cat1", "Concatenate"),
             tool(f"{GUID}/9.3", "Select first", "lines", "9.3", ["1.1.0", "9.3"]),
         ]
-        assert ids(_rank_tools("select first", listing, [])) == [f"{GUID}/9.3"]
+        found = ["cat1", f"{GUID}/1.1.0", f"{GUID}/9.3"]
+        assert ids(_rank_tools("first lines", listing, found)) == ["cat1", f"{GUID}/9.3"]
 
-    def test_galaxy_search_adds_tools_no_field_holds(self):
+    def test_only_what_galaxy_returned(self):
         listing = [
             tool("tp_head_tool", "Select first", "of a dataset"),
             tool("cat1", "Concatenate"),
         ]
-        assert ids(_rank_tools("print the top of a file", listing, ["tp_head_tool"])) == [
-            "tp_head_tool"
-        ]
-
-    def test_versioned_ids_from_galaxy_search_find_the_listed_tool(self):
-        listing = [tool(f"{GUID}/9.3", "Select first", "", "9.3")]
-        assert ids(_rank_tools("head", listing, [f"{GUID}/1.1.0"])) == [f"{GUID}/9.3"]
+        assert ids(_rank_tools("select first", listing, ["cat1"])) == ["cat1"]
 
     def test_ids_galaxy_search_returns_that_are_not_listed_are_dropped(self):
-        assert _rank_tools("anything", [tool("cat1", "Concatenate")], ["gone1"]) == []
+        listing = [tool("cat1", "Concatenate")]
+        assert ids(_rank_tools("concatenate", listing, ["gone1", "cat1"])) == ["cat1"]
 
-    def test_id_then_name_then_containing_then_words(self):
-        listing = [
-            tool("filter_tabular", "Filter Tabular", "rows"),
-            tool("vcffilter", "VCFfilter", "by filter rules"),
-            tool("Filter1", "Filter", "data on any column"),
-            tool("bamtools", "BAM tools", "filter reads"),
+    @pytest.mark.parametrize("query", ["Filter1", "FILTER1", " filter1 "])
+    def test_the_tool_whose_id_is_the_query_comes_first(self, query):
+        listing = [tool("filter_tabular", "Filter Tabular"), tool("Filter1", "Filter")]
+        assert ids(_rank_tools(query, listing, ["filter_tabular", "Filter1"])) == [
+            "Filter1",
+            "filter_tabular",
         ]
-        ranked = ids(_rank_tools("filter", listing, ["bamtools", "vcffilter"]))
-        assert ranked[0] == "Filter1"  # the name is the query
-        assert set(ranked[1:3]) == {"filter_tabular", "vcffilter"}  # name holds it
-        assert ranked[3] == "bamtools"  # description only
-        assert ids(_rank_tools("FILTER1", listing, []))[0] == "Filter1"  # the ID, case ignored
 
-    def test_a_query_word_in_the_name_outranks_one_in_the_description(self):
+    def test_a_short_or_unversioned_id_names_the_newest_version(self):
         listing = [
-            tool("a", "Join two datasets", "side by side using a column"),
-            tool("b", "Column join", "on a shared key"),
+            tool(f"{GUID}/1.1.0", "Select first", "", "1.1.0", ["1.1.0", "9.3"]),
+            tool(f"{GUID}/9.3", "Select first", "", "9.3", ["1.1.0", "9.3"]),
+            tool("cat1", "Concatenate"),
         ]
-        assert ids(_rank_tools("column join", listing, [])) == ["b", "a"]
+        for query in ("tp_head_tool", GUID):
+            assert ids(_rank_tools(query, listing, ["cat1"])) == [f"{GUID}/9.3", "cat1"]
 
-    def test_long_query_needs_all_but_one_word(self):
+    def test_a_full_versioned_id_names_that_version(self):
         listing = [
-            tool("xlsx2tsv", "Excel to tabular", "converts xlsx"),
-            tool("other", "Excel viewer", ""),
+            tool(f"{GUID}/1.1.0", "Select first", "", "1.1.0", ["1.1.0", "9.3"]),
+            tool(f"{GUID}/9.3", "Select first", "", "9.3", ["1.1.0", "9.3"]),
+            tool("cat1", "Concatenate"),
         ]
-        ranked = ids(_rank_tools("convert excel xlsx sheet", listing, []))
-        assert ranked == ["xlsx2tsv"]
+        ranked = _rank_tools(f"{GUID}/1.1.0", listing, ["cat1", f"{GUID}/9.3"])
+        assert ids(ranked) == [f"{GUID}/1.1.0", "cat1"]
 
-    def test_stopwords_do_not_count(self):
-        listing = [tool("cat1", "Concatenate", "datasets tail-to-head")]
-        assert _rank_tools("the data of a file", listing, []) == []
+    def test_a_hidden_tool_found_by_id_comes_first(self):
+        hidden = tool("sort1", "Sort")
+        assert ids(_rank_tools("sort1", [tool("cat1", "Concatenate")], ["cat1"], [hidden])) == [
+            "sort1",
+            "cat1",
+        ]
 
-    def test_galaxy_order_breaks_ties(self):
-        listing = [tool("one", "Sort A"), tool("two", "Sort B")]
-        assert ids(_rank_tools("sort", listing, ["two", "one"])) == ["two", "one"]
+    def test_without_galaxy_the_listing_is_matched_in_its_order(self):
+        listing = [
+            tool("count1", "Count", "occurrences of each record"),
+            tool("cat1", "Concatenate", "count occurrences, then join"),
+            tool("grep1", "Select", "matching lines, and count them"),
+        ]
+        # The substring match first, then the tool holding every word.
+        assert ids(_rank_tools("count occurrences", listing, [])) == ["cat1", "count1"]
+        # Galaxy answering only tools the listing does not hold counts as no answer.
+        assert ids(_rank_tools("count occurrences", listing, ["gone1"])) == ["cat1", "count1"]
 
     def test_every_substring_match_is_still_returned(self):
         listing = [tool(f"t{i}", f"Matchable {i}", "x") for i in range(30)]
         assert len(_rank_tools("atchab", listing, [])) == 30
+
+    def test_rows_without_an_id_are_skipped(self):
+        listing = [{"name": "Concatenate"}, tool("cat1", "Concatenate")]
+        assert ids(_rank_tools("concatenate", listing, [])) == ["cat1"]
+        assert ids(_rank_tools("concatenate", listing, ["cat1"])) == ["cat1"]
 
 
 @pytest.fixture
@@ -116,6 +126,13 @@ class TestSearchToolsByName:
         connected.make_get_request.assert_called_once_with(
             f"{connected.url}/tools", params={"q": "first lines of a file"}
         )
+
+    def test_an_empty_query_is_not_sent_to_galaxy_search(self, connected):
+        connected.tools.get_tools.return_value = [tool("cat1", "Concatenate")]
+        galaxy_answers(connected, ["cat1"])
+
+        assert ids(search_tools_fn("  ").data) == ["cat1"]
+        connected.make_get_request.assert_not_called()
 
     def test_a_failing_galaxy_search_leaves_the_listing(self, connected):
         connected.tools.get_tools.return_value = [tool("cat1", "Concatenate")]

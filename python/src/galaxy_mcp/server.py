@@ -1763,39 +1763,6 @@ def _word_matches(
     return matches
 
 
-# Words too common in tool names and descriptions, or in how a search is phrased, to say
-# which tool is wanted. They neither score nor count toward the words a tool must hold.
-_SEARCH_STOPWORDS = frozenset(
-    {
-        "a",
-        "an",
-        "and",
-        "any",
-        "by",
-        "data",
-        "dataset",
-        "datasets",
-        "file",
-        "files",
-        "for",
-        "from",
-        "galaxy",
-        "in",
-        "into",
-        "of",
-        "on",
-        "or",
-        "table",
-        "tabular",
-        "the",
-        "to",
-        "tool",
-        "use",
-        "using",
-        "with",
-    }
-)
-
 # The fields a tool listing row carries; a hidden tool found by its ID is cut down to them.
 _TOOL_ROW_KEYS = (
     "model_class",
@@ -1813,18 +1780,6 @@ _TOOL_ROW_KEYS = (
 )
 
 
-def _search_words(text: str) -> list[str]:
-    """Lowercased runs of letters and digits, two characters or more, stopwords dropped.
-
-    An underscore splits a word, so the ID "bedtools_sortbed" reads as "bedtools sortbed".
-    """
-    return [
-        word
-        for word in re.findall(r"[^\W_]+", text.lower())
-        if len(word) > 1 and word not in _SEARCH_STOPWORDS
-    ]
-
-
 def _tool_family(tool_id: str) -> str:
     """A tool ID without its version: a Tool Shed GUID loses its last segment.
 
@@ -1840,122 +1795,63 @@ def _short_tool_id(tool_id: str) -> str:
     return parts[-2] if "/repos/" in tool_id and len(parts) > 2 else tool_id
 
 
-def _word_score(query_word: str, words: list[str], exact: int, prefix: int) -> int:
-    """What one query word scores in one field: ``exact`` if the field holds it, ``prefix``
-    if one starts the other (both at least four characters long), else 0."""
-    if query_word in words:
-        return exact
-    if len(query_word) < 4:
-        return 0
-    for word in words:
-        if word.startswith(query_word) or (len(word) >= 4 and query_word.startswith(word)):
-            return prefix
-    return 0
-
-
 def _rank_tools(
     query: str,
     all_tools: list[dict[str, Any]],
     galaxy_ids: list[str],
     extra_rows: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Order the tools a search should return, one row per tool.
+    """The tools a search returns, one row per tool, in the order of Galaxy's own search.
 
-    ``all_tools`` is Galaxy's tool listing, a row per installed version; the row kept for a
-    tool is the one whose version is the last of its ``versions``. ``galaxy_ids`` is what
-    Galaxy's own search index answered for the query, best first. ``extra_rows`` are tools
-    found outside the listing (a hidden tool looked up by its ID).
+    ``all_tools`` is Galaxy's tool listing, a row per installed version. ``galaxy_ids`` is what
+    Galaxy's search index answered for the query, best first, as versioned IDs. ``extra_rows``
+    are tools found outside the listing (a hidden tool looked up by its ID).
 
-    A tool is returned when the query is a substring of its name, ID or description, when
-    those hold every word of it (as before), when Galaxy's search returned it, or when it
-    holds the query's words: all of them for a query of one or two words, all but one
-    for a longer one. The order:
-
-    1. the tool whose ID is the query, case ignored;
-    2. the tool whose name is the query;
-    3. tools whose name or ID contains the query;
-    4. the rest.
-
-    Within each group, by score: a query word in the name or ID scores 18 (12 when it only
-    starts or is started by a word there), in the description 6 (4), in the panel section
-    3 (2); Galaxy's search adds 60 // (5 + its position). Then Galaxy's own order, then
-    the listing's.
+    First come the tools whose ID is the query, case ignored: a full versioned ID returns that
+    version, a short or unversioned ID the newest. Then Galaxy's answer, each tool once, as the
+    listing row whose version is the last of its ``versions``; IDs the listing does not hold are
+    dropped. When Galaxy answers nothing usable (its search failed or found nothing listed), the
+    listing's own matches take its place, in listing order: the query as a substring of a
+    tool's name, ID or description, or every word of it held across them.
     """
     query_lower = query.lower().strip()
-    families: dict[str, dict[str, Any]] = {}
-    first_seen: dict[str, int] = {}
-    for position, tool in enumerate([*all_tools, *(extra_rows or [])]):
+    newest: dict[str, dict[str, Any]] = {}
+    for tool in all_tools:
         tool_id = str(tool.get("id") or "")
         if not tool_id:
             continue
         family = _tool_family(tool_id)
-        first_seen.setdefault(family, position)
         versions = tool.get("versions") or []
-        if family not in families or (versions and tool.get("version") == versions[-1]):
-            families[family] = tool
+        if family not in newest or (versions and tool.get("version") == versions[-1]):
+            newest[family] = tool
 
-    matched = {
-        _tool_family(str(tool.get("id") or ""))
-        for tool in all_tools
-        if query_lower in (tool.get("name") or "").lower()
-        or query_lower in (tool.get("id") or "").lower()
-        or query_lower in (tool.get("description") or "").lower()
-    }
-    matched |= {
-        _tool_family(str(tool.get("id") or ""))
-        for tool in _word_matches(query_lower, all_tools, [])
-    }
-    galaxy_position: dict[str, int] = {}
-    for position, galaxy_id in enumerate(galaxy_ids):
-        galaxy_position.setdefault(_tool_family(galaxy_id), position)
-    matched |= {family for family in galaxy_position if family in families}
-    matched |= {_tool_family(str(row.get("id") or "")) for row in extra_rows or []}
+    ranked: dict[str, dict[str, Any]] = {}
+    for row in extra_rows or []:
+        ranked.setdefault(_tool_family(str(row.get("id") or "")), row)
+    if query_lower:
+        for tool in all_tools:
+            tool_id = str(tool.get("id") or "")
+            if tool_id and tool_id.lower() == query_lower:
+                ranked.setdefault(_tool_family(tool_id), tool)
+        for family, tool in newest.items():
+            if query_lower in (_short_tool_id(str(tool["id"])).lower(), family.lower()):
+                ranked.setdefault(family, tool)
 
-    query_words = list(dict.fromkeys(_search_words(query)))
-    need = len(query_words) if len(query_words) <= 2 else len(query_words) - 1
-    scores: dict[str, int] = {}
-    for family, tool in families.items():
-        tool_id = str(tool.get("id") or "")
-        name_words = _search_words(f"{tool.get('name') or ''} {_short_tool_id(tool_id)}")
-        description_words = _search_words(tool.get("description") or "")
-        section_words = _search_words(tool.get("panel_section_name") or "")
-        score = held = 0
-        for word in query_words:
-            word_score = max(
-                _word_score(word, name_words, 18, 12),
-                _word_score(word, description_words, 6, 4),
-                _word_score(word, section_words, 3, 2),
-            )
-            score += word_score
-            held += word_score > 0
-        scores[family] = score
-        if query_words and held >= need:
-            matched.add(family)
-
-    def group(family: str) -> int:
-        tool = families[family]
-        tool_id = str(tool.get("id") or "").lower()
-        name = (tool.get("name") or "").lower()
-        short_id = _short_tool_id(tool_id)
-        if query_lower in (tool_id, short_id, family.lower()):
-            return 0
-        if query_lower == name:
-            return 1
-        if query_lower and (query_lower in name or query_lower in short_id):
-            return 2
-        return 3
-
-    def order(family: str) -> tuple[int, int, int, int]:
-        position = galaxy_position.get(family)
-        bonus = 60 // (5 + position) if position is not None else 0
-        return (
-            group(family),
-            -(scores.get(family, 0) + bonus),
-            position if position is not None else len(galaxy_ids),
-            first_seen[family],
-        )
-
-    return [families[family] for family in sorted(matched, key=order)]
+    found = [family for family in map(_tool_family, galaxy_ids) if family in newest]
+    if not found:
+        listed = [
+            tool
+            for tool in all_tools
+            if query_lower in (tool.get("name") or "").lower()
+            or query_lower in (tool.get("id") or "").lower()
+            or query_lower in (tool.get("description") or "").lower()
+        ]
+        listed += _word_matches(query_lower, all_tools, listed)
+        found = [_tool_family(str(tool.get("id") or "")) for tool in listed]
+    for family in found:
+        if family in newest:
+            ranked.setdefault(family, newest[family])
+    return list(ranked.values())
 
 
 def _galaxy_tool_search(gi: GalaxyInstance, query: str) -> list[str]:
@@ -1963,8 +1859,10 @@ def _galaxy_tool_search(gi: GalaxyInstance, query: str) -> list[str]:
 
     GET /api/tools?q= searches names, descriptions, help text and EDAM terms; bioblend has
     no wrapper for it. A server whose search fails answers nothing here, and the search
-    falls back on the listing alone.
+    falls back on the listing alone; an empty query is not sent.
     """
+    if not query.strip():
+        return []
     try:
         response = gi.make_get_request(f"{gi.url}/tools", params={"q": query})
         response.raise_for_status()
@@ -2007,16 +1905,15 @@ def _hidden_tool_by_id(
 @mcp.tool(tags={"tools", "read", "extended"})
 def search_tools_by_name(query: str, limit: int = 25, offset: int = 0) -> GalaxyResult:
     """
-    Search Galaxy tools by name, ID, description or a phrase describing the task, best match
-    first, one row per tool.
+    Search Galaxy tools by name, ID, description or a phrase describing the task, one row per
+    tool, through Galaxy's own search index.
 
     Takes a tool name ("fastqc"), an ID ("tp_head_tool"), or a few words saying what the
-    tool does ("select first lines", "convert xlsx to tabular"). Candidates come from
-    Galaxy's own search index, which also reads help text and EDAM terms, and from the
-    tool listing; they are ordered with the tool whose ID or name is the query first, then
-    tools whose name or ID contains it, then by how many of the query's words their name,
-    ID, description and panel section hold. Each tool appears once, as its newest
-    installed version; the others are in its versions.
+    tool does ("select first lines", "convert xlsx to tabular"). Results come from Galaxy's
+    own search index, which also reads help text and EDAM terms, in its order; a tool whose
+    ID is the query comes first, hidden tools included. Each tool appears once, as its newest
+    installed version (or the version a full versioned ID names); the others are in its
+    versions. If Galaxy's search fails or finds nothing, the tool listing is matched instead.
 
     Results are paginated. pagination.total_items is how many tools matched in total;
     pagination.next_offset is where the next page starts (None on the last page).
