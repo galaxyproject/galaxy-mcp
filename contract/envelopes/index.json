@@ -1,7 +1,7 @@
 {
   "$comment": "Generated golden envelopes from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `input` is spelled in the server's own parameter names, which is what the MCP wire takes. A case whose `outcome` is \"failure\" pins the tool result a failed call answers with instead of an envelope.",
   "source": "python/src/galaxy_mcp/server.py",
-  "caseCount": 305,
+  "caseCount": 306,
   "failureCaseCount": 107,
   "cases": [
     {
@@ -3813,6 +3813,15 @@
       },
       "envelope": "create_page/galaxy_too_old.json",
       "replies": "create_page/galaxy_too_old.galaxy.json"
+    },
+    {
+      "tool": "get_galaxy_connections",
+      "case": "one_galaxy",
+      "note": "the one connected Galaxy, listed as the default",
+      "outcome": "success",
+      "input": {},
+      "envelope": "get_galaxy_connections/one_galaxy.json",
+      "replies": "get_invocations/malformed_id.galaxy.json"
     }
   ]
 }

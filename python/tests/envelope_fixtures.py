@@ -57,6 +57,7 @@ from .test_helpers import (
     extract_workflow_from_history_fn,
     get_collection_details_fn,
     get_dataset_details_fn,
+    get_galaxy_connections_fn,
     get_histories_fn,
     get_history_contents_fn,
     get_history_details_fn,
@@ -2267,6 +2268,8 @@ def cases() -> list[Case]:  # noqa: PLR0915 -- a flat table reads better than he
         )
 
     failure_cases(add_failure)
+    # Last, so the empty reply table it shares with the failure cases keeps their name.
+    connection_cases(add)
 
     return out
 
@@ -2359,6 +2362,22 @@ def server_info_cases(add: AddCase) -> None:
         {},
         get_server_info_fn,
         [VERSION_ROUTE, route("/api/configuration", {"logo_url": None})],
+    )
+
+
+def connection_cases(add: AddCase) -> None:
+    """The connections this server holds, which Galaxy is never asked about.
+
+    One Galaxy connected, as every case here is, so the one entry is the default and
+    nothing in the answer depends on a reply.
+    """
+    add(
+        "get_galaxy_connections",
+        "one_galaxy",
+        "the one connected Galaxy, listed as the default",
+        {},
+        get_galaxy_connections_fn,
+        [],
     )
 
 

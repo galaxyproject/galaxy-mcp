@@ -4,7 +4,7 @@ import { z, type ZodType } from "zod";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { allOperations, createGalaxyContext } from "@galaxyproject/galaxy-ops";
-import { buildServer } from "../src/server";
+import { buildServer, toolNames } from "../src/server";
 import { toOperationInput, toSnakeCase, wireShape } from "../src/wire-names";
 import { loadManifest, loadRegistry } from "./parity/surfaces";
 
@@ -248,7 +248,7 @@ describe("the parameter names this surface advertises", () => {
   it("says it takes nothing else, on every tool", async () => {
     return withClient(async (client) => {
       const { tools } = await client.listTools();
-      expect(tools.length).toBe(allOperations.length);
+      expect(tools.length).toBe(toolNames().length);
       for (const tool of tools) {
         const schema = tool.inputSchema as { additionalProperties?: unknown };
         expect(schema.additionalProperties, tool.name).toBe(false);

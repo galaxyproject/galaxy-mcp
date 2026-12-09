@@ -3,6 +3,7 @@
   "pack": "tools-jobs",
   "tools": [
     "connect",
+    "get_galaxy_connections",
     "get_server_info",
     "get_user",
     "get_tool_panel",
@@ -18,7 +19,12 @@
     "list_jobs",
     "recommend_biocontainer"
   ],
-  "uncovered": [],
+  "uncovered": [
+    {
+      "tool": "get_galaxy_connections",
+      "reason": "No live scenario yet: it asks Galaxy nothing, so a run would only repeat what the golden envelope and each server's own tests already pin."
+    }
+  ],
   "scenarios": [
     {
       "id": "connection.connect.env_reuse",
