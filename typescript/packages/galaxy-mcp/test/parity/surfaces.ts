@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { allOperations, createGalaxyContext } from "@galaxyproject/galaxy-ops";
-import { buildServer } from "../../src/server";
+import { buildServer, CONNECTIONS_TOOL } from "../../src/server";
 import {
   describe as describeValue,
   isPlainObject,
@@ -370,7 +370,11 @@ export async function typescriptSurface(): Promise<Surface> {
   // MCP has no field for what a tool needs from the server, so this side declares it
   // on the op and nowhere else -- over the wire it survives only as a sentence in the
   // description, and `surface.test.ts` is what holds that sentence to the declaration.
-  const declaredRequirements = new Map(allOperations.map((op) => [op.name, op.requires]));
+  // The one tool that is not an op lists the server's own connections, so it needs nothing.
+  const declaredRequirements = new Map<string, { galaxy: string } | undefined>([
+    ...allOperations.map((op) => [op.name, op.requires] as const),
+    [CONNECTIONS_TOOL, undefined],
+  ]);
   try {
     const { tools } = await client.listTools();
     return surfaceByName(

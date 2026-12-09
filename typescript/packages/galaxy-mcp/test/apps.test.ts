@@ -267,6 +267,19 @@ describe("the history card", () => {
   });
 });
 
+describe("a card over several Galaxies", () => {
+  it("names the Galaxy its result came from and keeps paging there", async () => {
+    const card = runCard(cardPage(historyCard, { us: "usegalaxy.org", eu: "usegalaxy.eu" }));
+    await card.initialize();
+    await card.deliver({ method: "ui/notifications/tool-input", params: { arguments: { history_id: "h1" } } });
+    const answer = { success: true, data: { history_id: "h1", contents }, pagination: { total_items: 9, has_next: true, next_offset: 2 }, server: "eu" };
+    await card.deliver({ method: "ui/notifications/tool-result", params: { content: [{ type: "text", text: JSON.stringify(answer) }] } });
+    expect(card.origin()).toBe("usegalaxy.eu");
+    void card.click("Show more");
+    expect(card.sent.at(-1)!.params).toEqual({ name: "get_history_contents", arguments: { history_id: "h1", server: "eu", limit: 20, offset: 2 } });
+  });
+});
+
 describe("the histories card", () => {
   it("shows each history's size and keeps a name filter across pages", async () => {
     const card = runCard(cardPage(historiesCard));

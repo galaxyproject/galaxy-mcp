@@ -58,8 +58,11 @@ export function galaxyLabel(baseUrl: string | undefined): string | undefined {
   }
 }
 
-/** The page for one card. `galaxy` names the Galaxy it shows, under its title. */
-export function cardPage(card: CardSpec, galaxy?: string): string {
+/**
+ * The page for one card. `galaxy` names the Galaxy it shows, under its title. With several
+ * Galaxies it is a label for each server name, and the card shows the one its result came from.
+ */
+export function cardPage(card: CardSpec, galaxy?: string | Record<string, string>): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -142,7 +145,8 @@ export function cardPage(card: CardSpec, galaxy?: string): string {
   const OPEN_TOOL = ${JSON.stringify(card.openTool ?? null)};
   const KEEP = ${JSON.stringify(card.keep)};
   const TITLE = ${JSON.stringify(card.title)};
-  const GALAXY = ${JSON.stringify(galaxy ?? null)};
+  const GALAXY = ${JSON.stringify(typeof galaxy === "string" ? galaxy : null)};
+  const ORIGINS = ${JSON.stringify(typeof galaxy === "object" ? galaxy : {})};
   const EMPTY = ${JSON.stringify(card.empty)};
   const read = ${card.read};
   const rowOf = ${card.row};
@@ -161,6 +165,7 @@ export function cardPage(card: CardSpec, galaxy?: string): string {
   let opened = null; // index of the row whose detail is open
   let loading = false;
   let failure = null;
+  let origin = GALAXY;
 
   function post(message) {
     window.parent.postMessage(message, "*");
@@ -284,9 +289,21 @@ export function cardPage(card: CardSpec, galaxy?: string): string {
     return "Showing " + Math.min(shown, held) + " of " + total;
   }
 
+  /**
+   * With several Galaxies a result names the one that answered. Every later call the card makes
+   * names it too, so paging or a retry never reaches another Galaxy.
+   */
+  function follow(answer) {
+    if (typeof answer?.server !== "string") return answer;
+    kept.server = answer.server;
+    opening = { ...opening, server: answer.server };
+    origin = ORIGINS[answer.server] ?? answer.server;
+    return answer;
+  }
+
   function show(result) {
     try {
-      view = read(envelope(result), kept);
+      view = read(follow(envelope(result)), kept);
       failure = null;
       shown = Math.min(STEP, view.items.length);
     } catch (error) {
@@ -352,7 +369,7 @@ export function cardPage(card: CardSpec, galaxy?: string): string {
         mark(),
         el("div", { className: "heading" },
           el("span", { className: "title" }, view?.title || TITLE),
-          GALAXY ? el("span", { className: "origin" }, GALAXY) : null,
+          origin ? el("span", { className: "origin" }, origin) : null,
         ),
       ),
       el("div", { className: "header-actions" },
@@ -452,7 +469,7 @@ export function cardPage(card: CardSpec, galaxy?: string): string {
 }
 
 /** Serve a card's page. A tool shows it by naming its URI in `_meta.ui.resourceUri`. */
-export function registerCard(server: McpServer, name: string, card: CardSpec, galaxy?: string): void {
+export function registerCard(server: McpServer, name: string, card: CardSpec, galaxy?: string | Record<string, string>): void {
   const html = cardPage(card, galaxy);
   const meta = { ui: { prefersBorder: false } };
   server.registerResource(name, card.uri, { title: card.title, mimeType: MIME_TYPE, _meta: meta }, (uri) => ({

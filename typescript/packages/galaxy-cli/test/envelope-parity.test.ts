@@ -14,9 +14,10 @@
  * also decides where the cut falls, because the budget is measured on the whole
  * envelope and a longer sentence cuts a row. Key order is not part of the contract.
  *
- * Nothing is skipped, the cut cases included. This surface measures the budget
- * on the compact line the other two measure and prints indented afterwards, so
- * a page is cut at the same row wherever it is read.
+ * Nothing is skipped but get_galaxy_connections, which lists an MCP server's connections:
+ * the CLI holds one Galaxy per run and has no such command. The cut cases are included.
+ * This surface measures the budget on the compact line the other two measure and prints
+ * indented afterwards, so a page is cut at the same row wherever it is read.
  *
  * A failure case is compared differently, because this surface's failure shape is its own
  * and not the other server's. There is no FastMCP here to turn a raised exception into an
@@ -74,7 +75,9 @@ const readJson = <T>(name: string): T =>
   JSON.parse(readFileSync(fileURLToPath(new URL(name, FIXTURES)), "utf8")) as T;
 
 const index = readJson<{ cases: CaseEntry[] }>("index.json");
-const replayable = index.cases.filter((c) => c.outcome === "success");
+/** Tools only the MCP server serves, so the CLI has no command to replay them through. */
+const MCP_ONLY = new Set(["get_galaxy_connections"]);
+const replayable = index.cases.filter((c) => c.outcome === "success" && !MCP_ONLY.has(c.tool));
 const failures = index.cases.filter((c) => c.outcome === "failure");
 
 /** The canned replies, matched the way the generator registered them. */

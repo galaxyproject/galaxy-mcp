@@ -61,6 +61,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hids -- and become the inputs. An encoded id where a hid belongs, or an extraction that
   names nothing, is refused before anything is sent. The workflow's input slots are in the
   order the datasets and then the collections are listed in.
+- `connect` takes `name` to keep a second Galaxy beside the current one instead of replacing
+  it. A name is the Galaxy's host (`usegalaxy.eu`) or a shorter alias. While a session holds
+  several, every other tool that reaches Galaxy takes an optional `server` and a result says which
+  Galaxy answered; the IWC tools and `recommend_biocontainer` never reach Galaxy and take none. A
+  read that names none uses the unnamed connection (`default`). If a failed connect or an
+  eviction loses that connection, `default` is the operator's configured Galaxy when there is
+  one, as with a single connection, or not connected; it is never a named Galaxy. Anything that
+  changes Galaxy has to name one. With one connection nothing changes. The rule, and what each
+  tool does with Galaxy, is `contract/server-selection.json`.
+- `get_galaxy_connections` lists the Galaxies a session can use: for each, the name to pass as
+  `server`, its URL, whether it is the default, and whether it is connected. It never returns a
+  key, and a URL is shown without any user, password or query in it.
 - `get_page` answers with `content_hash`, the hash Galaxy's page assistant uses over the
   editable source. Galaxy neither returns nor checks it; it is computed from the page as
   Galaxy sent it.

@@ -28,13 +28,13 @@ Two differences with that server are recorded once here rather than as a row per
 
 | Status | Differences |
 | --- | --- |
-| `intentional` | `10` |
+| `intentional` | `11` |
 | `pending-port` | `0` |
 | `pending-decision` | `4` |
-| `unreviewed-gap` | `56` |
-| **total** | `70` |
+| `unreviewed-gap` | `57` |
+| **total** | `72` |
 
-These are counted apart and ratcheted apart -- at 56 -- because they are not this repository's to close on its own: each one is a rename, an addition or a removal somebody has to agree with galaxyproject/galaxy. 14 have been ruled on so far; the rest have not.
+These are counted apart and ratcheted apart -- at 57 -- because they are not this repository's to close on its own: each one is a rename, an addition or a removal somebody has to agree with galaxyproject/galaxy. 15 have been ruled on so far; the rest have not.
 
 ## What each surface is missing
 
@@ -44,7 +44,7 @@ Every tool any surface has, against the surfaces that do not have it. A name her
 
 **Missing from TypeScript** (5): `connect`, `get_invocation_details`, `get_job_status`, `list_file_source_templates`, `list_user_file_sources`
 
-**Missing from Built-in** (11): `extract_workflow_from_history`, `get_iwc_workflows`, `get_job_logs`, `get_tool_input_template`, `get_user_tool`, `get_workflow_input_template`, `import_workflow`, `list_jobs`, `recommend_iwc_workflows`, `update_history`, `upload_file`
+**Missing from Built-in** (12): `extract_workflow_from_history`, `get_galaxy_connections`, `get_iwc_workflows`, `get_job_logs`, `get_tool_input_template`, `get_user_tool`, `get_workflow_input_template`, `import_workflow`, `list_jobs`, `recommend_iwc_workflows`, `update_history`, `upload_file`
 
 ## Tools
 
@@ -57,6 +57,7 @@ A row per tool, then a row per parameter the surfaces disagree about. `--` means
 | `cancel_workflow_invocation` |  | `2` | `write (tag)` | `write (hint)` | `write (mcp default)` |  |  |  |
 | `connect` |  | `0` | `write (tag)` | -- | `write (mcp default)` | `missing-ts-tool` | `intentional` | TS takes the Galaxy URL and key when the server is built, so there is no per-session connect call to expose. |
 | `connect` | `api_key` |  | `type=string required=false default=none` | -- | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | Ours takes the key as an argument, because connect is the tool that establishes a session; the built-in's api_key is the per-call credential the comparison drops everywhere. So this row is the one place the dropped parameter is a real difference in what the tool does. |
+| `connect` | `name` |  | `type=string required=false default=none` | -- | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | Ours can hold several Galaxies in one session and names each; the built-in is served by the one Galaxy it runs in, so there is nothing to name. |
 | `connect` | `url` |  | `type=string required=false default=none` | -- | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | Ours points the session at a Galaxy; the built-in is served BY one, so there is no URL to take. |
 | `create_history` |  | `2` | `write (tag)` | `write (hint)` | `write (mcp default)` |  |  |  |
 | `create_history` | `history_name` |  | `type=string required=true default=none` | `type=string required=true default=none` | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | One required string under two names: `history_name` here, `name` there. |
@@ -74,6 +75,7 @@ A row per tool, then a row per parameter the surfaces disagree about. `--` means
 | `get_dataset_details` |  | `8` | `read (tag)` | `read (hint)` | `write (mcp default)` |  |  |  |
 | `get_dataset_details` | `include_preview` |  | `type=boolean required=false default=true` | `type=boolean required=false default=true` | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | Ours can put the first N lines of the dataset's text in the answer, read through get_content_as_text; Galaxy's serialises the `detailed` view, which carries `peek` -- the stored few-line snippet Galaxy renders for text-like datatypes -- but no way to ask for the content itself or to leave the peek out. |
 | `get_dataset_details` | `preview_lines` |  | `type=integer required=false default=10` | `type=integer required=false default=10` | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | How many lines ours reads; Galaxy's `peek` is a fixed snippet with no line count to choose. |
+| `get_galaxy_connections` |  | `1` | `read (tag)` | `read (hint)` | -- | `vs built-in: missing-builtin-tool` | `intentional` | Only here: ours can hold several Galaxies and this lists them. The built-in is served by the one Galaxy it runs in, so there is nothing to list. |
 | `get_histories` |  | `10` | `read (tag)` | `read (hint)` | `write (mcp default)` |  |  |  |
 | `get_histories` | `limit` |  | `type=integer required=false default=none` | `type=integer required=false default=none` | `type=integer required=false default=50` | `vs built-in: default-mismatch` | `unreviewed-gap` | Ours declares no default and returns every history; Galaxy's pages at 50. |
 | `get_history_contents` |  | `9` | `read (tag)` | `read (hint)` | `write (mcp default)` |  |  |  |

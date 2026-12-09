@@ -6,6 +6,7 @@ a test that calls the completion function directly can't show.
 
     readline-bash.py <directory> <setup commands> <typed line, with \t for TAB>
 """
+
 import os
 import pty
 import re
@@ -42,7 +43,12 @@ def drain(quiet=0.5, limit=8.0):
 
 drain(0.5)
 # Ctrl-X Ctrl-P prints the buffer between markers, which is easier to read back than the screen.
-os.write(fd, (setup + '; bind -x \'"\\C-x\\C-p": printf "\\n[[%s]]\\n" "$READLINE_LINE"\'\n').encode())
+os.write(
+    fd,
+    (
+        setup + '; bind -x \'"\\C-x\\C-p": printf "\\n[[%s]]\\n" "$READLINE_LINE"\'\n'
+    ).encode(),
+)
 drain(0.3)
 for i, chunk in enumerate(typed.split("\\t")):
     if i > 0:
