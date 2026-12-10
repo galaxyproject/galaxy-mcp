@@ -1986,14 +1986,14 @@ def _rank_tools(
 
     ``all_tools`` is Galaxy's tool listing, a row per installed version. ``galaxy_ids`` is what
     Galaxy's search index answered for the query, best first, as versioned IDs, or None when
-    the search failed.
+    the search failed or found nothing.
 
     First come the tools whose ID is the query, case ignored: a full versioned ID returns that
     version, a short or unversioned ID the newest. Then Galaxy's answer, each tool once, as the
     listing row whose version is the last of its ``versions``; IDs the listing does not hold are
-    dropped. When Galaxy's search failed, the listing's own matches take its place, in listing
-    order: the query as a substring of a tool's name, ID or description, or every word of it
-    held across them.
+    dropped. When Galaxy's search failed or found nothing, the listing's own matches take its
+    place, in listing order: the query as a substring of a tool's name, ID or description, or
+    every word of it held across them.
     """
     query_lower = query.lower().strip()
     newest: dict[str, dict[str, Any]] = {}
@@ -2038,9 +2038,10 @@ def _galaxy_tool_search(gi: GalaxyInstance, query: str) -> list[str] | None:
     """The tool IDs Galaxy's own search index returns for a query, best first.
 
     GET /api/tools?q= searches names, descriptions, help text and EDAM terms; bioblend has
-    no wrapper for it. None when the search fails or answers with something other than a
-    list of IDs, and the search then falls back on the listing. An empty query is not sent
-    and finds nothing, as in Galaxy.
+    no wrapper for it. None when the search fails, answers with something other than a list
+    of IDs, or finds nothing, and the search then falls back on the listing: Galaxy answers
+    an empty list when it has no search index, or has not built it yet after a restart. An
+    empty query is not sent and finds nothing, as in Galaxy.
     """
     if not query.strip():
         return []
@@ -2053,7 +2054,7 @@ def _galaxy_tool_search(gi: GalaxyInstance, query: str) -> list[str] | None:
         return None
     if not isinstance(found, list) or not all(isinstance(item, str) for item in found):
         return None
-    return found
+    return found or None
 
 
 @mcp.tool(tags={"tools", "read", "extended"})
@@ -2067,7 +2068,7 @@ def search_tools_by_name(query: str, limit: int = 25, offset: int = 0) -> Galaxy
     own search index, which also reads help text and EDAM terms, in its order; a tool whose
     ID is the query comes first. Each tool appears once, as its newest
     installed version (or the version a full versioned ID names); the others are in its
-    versions. If Galaxy's search fails, the tool listing is matched instead.
+    versions. If Galaxy's search fails or finds nothing, the tool listing is matched instead.
 
     Results are paginated. pagination.total_items is how many tools matched in total;
     pagination.next_offset is where the next page starts (None on the last page).

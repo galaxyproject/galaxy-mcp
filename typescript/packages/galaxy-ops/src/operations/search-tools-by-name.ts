@@ -62,7 +62,8 @@ const text = (value: unknown): string => (typeof value === "string" ? value : ""
  * `_rank_tools`, step for step; its docstring is the specification. In short: the tools whose ID
  * is the query come first (a full versioned ID names that version, a short or unversioned one the
  * newest), then Galaxy's answer, each tool once as its newest listed version; when Galaxy's
- * search failed (`galaxyIds` null), the listing's substring and every-word matches take its place.
+ * search failed or found nothing (`galaxyIds` null), the listing's substring and every-word
+ * matches take its place.
  */
 export function rankTools(
   query: string,
@@ -119,9 +120,11 @@ export function rankTools(
 
 /**
  * The tool IDs Galaxy's own search index returns for a query, best first. GET /api/tools?q=
- * searches names, descriptions, help text and EDAM terms. Null when the search fails or answers
- * with something other than a list of IDs, and the search then falls back on the listing. An
- * empty query is not sent and finds nothing, as in Galaxy. server.py's `_galaxy_tool_search`.
+ * searches names, descriptions, help text and EDAM terms. Null when the search fails, answers
+ * with something other than a list of IDs, or finds nothing, and the search then falls back on
+ * the listing: Galaxy answers an empty list when it has no search index, or has not built it yet
+ * after a restart. An empty query is not sent and finds nothing, as in Galaxy. server.py's
+ * `_galaxy_tool_search`.
  */
 export async function galaxyToolSearch(ctx: GalaxyContext, query: string): Promise<string[] | null> {
   if (!pyStrip(query)) return [];
@@ -131,7 +134,8 @@ export async function galaxyToolSearch(ctx: GalaxyContext, query: string): Promi
   } catch {
     return null;
   }
-  return Array.isArray(found) && found.every((item) => typeof item === "string") ? (found as string[]) : null;
+  if (!Array.isArray(found) || !found.every((item) => typeof item === "string")) return null;
+  return found.length > 0 ? (found as string[]) : null;
 }
 
 /**

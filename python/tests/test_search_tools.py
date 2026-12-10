@@ -89,8 +89,7 @@ class TestRankTools:
         ]
         # The substring match first, then the tool holding every word.
         assert ids(_rank_tools("count occurrences", listing, None)) == ["cat1", "count1"]
-        # Galaxy finding nothing, or only tools the listing does not hold, is an answer.
-        assert _rank_tools("count occurrences", listing, []) == []
+        # Galaxy finding only tools the listing does not hold is an answer.
         assert _rank_tools("count occurrences", listing, ["gone1"]) == []
 
     def test_every_substring_match_is_still_returned(self):
@@ -128,11 +127,12 @@ class TestSearchToolsByName:
         assert search_tools_fn("  ").data == []
         connected.make_get_request.assert_not_called()
 
-    def test_galaxy_finding_nothing_is_not_matched_in_the_listing(self, connected):
+    def test_galaxy_finding_nothing_leaves_the_listing(self, connected):
+        # Galaxy answers [] when it has no search index, or has not built it yet.
         connected.tools.get_tools.return_value = [tool("cat1", "Concatenate")]
         galaxy_answers(connected, [])
 
-        assert search_tools_fn("concatenate").data == []
+        assert ids(search_tools_fn("concatenate").data) == ["cat1"]
 
     def test_an_answer_that_is_no_list_of_ids_counts_as_a_failure(self, connected):
         connected.tools.get_tools.return_value = [tool("cat1", "Concatenate")]

@@ -74,7 +74,8 @@ describe("search_tools_by_name", () => {
     expect(asked.every((path) => path === "/api/tools")).toBe(true);
   });
 
-  it("returns nothing when Galaxy's search finds nothing, without matching the listing", async () => {
+  // Galaxy answers [] when it has no search index, or has not built it yet after a restart.
+  it("falls back on the listing when Galaxy's search finds nothing", async () => {
     const client = mockClient({
       GET: (_path, init) =>
         init.params.query.q === undefined
@@ -82,7 +83,7 @@ describe("search_tools_by_name", () => {
           : { data: [], response: { status: 200 } },
     });
     const { items } = await searchToolsByName({ query: "concatenate" }, ctxWith(client));
-    expect(items).toEqual([]);
+    expect(items.map((t) => t.id)).toEqual(["cat1"]);
   });
 
   it("falls back on the listing when Galaxy's search fails", async () => {
