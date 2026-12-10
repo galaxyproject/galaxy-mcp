@@ -54,6 +54,25 @@ describe("search_tools_by_name", () => {
     expect(exact.map((t) => t.id)).toEqual([`${guid}/1.1.0`, "cat1"]);
   });
 
+  it("names the newest version for an unversioned ID that several installed versions share", async () => {
+    const listing = [
+      { id: "Grep1", name: "Select", description: "", version: "1.0.1", versions: ["1.0.1", "1.0.4"] },
+      { id: "Grep1", name: "Select", description: "", version: "1.0.4", versions: ["1.0.1", "1.0.4"] },
+      { id: "cat1", name: "Concatenate", description: "" },
+    ];
+    const client = mockClient({
+      GET: (_path, init) =>
+        init.params.query.q === undefined
+          ? { data: listing, response: { status: 200 } }
+          : { data: ["cat1", "Grep1"], response: { status: 200 } },
+    });
+    const { items } = await searchToolsByName({ query: "grep1" }, ctxWith(client));
+    expect(items.map((t) => [t.id, t.version])).toEqual([
+      ["Grep1", "1.0.4"],
+      ["cat1", undefined],
+    ]);
+  });
+
   it("puts the tool whose ID is the query first, and looks up no hidden tool", async () => {
     const listing = [
       { id: "tp_sort_header_tool", name: "Sort", description: "like sort1" },

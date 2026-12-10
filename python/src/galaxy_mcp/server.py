@@ -2008,9 +2008,11 @@ def _rank_tools(
 
     ranked: dict[str, dict[str, Any]] = {}
     if query_lower:
+        # Only a versioned ID names one row; an unversioned ID shared by several installed
+        # versions is left to the newest below.
         for tool in all_tools:
             tool_id = str(tool.get("id") or "")
-            if tool_id and tool_id.lower() == query_lower:
+            if tool_id.lower() == query_lower and _tool_family(tool_id) != tool_id:
                 ranked.setdefault(_tool_family(tool_id), tool)
         for family, tool in newest.items():
             if query_lower in (_short_tool_id(str(tool["id"])).lower(), family.lower()):

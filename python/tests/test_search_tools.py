@@ -72,6 +72,16 @@ class TestRankTools:
         for query in ("tp_head_tool", GUID):
             assert ids(_rank_tools(query, listing, ["cat1"])) == [f"{GUID}/9.3", "cat1"]
 
+    def test_an_unversioned_id_with_several_versions_names_the_newest(self):
+        listing = [
+            tool("Grep1", "Select", "", "1.0.1", ["1.0.1", "1.0.4"]),
+            tool("Grep1", "Select", "", "1.0.4", ["1.0.1", "1.0.4"]),
+            tool("cat1", "Concatenate"),
+        ]
+        ranked = _rank_tools("grep1", listing, ["cat1", "Grep1"])
+        assert ids(ranked) == ["Grep1", "cat1"]
+        assert ranked[0]["version"] == "1.0.4"
+
     def test_a_full_versioned_id_names_that_version(self):
         listing = [
             tool(f"{GUID}/1.1.0", "Select first", "", "1.1.0", ["1.1.0", "9.3"]),
