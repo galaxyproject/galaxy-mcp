@@ -2042,8 +2042,8 @@ def _galaxy_tool_search(gi: GalaxyInstance, query: str) -> list[str] | None:
     GET /api/tools?q= searches names, descriptions, help text and EDAM terms; bioblend has
     no wrapper for it. None when the search fails, answers with something other than a list
     of IDs, or finds nothing, and the search then falls back on the listing: Galaxy answers
-    an empty list when it has no search index, or has not built it yet after a restart. An
-    empty query is not sent and finds nothing, as in Galaxy.
+    an empty list while its search index has not been built yet. An empty query is not sent
+    and finds nothing, as in Galaxy.
     """
     if not query.strip():
         return []

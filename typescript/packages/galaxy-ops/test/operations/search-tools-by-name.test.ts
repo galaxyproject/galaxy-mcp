@@ -124,7 +124,7 @@ describe("search_tools_by_name", () => {
     expect(asked.every((path) => path === "/api/tools")).toBe(true);
   });
 
-  // Galaxy answers [] when it has no search index, or has not built it yet after a restart.
+  // Galaxy answers [] while its search index has not been built yet.
   it("falls back on the listing when Galaxy's search finds nothing", async () => {
     const client = mockClient({
       GET: (_path, init) =>

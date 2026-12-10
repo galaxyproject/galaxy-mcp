@@ -147,7 +147,7 @@ class TestSearchToolsByName:
         connected.make_get_request.assert_not_called()
 
     def test_galaxy_finding_nothing_leaves_the_listing(self, connected):
-        # Galaxy answers [] when it has no search index, or has not built it yet.
+        # Galaxy answers [] while its search index has not been built yet.
         connected.tools.get_tools.return_value = [tool("cat1", "Concatenate")]
         galaxy_answers(connected, [])
 

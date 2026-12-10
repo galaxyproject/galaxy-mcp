@@ -125,9 +125,8 @@ export function rankTools(
  * The tool IDs Galaxy's own search index returns for a query, best first. GET /api/tools?q=
  * searches names, descriptions, help text and EDAM terms. Null when the search fails, answers
  * with something other than a list of IDs, or finds nothing, and the search then falls back on
- * the listing: Galaxy answers an empty list when it has no search index, or has not built it yet
- * after a restart. An empty query is not sent and finds nothing, as in Galaxy. server.py's
- * `_galaxy_tool_search`.
+ * the listing: Galaxy answers an empty list while its search index has not been built yet. An
+ * empty query is not sent and finds nothing, as in Galaxy. server.py's `_galaxy_tool_search`.
  */
 export async function galaxyToolSearch(ctx: GalaxyContext, query: string): Promise<string[] | null> {
   if (!pyStrip(query)) return [];
