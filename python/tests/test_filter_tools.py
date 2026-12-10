@@ -74,6 +74,12 @@ class TestSearchToolsByKeywords:
 
         assert ids(search_tools_by_keywords_fn(["fasta"])) == ["fasta_tool"]
 
+    def test_a_keyword_galaxy_finds_nothing_for_is_matched_in_the_listing(self, gi):
+        # Galaxy answers [] when its search index has not been built yet.
+        galaxy_finds(gi, {"csv": ["csv_tool"], "fasta": []})
+
+        assert ids(search_tools_by_keywords_fn(["csv", "fasta"])) == ["csv_tool", "fasta_tool"]
+
     def test_blank_keywords_are_skipped(self, gi):
         galaxy_finds(gi, {"csv": ["csv_tool"]})
 

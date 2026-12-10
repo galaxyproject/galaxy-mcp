@@ -89,6 +89,21 @@ describe("search_tools_by_name", () => {
     expect(items.map((t) => t.id)).toEqual(["Grouping1", shed]);
   });
 
+  it("finds nothing for a blank query, and does not ask Galaxy", async () => {
+    const asked: unknown[] = [];
+    const client = mockClient({
+      GET: (_path, init) => {
+        asked.push(init.params.query);
+        return { data: TOOLS, response: { status: 200 } };
+      },
+    });
+    for (const query of ["", "   "]) {
+      const { items } = await searchToolsByName({ query }, ctxWith(client));
+      expect(items).toEqual([]);
+    }
+    expect(asked.every((q: any) => q.q === undefined)).toBe(true);
+  });
+
   it("puts the tool whose ID is the query first, and looks up no hidden tool", async () => {
     const listing = [
       { id: "tp_sort_header_tool", name: "Sort", description: "like sort1" },

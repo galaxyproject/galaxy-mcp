@@ -53,6 +53,15 @@ describe("search_tools_by_keywords", () => {
     expect(items.map((t) => t.id)).toEqual(["fasta_tool"]);
   });
 
+  // Galaxy answers [] when its search index has not been built yet.
+  it("matches a keyword Galaxy's search finds nothing for in the listing", async () => {
+    const { items } = await searchToolsByKeywords(
+      { keywords: ["csv", "fasta"] },
+      ctxWith(galaxy({ csv: ["csv_tool"], fasta: [] })),
+    );
+    expect(items.map((t) => t.id)).toEqual(["csv_tool", "fasta_tool"]);
+  });
+
   it("skips blank keywords", async () => {
     const asked: string[] = [];
     const { items } = await searchToolsByKeywords(
