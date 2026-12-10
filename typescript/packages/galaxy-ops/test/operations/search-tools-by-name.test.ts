@@ -73,6 +73,22 @@ describe("search_tools_by_name", () => {
     ]);
   });
 
+  it("puts a built-in ID first even when a Tool Shed tool with that short ID is listed before it", async () => {
+    const shed = "toolshed.g2.bx.psu.edu/repos/devteam/grouping/Grouping1/2.1.4";
+    const listing = [
+      { id: shed, name: "Group", description: "", version: "2.1.4", versions: ["2.1.4"] },
+      { id: "Grouping1", name: "Group", description: "" },
+    ];
+    const client = mockClient({
+      GET: (_path, init) =>
+        init.params.query.q === undefined
+          ? { data: listing, response: { status: 200 } }
+          : { data: ["cat1"], response: { status: 200 } },
+    });
+    const { items } = await searchToolsByName({ query: "Grouping1" }, ctxWith(client));
+    expect(items.map((t) => t.id)).toEqual(["Grouping1", shed]);
+  });
+
   it("puts the tool whose ID is the query first, and looks up no hidden tool", async () => {
     const listing = [
       { id: "tp_sort_header_tool", name: "Sort", description: "like sort1" },

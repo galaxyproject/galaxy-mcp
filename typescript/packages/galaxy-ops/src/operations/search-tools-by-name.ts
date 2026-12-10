@@ -87,11 +87,12 @@ export function rankTools(
     if (!ranked.has(family)) ranked.set(family, row);
   };
   if (queryLower) {
-    // Only a versioned ID names one row; an unversioned ID shared by several installed versions
-    // is left to the newest below.
+    // A versioned ID names that row; an unversioned one, the newest row with that ID.
     for (const tool of allTools) {
       const toolId = text(tool.id);
-      if (pyLower(toolId) === queryLower && toolFamily(toolId) !== toolId) add(toolFamily(toolId), tool);
+      if (!toolId || pyLower(toolId) !== queryLower) continue;
+      const family = toolFamily(toolId);
+      add(family, family !== toolId ? tool : (newest.get(family) ?? tool));
     }
     for (const [family, tool] of newest) {
       if (queryLower === pyLower(shortToolId(text(tool.id))) || queryLower === pyLower(family)) {

@@ -9,6 +9,7 @@ from galaxy_mcp.server import _rank_tools, galaxy_state
 from .test_helpers import search_tools_fn
 
 GUID = "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool"
+SHED = "toolshed.g2.bx.psu.edu/repos/devteam/grouping"
 
 
 def tool(tool_id, name="", description="", version=None, versions=None, section=""):
@@ -81,6 +82,14 @@ class TestRankTools:
         ranked = _rank_tools("grep1", listing, ["cat1", "Grep1"])
         assert ids(ranked) == ["Grep1", "cat1"]
         assert ranked[0]["version"] == "1.0.4"
+
+    def test_a_built_in_id_comes_before_a_tool_shed_tool_with_that_short_id(self):
+        listing = [
+            tool(f"{SHED}/Grouping1/2.1.4", "Group", "", "2.1.4", ["2.1.4"]),
+            tool("Grouping1", "Group"),
+        ]
+        ranked = _rank_tools("Grouping1", listing, ["cat1"])
+        assert ids(ranked) == ["Grouping1", f"{SHED}/Grouping1/2.1.4"]
 
     def test_a_full_versioned_id_names_that_version(self):
         listing = [
