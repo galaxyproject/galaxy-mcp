@@ -293,6 +293,18 @@ def test_dotenv_values_are_not_expanded(tmp_path):
     assert EXPORTED_KEY not in stderr
 
 
+def test_a_byte_order_mark_does_not_hide_the_first_name(tmp_path, monkeypatch):
+    (tmp_path / ".env").write_bytes(
+        b"\xef\xbb\xbfGALAXY_URL=https://d.example/\r\nGALAXY_API_KEY=k\r\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PYTHON_DOTENV_DISABLED", raising=False)
+    assert _REAL_READ_DOTENV().values == {
+        "GALAXY_URL": "https://d.example/",
+        "GALAXY_API_KEY": "k",
+    }
+
+
 def test_an_exported_setting_shadows_the_dotenv_and_is_not_reported(tmp_path):
     _write_settings(
         tmp_path,
@@ -317,8 +329,8 @@ def test_an_exported_setting_shadows_the_dotenv_and_is_not_reported(tmp_path):
 
 _DIRECT_CHILD = """
 import json, runpy, sys
-# Run server.py as a file, as `fastmcp dev inspector src/galaxy_mcp/server.py` does, so it is
-# the first thing to import fastmcp. Not as __main__, which would start the stdio server.
+# Run server.py as a file, as `python src/galaxy_mcp/server.py` does, so it is the first
+# thing to import fastmcp. Not as __main__, which would start the stdio server.
 runpy.run_path(sys.argv[1], run_name="galaxy_mcp_direct")
 import fastmcp
 s = fastmcp.settings

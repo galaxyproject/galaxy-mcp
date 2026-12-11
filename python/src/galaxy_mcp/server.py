@@ -23,7 +23,8 @@ from typing import Any, Literal, TypeVar, cast
 from urllib.parse import quote, urlsplit
 
 # isort: split
-# Before fastmcp, also when this file is run directly (fastmcp dev inspector).
+# Before fastmcp, also when this file is run as a script. The fastmcp CLI imports fastmcp
+# itself first, so `fastmcp run server.py` is not covered.
 import galaxy_mcp._fastmcp_env  # noqa: F401
 
 # isort: split
@@ -1082,7 +1083,9 @@ def _read_dotenv() -> _Dotenv:
     path = find_dotenv(usecwd=True)
     if not path:
         return _Dotenv()
-    values = dotenv_values(path, interpolate=False)
+    # utf-8-sig: an editor's byte order mark would otherwise stick to the first name and
+    # drop that line without a word.
+    values = dotenv_values(path, interpolate=False, encoding="utf-8-sig")
     return _Dotenv(path, {name: value for name, value in values.items() if value is not None})
 
 
