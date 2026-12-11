@@ -116,6 +116,12 @@ class TestCreateCollection:
             ),
             (
                 "x",
+                "paired",
+                [{"name": "s1", "forward": "f", "reverse": "r"}],
+                "and no name.",
+            ),
+            (
+                "x",
                 "list:paired",
                 [{"name": "a", "forward": "f"}],
                 "Each list:paired element takes a name, forward and reverse.",

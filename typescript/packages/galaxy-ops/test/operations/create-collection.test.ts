@@ -93,7 +93,8 @@ describe("create_collection", () => {
     ["list", [{ dataset: "d" }], "Every element of a list collection needs a name."],
     ["list", [{ name: "a", dataset: "d" }, { name: "a", dataset: "e" }], "Element names must be unique."],
     ["list", [{ name: "a", forward: "f" }], "Each list element takes a name and a dataset."],
-    ["paired", [{ forward: "f", reverse: "r" }, { forward: "g", reverse: "s" }], "A paired collection takes exactly one element with forward and reverse."],
+    ["paired", [{ forward: "f", reverse: "r" }, { forward: "g", reverse: "s" }], "A paired collection takes exactly one element with forward and reverse, and no name."],
+    ["paired", [{ name: "s1", forward: "f", reverse: "r" }], "A paired collection takes exactly one element with forward and reverse, and no name."],
     ["list:paired", [{ name: "a", forward: "f" }], "Each list:paired element takes a name, forward and reverse."],
   ] as const)("refuses a %s it cannot describe before sending: %j", async (collectionType, elements, sentence) => {
     let sent = false;

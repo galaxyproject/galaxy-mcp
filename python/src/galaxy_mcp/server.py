@@ -3979,12 +3979,13 @@ def _collection_identifiers(
         if (
             len(elements) != 1
             or "dataset" in only
+            or "name" in only
             or "forward" not in only
             or "reverse" not in only
         ):
             raise ValueError(
-                "A paired collection takes exactly one element with forward and reverse. "
-                "Nothing was sent to Galaxy."
+                "A paired collection takes exactly one element with forward and reverse, "
+                "and no name. Nothing was sent to Galaxy."
             )
         return _pair(only["forward"], only["reverse"])
     names = [element.get("name") for element in elements]

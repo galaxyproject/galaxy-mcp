@@ -90,8 +90,8 @@ export function collectionElementIdentifiers(collectionType: CollectionType, ele
   const has = (element: CollectionElement, key: string) => Object.hasOwn(element, key);
   if (collectionType === "paired") {
     const only = elements[0]!;
-    if (elements.length !== 1 || has(only, "dataset") || !has(only, "forward") || !has(only, "reverse")) {
-      refuse("A paired collection takes exactly one element with forward and reverse.");
+    if (elements.length !== 1 || has(only, "dataset") || has(only, "name") || !has(only, "forward") || !has(only, "reverse")) {
+      refuse("A paired collection takes exactly one element with forward and reverse, and no name.");
     }
     return pair(only["forward"]!, only["reverse"]!);
   }
