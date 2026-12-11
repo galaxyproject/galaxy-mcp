@@ -1808,8 +1808,8 @@
     },
     {
       "tool": "create_collection",
-      "case": "list_without_a_count",
-      "note": "a list, and a reply missing the hid and the count, which are null rather than absent",
+      "case": "list",
+      "note": "a flat list, one dataset per element",
       "outcome": "success",
       "input": {
         "history_id": "h0001",
@@ -1822,8 +1822,8 @@
           }
         ]
       },
-      "envelope": "create_collection/list_without_a_count.json",
-      "replies": "create_collection/list_without_a_count.galaxy.json"
+      "envelope": "create_collection/list.json",
+      "replies": "create_collection/list.galaxy.json"
     },
     {
       "tool": "run_tool",
@@ -2795,8 +2795,8 @@
     },
     {
       "tool": "create_collection",
-      "case": "dataset_not_in_history",
-      "note": "Galaxy's own 400 for an element it cannot use, quoted by format_error",
+      "case": "dataset_not_found",
+      "note": "Galaxy's own 404 for an element id that names no dataset, quoted by format_error",
       "outcome": "failure",
       "input": {
         "history_id": "h0001",
@@ -2809,8 +2809,8 @@
           }
         ]
       },
-      "envelope": "create_collection/dataset_not_in_history.json",
-      "replies": "create_collection/dataset_not_in_history.galaxy.json"
+      "envelope": "create_collection/dataset_not_found.json",
+      "replies": "create_collection/dataset_not_found.galaxy.json"
     },
     {
       "tool": "create_collection",

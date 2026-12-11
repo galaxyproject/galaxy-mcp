@@ -6,9 +6,9 @@
       "method": "POST",
       "path": "/api/histories/h0001/contents",
       "query": {},
-      "status": 400,
+      "status": 404,
       "headers": {},
-      "bodyText": "{\"err_msg\": \"Dataset d0000404 not found\", \"err_code\": 400008}"
+      "bodyText": "{\"err_msg\": \"HistoryDatasetAssociation not found\", \"err_code\": 404001}"
     }
   ]
 }

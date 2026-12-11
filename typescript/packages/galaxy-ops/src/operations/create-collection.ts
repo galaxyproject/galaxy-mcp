@@ -139,8 +139,8 @@ async function run(i: In, ctx: GalaxyContext): Promise<CreatedCollection> {
       },
     );
   } catch (err) {
-    // A 400 is Galaxy refusing what was named (a dataset id it cannot decode or that is not
-    // in the history); the caller has to change the call, so it is a validation failure.
+    // A 400 is Galaxy refusing what was named (a dataset id it cannot decode); the caller has
+    // to change the call, so it is a validation failure.
     if (err instanceof GalaxyError && err.http?.status === 400) {
       const refused = new GalaxyValidationError(err.message, { cause: err });
       refused.http = err.http;

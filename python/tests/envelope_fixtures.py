@@ -3168,8 +3168,8 @@ def collection_mutation_cases(add: AddCase) -> None:
     )
     add(
         "create_collection",
-        "list_without_a_count",
-        "a list, and a reply missing the hid and the count, which are null rather than absent",
+        "list",
+        "a flat list, one dataset per element",
         {
             "history_id": "h0001",
             "name": "Reads",
@@ -3182,8 +3182,16 @@ def collection_mutation_cases(add: AddCase) -> None:
         [
             route(
                 "/api/histories/h0001/contents",
-                {"id": "c0000002", "name": "Reads", "collection_type": "list"},
+                {
+                    **created,
+                    "id": "c0000002",
+                    "hid": 8,
+                    "name": "Reads",
+                    "collection_type": "list",
+                    "element_count": 1,
+                },
                 method="POST",
+                json_body={"type": "dataset_collection", "copy_elements": True},
             )
         ],
     )
@@ -4783,8 +4791,8 @@ def more_http_failure_cases(add: AddFailure) -> None:
     """The rest of the tools' refused requests, one shape each."""
     add(
         "create_collection",
-        "dataset_not_in_history",
-        "Galaxy's own 400 for an element it cannot use, quoted by format_error",
+        "dataset_not_found",
+        "Galaxy's own 404 for an element id that names no dataset, quoted by format_error",
         {
             "history_id": "h0001",
             "name": "Reads",
@@ -4794,8 +4802,8 @@ def more_http_failure_cases(add: AddFailure) -> None:
         [
             fail(
                 "/api/histories/h0001/contents",
-                400,
-                '{"err_msg": "Dataset d0000404 not found", "err_code": 400008}',
+                404,
+                '{"err_msg": "HistoryDatasetAssociation not found", "err_code": 404001}',
                 method="POST",
             )
         ],

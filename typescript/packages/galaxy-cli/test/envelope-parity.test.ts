@@ -278,7 +278,6 @@ describe("the CLI's json envelope is the Python server's", () => {
 const EXIT_CODES: Record<string, number> = {
   // EX_USAGE 64 -- validation: the caller has to change something, and a retry cannot help
   "get_dataset_details/is_a_collection": 64,
-  "create_collection/dataset_not_in_history": 64,
   "create_collection/pair_without_a_reverse": 64,
   "create_collection/unknown_element_key": 64,
   "extract_workflow_from_history/encoded_id_where_a_hid_belongs": 64,
@@ -312,6 +311,7 @@ const EXIT_CODES: Record<string, number> = {
   "update_page/page_changed_since_read": 64,
   // EX_NOINPUT 66 -- not_found: a 404, or an id nothing answers to
   "cancel_workflow_invocation/not_found": 66,
+  "create_collection/dataset_not_found": 66,
   "delete_user_tool/not_found": 66,
   "delete_user_tool/not_found_with_an_empty_body": 66,
   "get_collection_details/not_found": 66,

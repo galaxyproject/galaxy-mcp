@@ -120,10 +120,13 @@ describe("create_collection", () => {
 
   it("turns Galaxy's 400 into a validation failure that keeps the reply's facts", async () => {
     const client = mockClient({
-      POST: () => ({ error: { err_msg: "Dataset d9 not found", err_code: 400008 }, response: { status: 400 } }),
+      POST: () => ({
+        error: { err_msg: "Wrong  id ( zz ) specified, unable to decode.", err_code: 400009 },
+        response: { status: 400 },
+      }),
     });
     const failure = await createCollection(
-      { historyId: "h1", name: "x", collectionType: "list", elements: [{ name: "a", dataset: "d9" }] },
+      { historyId: "h1", name: "x", collectionType: "list", elements: [{ name: "a", dataset: "zz" }] },
       ctxWith(client),
     ).catch((e: unknown) => e);
     expect(failure).toBeInstanceOf(GalaxyValidationError);

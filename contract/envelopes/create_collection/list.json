@@ -1,10 +1,10 @@
 {
   "data": {
     "id": "c0000002",
-    "hid": null,
+    "hid": 8,
     "name": "Reads",
     "collection_type": "list",
-    "element_count": null,
+    "element_count": 1,
     "history_id": "h0001"
   },
   "success": true,

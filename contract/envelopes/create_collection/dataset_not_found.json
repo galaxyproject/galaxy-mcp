@@ -5,10 +5,10 @@
     "content": [
       {
         "type": "text",
-        "text": "Error calling tool 'create_collection': Create collection failed: Unexpected HTTP status code: 400: {\"err_msg\": \"Dataset d0000404 not found\", \"err_code\": 400008}. Context: history_id=h0001, name=Reads"
+        "text": "Error calling tool 'create_collection': Create collection failed: Unexpected HTTP status code: 404: {\"err_msg\": \"HistoryDatasetAssociation not found\", \"err_code\": 404001} (Resource not found - check IDs and URLs). Context: history_id=h0001, name=Reads"
       }
     ],
     "isError": true
   },
-  "sentence": "Create collection failed: Unexpected HTTP status code: 400: {\"err_msg\": \"Dataset d0000404 not found\", \"err_code\": 400008}. Context: history_id=h0001, name=Reads"
+  "sentence": "Create collection failed: Unexpected HTTP status code: 404: {\"err_msg\": \"HistoryDatasetAssociation not found\", \"err_code\": 404001} (Resource not found - check IDs and URLs). Context: history_id=h0001, name=Reads"
 }
