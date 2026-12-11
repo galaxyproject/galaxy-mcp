@@ -1164,7 +1164,7 @@ if startup_dotenv.path:
         startup_dotenv.values, os.environ
     )
     os.environ.update(_dotenv_applied)
-    print(f"Loaded environment variables from {startup_dotenv.path}")
+    logger.info("Read %s", startup_dotenv.path)
     if galaxy_mcp._fastmcp_env.FASTMCP_READ_DOTENV and (
         Path(startup_dotenv.path).parent.resolve() == Path.cwd().resolve()
     ):

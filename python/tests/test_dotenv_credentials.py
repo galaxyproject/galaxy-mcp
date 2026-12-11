@@ -335,6 +335,23 @@ def test_an_exported_setting_shadows_the_dotenv_and_is_not_reported(tmp_path):
     assert _reported(stderr) == {"HTTP_PROXY"}
 
 
+def test_reading_the_dotenv_writes_nothing_to_stdout(tmp_path):
+    # Over stdio, stdout is the JSON-RPC channel.
+    _write_settings(tmp_path, {**APPLIED_SETTINGS, "GALAXY_MCP_HOST": "0.0.0.0"})
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), **KEY_E}
+    out = subprocess.run(
+        [sys.executable, "-c", "from galaxy_mcp import server"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert out.returncode == 0, out.stderr
+    assert out.stdout == ""
+    assert str(tmp_path / ".env") in out.stderr
+
+
 # The rules themselves, in-process; the subprocess tests above check they take effect.
 def test_dotenv_startup_settings_applies_the_allowed_and_reports_what_is_read():
     lowercase_proxies = {"http_proxy": "http://p:3128", "https_proxy": "http://p:3128"}
