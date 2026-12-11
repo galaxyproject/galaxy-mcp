@@ -222,9 +222,11 @@ export GALAXY_MCP_INCLUDE_TAGS="core,histories"   # show only tools carrying one
 export GALAXY_MCP_EXCLUDE_TAGS="write"            # then drop any tool carrying one of these
 ```
 
+To hide single tools, list them by name in `GALAXY_MCP_EXCLUDE_TOOLS`, for example `list_history_ids,get_tool_panel`. It applies after the tag filters, and a name the server has no tool for stops it at startup.
+
 The middleware also hides the `admin` and `user_tools` tags from callers that cannot use them, probing the connected Galaxy for `is_admin` and for `enable_unprivileged_tools`. Mind the cache scope: the middleware is constructed once when the server module loads, so those answers are cached for the life of the process, not per session -- the admin answer keyed by URL and API key, the `user_tools` answer by URL alone, and so shared across every key on that server. No tool currently carries either tag, so this half is inert until tools are labelled for it.
 
-The code-mode meta-tools are added by FastMCP's transform and carry no tags at all, so tag filtering and `--discovery-mode code` do not combine: with `GALAXY_MCP_INCLUDE_TAGS` set, all three meta-tools are hidden.
+The code-mode meta-tools are added by FastMCP's transform and carry no tags at all, so tag filtering and `--discovery-mode code` do not combine: with `GALAXY_MCP_INCLUDE_TAGS` set, all three meta-tools are hidden. `GALAXY_MCP_EXCLUDE_TOOLS` is not applied inside code mode either.
 
 ## Available MCP Tools
 
