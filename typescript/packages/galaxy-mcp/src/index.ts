@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createGalaxyContext } from "@galaxyproject/galaxy-ops";
 import { envFlag, httpConfig, startHttpServer } from "./http.js";
-import { APPS_ENV, buildServer } from "./server.js";
+import { APPS_ENV, buildServer, checkToolFilter } from "./server.js";
 import { toolFilterFromEnv } from "./visibility.js";
 
 // The Python server's flags and environment variables, with the same defaults.
@@ -41,6 +41,11 @@ if (!baseUrl || !apiKey) {
 
 const apps = envFlag(process.env[APPS_ENV]);
 const filter = toolFilterFromEnv(process.env);
+try {
+  checkToolFilter({ apps, ...filter });
+} catch (error) {
+  fail((error as Error).message);
+}
 const transport = (args.transport ?? process.env.GALAXY_MCP_TRANSPORT ?? "stdio").toLowerCase();
 if (transport === "stdio") {
   await buildServer(createGalaxyContext({ baseUrl, apiKey }), { apps, ...filter }).connect(new StdioServerTransport());

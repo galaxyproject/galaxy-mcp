@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createGalaxyContext } from "@galaxyproject/galaxy-ops";
-import { buildServer, toolNames, type ServerOptions } from "../src/server";
+import { buildServer, checkToolFilter, toolNames, type ServerOptions } from "../src/server";
 import { hiddenTools, TOOL_TAGS, toolFilterFromEnv } from "../src/visibility";
 
 /** The Python server's tools and their tags, from the contract it generates. */
@@ -78,7 +78,49 @@ describe("tag filters", () => {
     expect(toolFilterFromEnv({ GALAXY_MCP_INCLUDE_TAGS: " core, iwc ,", GALAXY_MCP_EXCLUDE_TAGS: "" })).toEqual({
       includeTags: ["core", "iwc"],
       excludeTags: undefined,
+      excludeTools: undefined,
     });
     expect(hiddenTools({}).size).toBe(0);
+  });
+});
+
+describe("hiding tools by name", () => {
+  it("hides exactly the named tools, after the tag filters", async () => {
+    const { names } = await listed({ excludeTags: ["pages"], excludeTools: ["list_history_ids", "get_tool_panel"] });
+    expect(names).toEqual(
+      tagged((tags) => !tags.includes("pages")).filter((name) => !["list_history_ids", "get_tool_panel"].includes(name)),
+    );
+  });
+
+  it("refuses a name no tool has, so a misspelling is not silently ignored", () => {
+    expect(() => checkToolFilter({ excludeTools: ["list_history_id", "get_user"] })).toThrow(
+      "GALAXY_MCP_EXCLUDE_TOOLS names no such tool: list_history_id",
+    );
+    expect(() => buildServer(createGalaxyContext({ baseUrl: "http://galaxy.invalid", apiKey: "k" }), { excludeTools: ["nope"] })).toThrow(
+      "nope",
+    );
+  });
+
+  it("hides any tool when the cards are off", () => {
+    expect(checkToolFilter({ excludeTools: ["get_history_contents"] })).toEqual(new Set(["get_history_contents"]));
+  });
+
+  it("refuses, with the cards on, to hide a tool a shown card calls", () => {
+    expect(() => checkToolFilter({ apps: true, excludeTools: ["get_history_contents"] })).toThrow(
+      "show_history calls get_history_contents, which is hidden",
+    );
+  });
+
+  it("allows it, with the cards on, when the card is hidden too", async () => {
+    const { names } = await listed({ apps: true, excludeTools: ["get_history_contents", "show_history"] });
+    expect(names).not.toContain("show_history");
+    expect(names).toContain("show_histories");
+  });
+
+  it("is read from the environment", () => {
+    expect(toolFilterFromEnv({ GALAXY_MCP_EXCLUDE_TOOLS: "list_history_ids, get_tool_panel" }).excludeTools).toEqual([
+      "list_history_ids",
+      "get_tool_panel",
+    ]);
   });
 });

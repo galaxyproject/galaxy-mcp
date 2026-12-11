@@ -49,6 +49,11 @@ def run() -> None:
     from . import server
     from .http_security import HTTPStartupError
 
+    try:
+        server.check_excluded_tools()
+    except ValueError as exc:
+        parser.error(str(exc))
+
     selected = (args.transport or os.environ.get("GALAXY_MCP_TRANSPORT") or "stdio").lower()
     if selected in {"streamable-http", "sse"}:
         try:

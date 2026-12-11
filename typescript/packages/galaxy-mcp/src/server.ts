@@ -204,6 +204,30 @@ const CARD_CALLABLE = new Set(
     .filter((tool): tool is string => tool !== undefined),
 );
 
+/** Each card, under the show_* tool that opens it. */
+const CARDS: { name: string; card: CardSpec }[] = [
+  ...readCards.map(({ name, card }) => ({ name, card })),
+  { name: "show_datasets", card: datasetsCard },
+];
+
+/**
+ * The tools these options hide. Throws when the filter names a tool no server has, or, with the
+ * cards on, hides a tool a shown card calls: the card would open and then fail. Without the cards
+ * any tool can be hidden. Call it at startup to refuse a bad configuration before serving.
+ */
+export function checkToolFilter({ apps = false, ...filter }: ServerOptions = {}): Set<string> {
+  const hidden = hiddenTools(filter);
+  if (apps) {
+    for (const { name, card } of CARDS) {
+      const needed = [card.pageTool, card.openTool].find((tool) => tool !== undefined && hidden.has(tool));
+      if (!hidden.has(name) && needed) {
+        throw new Error(`${name} calls ${needed}, which is hidden: hide ${name} too, or leave ${needed} shown`);
+      }
+    }
+  }
+  return hidden;
+}
+
 /**
  * One MCP server over one Galaxy context, or over several by name (see servers.ts). Contexts
  * are passed in rather than built here so servers can share them, along with the Galaxy
@@ -214,7 +238,7 @@ export function buildServer(
   { allowLocalFiles = true, apps = false, defaultServer, serverParameter, ...filter }: ServerOptions = {},
 ): McpServer {
   // A hidden tool is never registered, so it is neither listed nor callable.
-  const hidden = hiddenTools(filter);
+  const hidden = checkToolFilter({ apps, ...filter });
   const galaxies = readGalaxies(given, { defaultServer, serverParameter });
   const serverParam = galaxies.named ? serverShape(galaxies) : {};
   /** The Galaxy one call goes to, or the sentence that refuses it. */

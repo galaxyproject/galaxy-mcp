@@ -1,4 +1,5 @@
 # Galaxy MCP Server
+import asyncio
 import contextlib
 import importlib.metadata
 import importlib.util
@@ -1580,21 +1581,39 @@ def requires_galaxy(spec: str) -> Callable[[F], F]:
     return decorate
 
 
-def _parse_tag_env(var_name: str) -> set[str] | None:
+EXCLUDE_TOOLS_ENV = "GALAXY_MCP_EXCLUDE_TOOLS"
+
+
+def _parse_list_env(var_name: str) -> set[str] | None:
     raw = os.environ.get(var_name)
     if not raw:
         return None
-    tags = {tag.strip() for tag in raw.split(",") if tag.strip()}
-    return tags or None
+    items = {item.strip() for item in raw.split(",") if item.strip()}
+    return items or None
 
 
 mcp.add_middleware(
     ToolVisibilityMiddleware(
         get_session_state=_get_request_connection_state,
-        include_tags=_parse_tag_env("GALAXY_MCP_INCLUDE_TAGS"),
-        exclude_tags=_parse_tag_env("GALAXY_MCP_EXCLUDE_TAGS"),
+        include_tags=_parse_list_env("GALAXY_MCP_INCLUDE_TAGS"),
+        exclude_tags=_parse_list_env("GALAXY_MCP_EXCLUDE_TAGS"),
+        exclude_names=_parse_list_env(EXCLUDE_TOOLS_ENV),
     )
 )
+
+
+def check_excluded_tools() -> None:
+    """Refuse to start when GALAXY_MCP_EXCLUDE_TOOLS names a tool this server does not have.
+
+    A misspelled name would otherwise leave the tool it meant shown, with nothing to say so.
+    """
+    names = _parse_list_env(EXCLUDE_TOOLS_ENV) or set()
+    known = {tool.name for tool in asyncio.run(mcp.local_provider.list_tools())}
+    unknown = sorted(names - known)
+    if unknown:
+        raise ValueError(f"{EXCLUDE_TOOLS_ENV} names no such tool: {', '.join(unknown)}")
+
+
 mcp.add_middleware(
     ServerSelectionMiddleware(
         connection_names=_connection_names, session_key=_get_current_session_id
@@ -6920,6 +6939,7 @@ def run_http_server(
 
 
 if __name__ == "__main__":
+    check_excluded_tools()
     selected_transport = os.environ.get("GALAXY_MCP_TRANSPORT", "stdio").lower()
     if selected_transport in {"streamable-http", "sse"}:
         run_http_server(transport=selected_transport)

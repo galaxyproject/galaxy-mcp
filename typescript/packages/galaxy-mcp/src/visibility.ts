@@ -64,6 +64,7 @@ export const TOOL_TAGS: Record<string, readonly [family: string, access: "read" 
 
 export const INCLUDE_TAGS_ENV = "GALAXY_MCP_INCLUDE_TAGS";
 export const EXCLUDE_TAGS_ENV = "GALAXY_MCP_EXCLUDE_TAGS";
+export const EXCLUDE_TOOLS_ENV = "GALAXY_MCP_EXCLUDE_TOOLS";
 
 /** Which tools a deployment hides. A hidden tool is not registered, so it can be neither listed nor called. */
 export interface ToolFilter {
@@ -71,6 +72,8 @@ export interface ToolFilter {
   includeTags?: readonly string[];
   /** Then drop every tool carrying one of these tags. */
   excludeTags?: readonly string[];
+  /** Then drop these tools by name. A name no tool has is refused, so a misspelling is not silently ignored. */
+  excludeTools?: readonly string[];
 }
 
 /** A comma-separated list, as the Python server reads its tag variables. Unset or blank is none. */
@@ -81,12 +84,18 @@ export function readList(value: string | undefined): string[] | undefined {
 
 /** The filter the environment asks for. */
 export function toolFilterFromEnv(env: Record<string, string | undefined>): ToolFilter {
-  return { includeTags: readList(env[INCLUDE_TAGS_ENV]), excludeTags: readList(env[EXCLUDE_TAGS_ENV]) };
+  return {
+    includeTags: readList(env[INCLUDE_TAGS_ENV]),
+    excludeTags: readList(env[EXCLUDE_TAGS_ENV]),
+    excludeTools: readList(env[EXCLUDE_TOOLS_ENV]),
+  };
 }
 
-/** The tools a filter hides, out of every tool this server can serve. */
-export function hiddenTools({ includeTags, excludeTags }: ToolFilter): Set<string> {
-  const hidden = new Set<string>();
+/** The tools a filter hides, out of every tool this server can serve. Throws on a name no tool has. */
+export function hiddenTools({ includeTags, excludeTags, excludeTools }: ToolFilter): Set<string> {
+  const unknown = (excludeTools ?? []).filter((name) => !Object.hasOwn(TOOL_TAGS, name));
+  if (unknown.length > 0) throw new Error(`${EXCLUDE_TOOLS_ENV} names no such tool: ${unknown.join(", ")}`);
+  const hidden = new Set<string>(excludeTools);
   for (const [name, tags] of Object.entries(TOOL_TAGS)) {
     const has = (wanted: readonly string[] | undefined) => (wanted ?? []).some((tag) => (tags as readonly string[]).includes(tag));
     if (has(excludeTags) || (includeTags?.length && !has(includeTags))) hidden.add(name);
