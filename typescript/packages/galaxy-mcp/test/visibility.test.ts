@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -6,11 +5,10 @@ import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { createGalaxyContext } from "@galaxyproject/galaxy-ops";
 import { buildServer, checkToolFilter, toolNames, type ServerOptions } from "../src/server";
 import { hiddenTools, TOOL_TAGS, toolFilterFromEnv } from "../src/visibility";
+import { loadManifest } from "./parity/surfaces";
 
 /** The Python server's tools and their tags, from the contract it generates. */
-const python: { name: string; tags: string[] }[] = JSON.parse(
-  readFileSync(new URL("../../../../contract/mcp-surface.json", import.meta.url), "utf8"),
-).tools;
+const python = loadManifest().tools;
 
 const CARD_TOOLS = ["show_histories", "show_history", "show_datasets"];
 
@@ -66,7 +64,7 @@ describe("tag filters", () => {
     const { client } = await listed({ excludeTags: ["write"] });
     const answer = await client.callTool({ name: "create_history", arguments: { history_name: "x" } });
     expect(answer.isError).toBe(true);
-    expect(JSON.stringify(answer.content)).toContain("create_history");
+    expect(JSON.stringify(answer.content)).toContain("Tool create_history not found");
   });
 
   it("answer an empty list when they leave no tool", async () => {
