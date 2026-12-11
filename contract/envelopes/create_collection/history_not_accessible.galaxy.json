@@ -8,7 +8,7 @@
       "query": {},
       "status": 403,
       "headers": {},
-      "bodyText": "{\"err_msg\": \"History is not accessible by user\", \"err_code\": 403002}"
+      "bodyText": "{\"err_msg\": \"History is not owned by user\", \"err_code\": 403003}"
     }
   ]
 }

@@ -5,10 +5,10 @@
     "content": [
       {
         "type": "text",
-        "text": "Error calling tool 'create_collection': Create collection failed: Unexpected HTTP status code: 403: {\"err_msg\": \"History is not accessible by user\", \"err_code\": 403002} (Permission denied - check your account permissions). Context: history_id=h0000403, name=Reads"
+        "text": "Error calling tool 'create_collection': Create collection failed: Unexpected HTTP status code: 403: {\"err_msg\": \"History is not owned by user\", \"err_code\": 403003} (Permission denied - check your account permissions). Context: history_id=h0000403, name=Reads"
       }
     ],
     "isError": true
   },
-  "sentence": "Create collection failed: Unexpected HTTP status code: 403: {\"err_msg\": \"History is not accessible by user\", \"err_code\": 403002} (Permission denied - check your account permissions). Context: history_id=h0000403, name=Reads"
+  "sentence": "Create collection failed: Unexpected HTTP status code: 403: {\"err_msg\": \"History is not owned by user\", \"err_code\": 403003} (Permission denied - check your account permissions). Context: history_id=h0000403, name=Reads"
 }

@@ -4532,6 +4532,8 @@ def biocontainer_cases(add: AddCase) -> None:
 # One error body, spelled the way Galaxy spells one: MessageExceptionModel is
 # {err_msg, err_code} and nothing else.
 DENIED = '{"err_msg": "History is not accessible by user", "err_code": 403002}'
+# What a write to another user's history says (managers/secured.py, the ownership check).
+NOT_OWNED = '{"err_msg": "History is not owned by user", "err_code": 403003}'
 MISSING = '{"err_msg": "History not found", "err_code": 404001}'
 BROKEN = '{"err_msg": "Uncaught exception in exposed API method:", "err_code": 0}'
 # What a read by id of a job that is not there says (managers/jobs.py get_accessible_job
@@ -4818,7 +4820,7 @@ def more_http_failure_cases(add: AddFailure) -> None:
             "collection_type": "list",
             "elements": [{"name": "s1", "dataset": "d0000001"}],
         },
-        [fail("/api/histories/h0000403/contents", 403, DENIED, method="POST")],
+        [fail("/api/histories/h0000403/contents", 403, NOT_OWNED, method="POST")],
     )
     add(
         "search_tools_by_keywords",
