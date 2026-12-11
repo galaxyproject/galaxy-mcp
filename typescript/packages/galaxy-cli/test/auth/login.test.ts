@@ -658,7 +658,13 @@ describe("login against a Galaxy with no device login", () => {
     const h = harness();
     h.deps.discover = (u: BaseUrl, signal?: AbortSignal) => discover(u, { signal });
     const code = await loginCommand({ host: galaxy.baseUrl }, h.deps);
-    return { code, err: h.cap.err, hint: `gxy auth login --host ${galaxy.baseUrl} --with-token` };
+    return {
+      code,
+      err: h.cap.err,
+      hint: `gxy auth login --host ${galaxy.baseUrl} --with-token`,
+      galaxy,
+      h,
+    };
   }
 
   it.each(["not-found", "not-json", "no-device"] as const)(
@@ -670,6 +676,34 @@ describe("login against a Galaxy with no device login", () => {
       expect(err).toContain(`Paste an API key instead: ${hint}`);
     },
   );
+
+  // The reason names which of the ways it was, and nothing was set in motion: no code was asked
+  // for, so there is no token to store or take back.
+  it.each([
+    ["not-found", "it publishes no OAuth metadata"],
+    ["not-json", "it publishes no OAuth metadata"],
+    ["no-device", "it may be switched off by its admins"],
+  ] as const)("says why (%s), asks for no code and stores nothing", async (mode, why) => {
+    const { err, galaxy, h } = await login(mode);
+    expect(err).toContain(why);
+    expect(err).not.toMatch(/One-time code|Waiting for approval|Logged in/);
+    expect(galaxy.requestsTo("/oauth/device_authorization")).toEqual([]);
+    expect(galaxy.pendingCodes()).toEqual([]);
+    expect(h.store.putCalls).toEqual([]);
+  });
+
+  // A 503 for the metadata is a proxy answering while Galaxy restarts, not a Galaxy without device
+  // login: it exits 69, EX_UNAVAILABLE, and still offers the pasted key as a way past it.
+  it("calls a 503 for the metadata unreachable (69), not a Galaxy without device login", async () => {
+    const { code, err, hint, galaxy, h } = await login("unavailable");
+    expect(code).toBe(69);
+    expect(err).toContain(`${galaxy.baseUrl} answered 503 when asked for its OAuth metadata.`);
+    expect(err).toContain(`paste an API key instead: ${hint}`);
+    expect(err).not.toContain("does not offer device login");
+    expect(err).not.toMatch(/One-time code|Waiting for approval|Logged in/);
+    expect(galaxy.requestsTo("/oauth/device_authorization")).toEqual([]);
+    expect(h.store.putCalls).toEqual([]);
+  });
 
   it("does not offer the hint for malformed metadata, which is a protocol problem", async () => {
     const { code, err } = await login("malformed");
@@ -735,6 +769,30 @@ describe("login when discovery fails with a network error", () => {
 // The server picks the approval URL and the CLI prints and opens it, so a Galaxy behind a
 // misconfigured proxy must not be able to point people at another host (login.ts). The origin must
 // match exactly: host, port and scheme, and plain http only to loopback. 76 is EX_PROTOCOL.
+// Denied on the approval page, against the real client and the fake Galaxy: the wait ends with 77,
+// EX_NOPERM, and the reason. No token was issued, so there is nothing to store or take back.
+describe("a device login denied on the approval page", () => {
+  const galaxyOf = useFakeGalaxies();
+
+  it("exits 77, says it was denied, and stores and revokes nothing", async () => {
+    const galaxy = await galaxyOf();
+    const h = harness();
+    h.deps.discover = (u: BaseUrl, signal?: AbortSignal) =>
+      discover(u, { signal, minIntervalMs: 0 });
+    const p = loginCommand({ host: galaxy.baseUrl }, h.deps);
+    await vi.waitFor(() => {
+      expect(galaxy.pendingCodes()).toHaveLength(1);
+    });
+    galaxy.deny(galaxy.pendingCodes()[0]!);
+    expect(await p).toBe(77);
+    expect(h.cap.err).toContain("The login was denied on the approval page.");
+    expect(h.cap.err).not.toContain("Logged in");
+    expect(galaxy.issuedTokens()).toEqual([]);
+    expect(galaxy.requestsTo("/oauth/revoke")).toEqual([]);
+    expect(h.store.putCalls).toEqual([]);
+  });
+});
+
 describe("the approval page must be on the Galaxy", () => {
   it.each([
     ["another host", "https://evil.example/login/device"],
@@ -1420,14 +1478,17 @@ describe("a device login that the store would refuse", () => {
     expect(await readFile(file.path, "utf8")).toBe(before);
   });
 
-  it("with a hosts.yml that is not YAML: exits 65 naming the file, and asks the server for nothing", async () => {
+  it("with a hosts.yml that is not YAML: exits 65 naming the file, asks the server for nothing, and leaves the file as it was", async () => {
     const { h, file } = overRealStore();
     await mkdir(file.dir, { mode: 0o700 });
     await writeFile(file.path, "hosts: [this, is: not valid\n", { mode: 0o600 });
+    const before = await readFile(file.path, "utf8");
     expect(await loginCommand({ host: HOST_ARG }, h.deps)).toBe(65);
     expect(h.cap.err).toContain(file.path);
+    expect(h.cap.err).toContain("Fix or delete it");
     expect(h.cap.err).not.toContain("Unexpected error");
     nothingAsked(h);
+    expect(await readFile(file.path, "utf8")).toBe(before);
   });
 
   it("is asked before discovery, so nothing reaches the network either", async () => {
