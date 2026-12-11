@@ -1137,24 +1137,33 @@ def _dotenv_url_only_with_its_key(dotenv: _Dotenv) -> str:
     )
 
 
+def _dotenv_startup_settings(
+    values: typing.Mapping[str, str], environ: typing.Mapping[str, str]
+) -> tuple[dict[str, str], list[str]]:
+    """Split .env values into the settings to apply and the names to report as skipped."""
+    to_apply: dict[str, str] = {}
+    skipped: list[str] = []
+    for name, value in values.items():
+        if name in environ or name in _CREDENTIAL_VARS:
+            continue
+        if name in _DOTENV_SETTINGS:
+            to_apply[name] = value
+        elif name.upper().startswith(_DOTENV_REPORTED_PREFIXES) or (
+            name.upper() in _DOTENV_REPORTED_NAMES
+        ):
+            skipped.append(name)
+    return to_apply, skipped
+
+
 # GALAXY_URL and GALAXY_API_KEY from .env stay out of os.environ, so os.environ only ever holds
 # what was exported. The _DOTENV_SETTINGS are applied once, here, without overriding; any other
 # name in the .env is left out, and reported if it is one something here reads.
 startup_dotenv = _read_dotenv()
 if startup_dotenv.path:
-    _skipped_dotenv_settings = []
-    for _name, _value in startup_dotenv.values.items():
-        if _name in _DOTENV_SETTINGS:
-            os.environ.setdefault(_name, _value)
-        elif (
-            _name not in _CREDENTIAL_VARS
-            and _name not in os.environ
-            and (
-                _name.upper().startswith(_DOTENV_REPORTED_PREFIXES)
-                or _name.upper() in _DOTENV_REPORTED_NAMES
-            )
-        ):
-            _skipped_dotenv_settings.append(_name)
+    _dotenv_applied, _skipped_dotenv_settings = _dotenv_startup_settings(
+        startup_dotenv.values, os.environ
+    )
+    os.environ.update(_dotenv_applied)
     print(f"Loaded environment variables from {startup_dotenv.path}")
     if _skipped_dotenv_settings:
         logger.warning(

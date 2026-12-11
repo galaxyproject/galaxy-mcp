@@ -335,6 +335,28 @@ def test_an_exported_setting_shadows_the_dotenv_and_is_not_reported(tmp_path):
     assert _reported(stderr) == {"HTTP_PROXY"}
 
 
+# The rules themselves, in-process; the subprocess tests above check they take effect.
+def test_dotenv_startup_settings_applies_the_allowed_and_reports_what_is_read():
+    other_read_names = dict.fromkeys(server._DOTENV_REPORTED_NAMES, "x")
+    values = {
+        **SKIPPED_SETTINGS,
+        **APPLIED_SETTINGS,
+        **UNRELATED_SETTINGS,
+        **other_read_names,
+        **URL_D,
+        **KEY_D,
+    }
+    applied, skipped = server._dotenv_startup_settings(values, {})
+    assert applied == APPLIED_SETTINGS
+    assert set(skipped) == {*SKIPPED_SETTINGS, *other_read_names}
+
+
+def test_dotenv_startup_settings_leaves_exported_names_alone():
+    values = {"GALAXY_MCP_EXCLUDE_TAGS": "destructive", "GALAXY_MCP_HOST": "0.0.0.0"}
+    exported = {"GALAXY_MCP_EXCLUDE_TAGS": "", "GALAXY_MCP_HOST": "127.0.0.1"}
+    assert server._dotenv_startup_settings(values, exported) == ({}, [])
+
+
 _DIRECT_CHILD = """
 import json, runpy, sys
 # Run server.py as a file, as `python src/galaxy_mcp/server.py` does, so it is the first
