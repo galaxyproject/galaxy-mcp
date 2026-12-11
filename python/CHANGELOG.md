@@ -50,7 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stdio launch now always runs over stdio. An HTTP deployment configured through `.env` needs
   to export its settings instead. Launches that import FastMCP first, such as
   `fastmcp run server.py`, still let FastMCP read `FASTMCP_*` from `./.env`, and the server
-  warns when they did.
+  warns when they did. To keep FastMCP off `./.env`, importing `galaxy_mcp` sets
+  `FASTMCP_ENV_FILE` to the null device unless it is already exported; the process and its
+  children keep that value, so a host that embeds the server should export its own.
 
 ### Added
 
