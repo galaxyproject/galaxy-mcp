@@ -394,6 +394,26 @@ def test_a_stdio_launch_always_serves_stdio(tmp_path, exported):
     assert calls == ["stdio"]
 
 
+_SCRIPT_MAIN_CHILD = """
+import json, runpy, sys
+from fastmcp import FastMCP
+calls = []
+async def stdio(self, *args, **kwargs): calls.append("stdio")
+async def http(self, *args, **kwargs): calls.append("http")
+FastMCP.run_stdio_async = stdio
+FastMCP.run_http_async = http
+runpy.run_path(sys.argv[1], run_name="__main__")
+print("RUN " + json.dumps(calls))
+"""
+
+
+def test_server_py_as_a_script_serves_stdio(tmp_path):
+    _write_settings(tmp_path, LISTENER_DOTENV)
+    exported = {**URL_E, **KEY_E, "FASTMCP_TRANSPORT": "http"}
+    calls, _ = _run_child(_SCRIPT_MAIN_CHILD, tmp_path, exported, "RUN", str(Path(server.__file__)))
+    assert calls == ["stdio"]
+
+
 # --- connect() over stdio --------------------------------------------------------------------
 
 
