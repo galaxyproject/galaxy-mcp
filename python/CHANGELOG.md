@@ -47,7 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repository could decide where requests went and who could reach the server. They now have to
   be exported or passed as flags, and the server logs the names of the ones it left out. A
   stdio launch now always runs over stdio. An HTTP deployment configured through `.env` needs
-  to export its settings instead.
+  to export its settings instead. Launches that import FastMCP first, such as
+  `fastmcp run server.py`, still let FastMCP read `FASTMCP_*` from `./.env`, and the server
+  warns when they did.
 
 ### Added
 

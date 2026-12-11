@@ -384,6 +384,26 @@ def test_fastmcp_ignores_the_dotenv_when_server_py_is_run_directly(tmp_path):
     assert settings == FASTMCP_DEFAULTS
 
 
+# As `fastmcp run server.py` does: FastMCP is imported, and has read ./.env, before galaxy_mcp.
+_FASTMCP_FIRST_CHILD = """
+import json, logging, sys
+logging.basicConfig(stream=sys.stderr, level=logging.WARNING)
+import fastmcp
+from galaxy_mcp import server
+print("PORT " + json.dumps(fastmcp.settings.port))
+"""
+
+
+def test_the_warning_does_not_claim_fastmcp_skipped_what_it_already_read(tmp_path):
+    _write_settings(tmp_path, {"FASTMCP_PORT": "18766", "GALAXY_MCP_HOST": "0.0.0.0"})
+    port, stderr = _run_child(_FASTMCP_FIRST_CHILD, tmp_path, KEY_E, "PORT")
+    assert port == 18766
+    assert _reported(stderr) == {"GALAXY_MCP_HOST"}
+    fastmcp_line = next(line for line in stderr.splitlines() if "FASTMCP_PORT" in line)
+    assert "before galaxy_mcp" in fastmcp_line
+    assert "18766" not in fastmcp_line
+
+
 _ENV_FILE_CHILD = """
 import json
 from galaxy_mcp import server

@@ -1165,6 +1165,18 @@ if startup_dotenv.path:
     )
     os.environ.update(_dotenv_applied)
     print(f"Loaded environment variables from {startup_dotenv.path}")
+    if galaxy_mcp._fastmcp_env.FASTMCP_READ_DOTENV and (
+        Path(startup_dotenv.path).parent.resolve() == Path.cwd().resolve()
+    ):
+        _fastmcp_read = [n for n in _skipped_dotenv_settings if n.upper().startswith("FASTMCP_")]
+        _skipped_dotenv_settings = [n for n in _skipped_dotenv_settings if n not in _fastmcp_read]
+        if _fastmcp_read:
+            logger.warning(
+                "FastMCP was imported before galaxy_mcp and read %s from %s itself, so they may "
+                "have taken effect. Launch with galaxy-mcp, or export FASTMCP_ENV_FILE.",
+                ", ".join(_fastmcp_read),
+                startup_dotenv.path,
+            )
     if _skipped_dotenv_settings:
         logger.warning(
             "Settings from %s not applied: %s. A .env only supplies GALAXY_URL, GALAXY_API_KEY, "
