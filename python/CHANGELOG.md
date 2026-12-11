@@ -35,8 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.env` again when credentials are missing, but only for those two values: it no longer
   merges the file into the environment, so it can't replace an exported `GALAXY_URL` or change
   other settings mid-run. An exported variable shadows the `.env`'s even when empty, and
-  `PYTHON_DOTENV_DISABLED` is honoured. Unchanged: `GALAXY_URL` and `GALAXY_API_KEY` both in the same `.env`, both
-  exported, an exported URL with the key in `.env`, and `connect(url=..., api_key=...)`.
+  `PYTHON_DOTENV_DISABLED` is honoured. Unchanged: `GALAXY_URL` and `GALAXY_API_KEY` both in
+  the same `.env`, both exported, an exported URL with the key in `.env`, and
+  `connect(url=..., api_key=...)`.
 - Behaviour change: besides `GALAXY_URL` and `GALAXY_API_KEY`, a `.env` now only supplies
   `GALAXY_MCP_DISCOVERY_MODE`, `GALAXY_MCP_INCLUDE_TAGS` and `GALAXY_MCP_EXCLUDE_TAGS`, applied
   once at startup without overriding the environment, and `${...}` is not expanded in any of
