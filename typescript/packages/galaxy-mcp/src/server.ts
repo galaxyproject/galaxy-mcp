@@ -192,23 +192,24 @@ const readCards: { name: string; operation: string; card: CardSpec; guidance: st
   },
 ];
 
-/**
- * With the cards on, a card's frame can call this server's tools. A card only pages through and
- * reopens the reads its own definition names, so every other tool is kept to the model: a fault in
- * a card's page can then reach nothing that writes. The list is read off the cards, so a card
- * that pages through another tool is allowed that tool by being defined.
- */
-const CARD_CALLABLE = new Set(
-  [...readCards.map(({ card }) => card), datasetsCard]
-    .flatMap((card) => [card.pageTool, card.openTool])
-    .filter((tool): tool is string => tool !== undefined),
-);
-
 /** Each card, under the show_* tool that opens it. */
 const CARDS: { name: string; card: CardSpec }[] = [
   ...readCards.map(({ name, card }) => ({ name, card })),
   { name: "show_datasets", card: datasetsCard },
 ];
+
+/** The tools a card's frame calls: the reads it pages through and reopens. */
+const cardCalls = (card: CardSpec): string[] =>
+  [card.pageTool, card.openTool].filter((tool): tool is string => tool !== undefined);
+
+/**
+ * With the cards on, a card's frame can call this server's tools. A card only calls the reads its
+ * own definition names, so every other tool is kept to the model: a fault in a card's page can
+ * then reach nothing that writes. The list is read off the cards that are shown, so a hidden card
+ * leaves its reads to the model too.
+ */
+const cardCallable = (hidden: Set<string>): Set<string> =>
+  new Set(CARDS.filter(({ name }) => !hidden.has(name)).flatMap(({ card }) => cardCalls(card)));
 
 /**
  * The tools these options hide. Throws when the filter names a tool no server has, or, with the
@@ -219,7 +220,7 @@ export function checkToolFilter({ apps = false, ...filter }: ServerOptions = {})
   const hidden = hiddenTools(filter);
   if (apps) {
     for (const { name, card } of CARDS) {
-      const needed = [card.pageTool, card.openTool].find((tool) => tool !== undefined && hidden.has(tool));
+      const needed = cardCalls(card).find((tool) => hidden.has(tool));
       if (!hidden.has(name) && needed) {
         throw new Error(`${name} calls ${needed}, which is hidden: hide ${name} too, or leave ${needed} shown`);
       }
@@ -253,6 +254,7 @@ export function buildServer(
   // Declared up front: the SDK only answers tools/list once a tool is registered, and a filter
   // may leave none.
   const server = new McpServer({ name: "galaxy", version }, { capabilities: { tools: {} } });
+  const callable = cardCallable(hidden);
   const annotations = toolAnnotations();
   const shapes = new Map<string, ZodRawShape>();
   const register = (name: string, op: (typeof allOperations)[number], extra: { guidance?: string; _meta?: Record<string, unknown>; also?: Also } = {}) => {
@@ -264,7 +266,7 @@ export function buildServer(
     const { shape, object, toInput } = wireShape(op, use === "none" ? {} : serverParam);
     shapes.set(name, shape);
     const description = inWireNames(describeOperation(op), op.input);
-    const meta = apps && !CARD_CALLABLE.has(name)
+    const meta = apps && !callable.has(name)
       ? { ...extra._meta, ui: { ...(extra._meta?.["ui"] as Record<string, unknown> | undefined), visibility: ["model"] } }
       : extra._meta;
     server.registerTool(

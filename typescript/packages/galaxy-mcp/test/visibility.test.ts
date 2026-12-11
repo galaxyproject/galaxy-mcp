@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { createGalaxyContext } from "@galaxyproject/galaxy-ops";
 import { buildServer, checkToolFilter, toolNames, type ServerOptions } from "../src/server";
 import { hiddenTools, TOOL_TAGS, toolFilterFromEnv } from "../src/visibility";
@@ -33,12 +34,13 @@ describe("tool tags", () => {
   });
 });
 
-async function listed(options: ServerOptions): Promise<{ client: Client; names: string[] }> {
+async function listed(options: ServerOptions): Promise<{ client: Client; names: string[]; tools: Tool[] }> {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await buildServer(createGalaxyContext({ baseUrl: "http://galaxy.invalid", apiKey: "k" }), options).connect(serverSide);
   const client = new Client({ name: "visibility-test", version: "0" });
   await client.connect(clientSide);
-  return { client, names: (await client.listTools()).tools.map((tool) => tool.name).sort() };
+  const { tools } = await client.listTools();
+  return { client, names: tools.map((tool) => tool.name).sort(), tools };
 }
 
 const tagged = (wanted: (tags: readonly string[]) => boolean) =>
@@ -120,6 +122,13 @@ describe("hiding tools by name", () => {
     const { names } = await listed({ apps: true, excludeTools: ["get_history_contents", "show_history"] });
     expect(names).not.toContain("show_history");
     expect(names).toContain("show_histories");
+  });
+
+  it("keeps a hidden card's read to the model", async () => {
+    const { tools } = await listed({ apps: true, excludeTools: ["show_history"] });
+    const visibility = (name: string) => (tools.find((tool) => tool.name === name)?._meta?.["ui"] as { visibility?: string[] } | undefined)?.visibility;
+    expect(visibility("get_history_contents")).toEqual(["model"]);
+    expect(visibility("get_histories")).toBeUndefined();
   });
 
   it("is read from the environment", () => {
