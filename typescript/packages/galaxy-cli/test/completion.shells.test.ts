@@ -578,9 +578,32 @@ foreach ($c in @(${lines.map(([id, line]) => `[pscustomobject]@{ id = '${id}'; l
     expect(got.get("top")!.values).toEqual(["auth"]);
   });
 
+  // In Windows passing, npm's .ps1 shim is what runs, and it hands the words to node.exe in
+  // Standard, so the empty word must go as it is even though a .cmd sits beside it. Get-Command
+  // answers here as Windows does for npm's layout, so this runs on any host where the program
+  // that really starts is Standard too. It is skipped on Windows: `& gxy` does not go through the
+  // faked Get-Command, it starts the .cmd that buildBins put on the PATH, which gets Legacy and
+  // drops the empty word, so the fake would disagree with the program. The next test is the same
+  // check against a real .ps1 shim with a .cmd beside it, and it runs on Windows.
+  it.skipIf(!ok || process.platform === "win32")("sends the empty word as it is when the program found first is a .ps1 script, in Windows passing", async () => {
+    const prelude = `$PSNativeCommandArgumentPassing = 'Windows'
+function global:Get-Command {
+  [CmdletBinding()] param([Parameter(Position = 0)] [string]$Name, [string]$CommandType)
+  if ($CommandType -eq 'Application') { [pscustomobject]@{ CommandType = 'Application'; Source = 'C:\\npm\\gxy.cmd' } }
+  else { [pscustomobject]@{ CommandType = 'ExternalScript'; Source = 'C:\\npm\\gxy.ps1' } }
+}`;
+    const got = await run("gxy", [["subs", "gxy auth "], ["top", "gxy "]], prelude);
+    expect(got.get("subs")!.values.sort()).toEqual(["env", "headers", "help", "login", "logout", "status", "token"]);
+    expect(got.get("top")!.values).toContain("auth");
+  });
+
   // npm installs a global program as a .cmd and a .ps1 shim, and PowerShell prefers the .ps1. It
   // forwards \`$args\`, and a bare \`--\` never gets into \`$args\`: the binder takes it as the end of
   // parameters. Without the \`--\`, the flags in the line would be read as flags of \`__complete\`.
+  // The .cmd beside it is there as in npm's layout: the completer must not take it for what runs,
+  // or on Windows it would send the empty word as two quotes, which node.exe gets as two quotes.
+  // Windows passing is set, as pwsh 7.3+ has it by default on Windows, so the cases with an empty
+  // word (`gxy `, `gxy auth `) are the ones that check this on a Windows host.
   it.skipIf(!ok)("works when the program is a .ps1 shim that forwards $args, as npm's is", async () => {
     const dir = join(dirname(bin), "shim");
     mkdirSync(dir, { recursive: true });
@@ -589,10 +612,14 @@ foreach ($c in @(${lines.map(([id, line]) => `[pscustomobject]@{ id = '${id}'; l
       join(dir, "gxy.ps1"),
       `#!/usr/bin/env pwsh\n& '${process.execPath.replace(/'/g, "''")}' '${js.replace(/'/g, "''")}' $args\nexit $LASTEXITCODE\n`,
     );
-    const prelude = `$env:${pathKey} = '${dir.replace(/'/g, "''")}' + [System.IO.Path]::PathSeparator + $env:${pathKey}
+    writeFileSync(join(dir, "gxy.cmd"), `@echo off\r\n"${process.execPath}" "${js}" %*\r\n`);
+    const prelude = `$PSNativeCommandArgumentPassing = 'Windows'
+$env:${pathKey} = '${dir.replace(/'/g, "''")}' + [System.IO.Path]::PathSeparator + $env:${pathKey}
 if ((Get-Command gxy | Select-Object -First 1).CommandType -ne 'ExternalScript') { throw 'gxy is not the .ps1 shim' }`;
     const got = await run("gxy", CASES.map((c) => [c.id, c.line]), prelude);
     for (const c of CASES) check(c, noSpaceOnly(got.get(c.id)!.values));
+    expect(got.get("nested")!.values.sort()).toEqual(["env", "headers", "help", "login", "logout", "status", "token"]);
+    expect(got.get("top")!.values).toContain("auth");
   });
 });
 

@@ -398,6 +398,37 @@ describe("a keyring write that cannot be kept", () => {
     });
   });
 
+  // KDE: a write whose session key was mismatched can store garbage that every read reports as
+  // not UTF-8. One more write (a new session) stores the token; only a second garbled write falls back.
+  describe("a write that the keyring stored garbled", () => {
+    const garbleWrites = (n: number) => {
+      const set = kr.set.bind(kr);
+      const get = kr.get.bind(kr);
+      let left = n;
+      kr.set = async (service, account, secret) =>
+        set(service, account, left-- > 0 ? "\u0000garbled" : secret);
+      kr.get = async (service, account) => {
+        const v = await get(service, account);
+        if (v?.startsWith("\u0000")) throw new Error("Password data is not valid UTF-8");
+        return v;
+      };
+    };
+    it("writes the token again and keeps it in the keyring", async () => {
+      garbleWrites(1);
+      expect(await store.put(fakeLogin())).toEqual({ storage: "keyring" });
+      expect(kr.data.get(entryKey)).toBe(FAKE_TOKEN);
+      // The read-back, its own retry, the second write and its read-back.
+      expect(kr.calls).toEqual(["set", "get", "get", "set", "get"]);
+    });
+    it("falls back to the file, removing the entry, when the second write is garbled too", async () => {
+      garbleWrites(2);
+      const res = await store.put(fakeLogin());
+      expect(res.storage).toBe("file");
+      expect(res.warning).toMatch(/not valid UTF-8/);
+      expect(kr.data.size).toBe(0);
+    });
+  });
+
   it("deletes an entry that reads back wrong before falling back to the file", async () => {
     kr.mode = "wrong";
     const r = await store.put(fakeLogin());
