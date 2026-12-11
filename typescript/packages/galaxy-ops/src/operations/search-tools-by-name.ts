@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { GalaxyContext } from "../context";
 import { legacyGet } from "../legacy";
-import { isPyWordChar, pyContains, pyLower, pySplitWhitespace } from "../python-str";
+import { isPyWordChar, pyContains, pyLower, pySplitWhitespace, pyStrip } from "../python-str";
 import { paginate, shrinkPaged, validatePagination, wirePagination, type Paged } from "./pagination";
 import { register, runOperation } from "./registry";
 import type { AnyOperation, InputOf, Operation } from "./types";
@@ -19,7 +19,7 @@ const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
 
 const input = {
-  query: z.string().describe("substring matched against tool name, id, or description"),
+  query: z.string().describe("a tool name or ID, or a few words describing the task"),
   limit: z.number()
     .int()
     .default(DEFAULT_LIMIT)
@@ -35,25 +35,109 @@ async function run(i: In, ctx: GalaxyContext): Promise<Paged<ToolListItem>> {
   const limit = i.limit ?? DEFAULT_LIMIT;
   const offset = i.offset ?? 0;
   validatePagination(limit, offset, { maxLimit: MAX_LIMIT });
-  const tools = await legacyGet<ToolListItem[]>(ctx, "/api/tools", {
+  const listed = await legacyGet<ToolListItem[]>(ctx, "/api/tools", {
     params: { query: { in_panel: false } },
   });
-  // `pyLower`, not `toLowerCase`: the other server lowercases out of an older edition of
-  // Unicode, both the mapping and the rule that decides whether a sigma is final, and a
-  // needle and a haystack cased differently on the two sides match differently.
-  const needle = pyLower(i.query);
   // A 200 carrying something other than a list is Galaxy breaking its contract.
-  // `pyContains`, not `includes`, for the same reason: `in` over there compares code
-  // points and `includes` compares code units, so half a surrogate pair is a substring
-  // of an astral character here and never there.
-  const matches = (Array.isArray(tools) ? tools : []).filter(
-    (t) =>
-      pyContains(pyLower(t.name ?? ""), needle) ||
-      pyContains(pyLower(t.id ?? ""), needle) ||
-      pyContains(pyLower(t.description ?? ""), needle),
-  );
-  matches.push(...wordMatches(needle, Array.isArray(tools) ? tools : [], matches));
+  const tools = Array.isArray(listed) ? listed : [];
+  const matches = rankTools(i.query, tools, await galaxyToolSearch(ctx, i.query));
   return paginate(matches, { limit, offset, noun: "tools" });
+}
+
+/** A tool ID without its version: a Tool Shed GUID loses its last segment. */
+export function toolFamily(toolId: string): string {
+  return toolId.includes("/repos/") ? toolId.slice(0, toolId.lastIndexOf("/")) : toolId;
+}
+
+/** The tool's own ID: the segment of a Tool Shed GUID before the version. */
+function shortToolId(toolId: string): string {
+  const parts = toolId.split("/");
+  return toolId.includes("/repos/") && parts.length > 2 ? (parts[parts.length - 2] ?? toolId) : toolId;
+}
+
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
+
+/**
+ * The tools a search returns, one row per tool, in the order of Galaxy's own search. server.py's
+ * `_rank_tools`, step for step; its docstring is the specification. In short: the tools whose ID
+ * is the query come first (a full versioned ID names that version, a short or unversioned one the
+ * newest), then Galaxy's answer, each tool once as its newest listed version; when Galaxy's
+ * search failed or found nothing (`galaxyIds` null), the listing's substring and every-word
+ * matches take its place.
+ */
+export function rankTools(
+  query: string,
+  allTools: ToolListItem[],
+  galaxyIds: string[] | null,
+): ToolListItem[] {
+  const queryLower = pyStrip(pyLower(query));
+  const newest = new Map<string, ToolListItem>();
+  for (const tool of allTools) {
+    const toolId = text(tool.id);
+    if (!toolId) continue;
+    const family = toolFamily(toolId);
+    const versions = Array.isArray(tool.versions) ? tool.versions : [];
+    if (!newest.has(family) || (versions.length > 0 && tool.version === versions[versions.length - 1])) {
+      newest.set(family, tool);
+    }
+  }
+
+  const ranked = new Map<string, ToolListItem>();
+  const add = (family: string, row: ToolListItem) => {
+    if (!ranked.has(family)) ranked.set(family, row);
+  };
+  if (queryLower) {
+    // A versioned ID names that row; an unversioned one, the newest row with that ID.
+    for (const tool of allTools) {
+      const toolId = text(tool.id);
+      if (!toolId || pyLower(toolId) !== queryLower) continue;
+      const family = toolFamily(toolId);
+      add(family, family !== toolId ? tool : (newest.get(family) ?? tool));
+    }
+    for (const [family, tool] of newest) {
+      if (queryLower === pyLower(shortToolId(text(tool.id))) || queryLower === pyLower(family)) {
+        add(family, tool);
+      }
+    }
+  }
+
+  let found: string[];
+  if (galaxyIds !== null) {
+    found = galaxyIds.map(toolFamily);
+  } else {
+    const listed = allTools.filter(
+      (tool) =>
+        pyContains(pyLower(text(tool.name)), queryLower) ||
+        pyContains(pyLower(text(tool.id)), queryLower) ||
+        pyContains(pyLower(text(tool.description)), queryLower),
+    );
+    listed.push(...wordMatches(queryLower, allTools, listed));
+    found = listed.map((tool) => toolFamily(text(tool.id)));
+  }
+  for (const family of found) {
+    const row = newest.get(family);
+    if (row) add(family, row);
+  }
+  return [...ranked.values()];
+}
+
+/**
+ * The tool IDs Galaxy's own search index returns for a query, best first. GET /api/tools?q=
+ * searches names, descriptions, help text and EDAM terms. Null when the search fails, answers
+ * with something other than a list of IDs, or finds nothing, and the search then falls back on
+ * the listing: Galaxy answers an empty list while its search index has not been built yet. An
+ * empty query is not sent and finds nothing, as in Galaxy. server.py's `_galaxy_tool_search`.
+ */
+export async function galaxyToolSearch(ctx: GalaxyContext, query: string): Promise<string[] | null> {
+  if (!pyStrip(query)) return [];
+  let found: unknown;
+  try {
+    found = await legacyGet<unknown>(ctx, "/api/tools", { params: { query: { q: query } } });
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(found) || !found.every((item) => typeof item === "string")) return null;
+  return found.length > 0 ? (found as string[]) : null;
 }
 
 /**
@@ -88,7 +172,7 @@ export const searchToolsByNameOp: Operation<typeof input, Paged<ToolListItem>> =
   name: "search_tools_by_name",
   domain: "tools",
   summary:
-    "Search Galaxy tools by name, id, or description substring (case-insensitive), then by every word of the query, a page at a time.",
+    "Search Galaxy tools by name, ID or a phrase describing the task through Galaxy's own search index, one row per tool, a page at a time.",
   input,
   run,
   budget: {

@@ -1,5 +1,4 @@
 # Galaxy MCP Server
-import concurrent.futures
 import contextlib
 import importlib.metadata
 import importlib.util
@@ -1963,11 +1962,115 @@ def _word_matches(
     return matches
 
 
+def _tool_family(tool_id: str) -> str:
+    """A tool ID without its version: a Tool Shed GUID loses its last segment.
+
+    Galaxy's listing has a row per installed version, and its search answers with versioned
+    GUIDs; both are grouped by this.
+    """
+    return tool_id.rsplit("/", 1)[0] if "/repos/" in tool_id else tool_id
+
+
+def _short_tool_id(tool_id: str) -> str:
+    """The tool's own ID: the segment of a Tool Shed GUID before the version."""
+    parts = tool_id.split("/")
+    return parts[-2] if "/repos/" in tool_id and len(parts) > 2 else tool_id
+
+
+def _rank_tools(
+    query: str,
+    all_tools: list[dict[str, Any]],
+    galaxy_ids: list[str] | None,
+) -> list[dict[str, Any]]:
+    """The tools a search returns, one row per tool, in the order of Galaxy's own search.
+
+    ``all_tools`` is Galaxy's tool listing, a row per installed version. ``galaxy_ids`` is what
+    Galaxy's search index answered for the query, best first, as versioned IDs, or None when
+    the search failed or found nothing.
+
+    First come the tools whose ID is the query, case ignored: a full versioned ID returns that
+    version, a short or unversioned ID the newest. Then Galaxy's answer, each tool once, as the
+    listing row whose version is the last of its ``versions``; IDs the listing does not hold are
+    dropped. When Galaxy's search failed or found nothing, the listing's own matches take its
+    place, in listing order: the query as a substring of a tool's name, ID or description, or
+    every word of it held across them.
+    """
+    query_lower = query.lower().strip()
+    newest: dict[str, dict[str, Any]] = {}
+    for tool in all_tools:
+        tool_id = str(tool.get("id") or "")
+        if not tool_id:
+            continue
+        family = _tool_family(tool_id)
+        versions = tool.get("versions") or []
+        if family not in newest or (versions and tool.get("version") == versions[-1]):
+            newest[family] = tool
+
+    ranked: dict[str, dict[str, Any]] = {}
+    if query_lower:
+        # A versioned ID names that row; an unversioned one, the newest row with that ID.
+        for tool in all_tools:
+            tool_id = str(tool.get("id") or "")
+            if tool_id and tool_id.lower() == query_lower:
+                family = _tool_family(tool_id)
+                ranked.setdefault(family, tool if family != tool_id else newest[family])
+        for family, tool in newest.items():
+            if query_lower in (_short_tool_id(str(tool["id"])).lower(), family.lower()):
+                ranked.setdefault(family, tool)
+
+    if galaxy_ids is not None:
+        found = [_tool_family(galaxy_id) for galaxy_id in galaxy_ids]
+    else:
+        listed = [
+            tool
+            for tool in all_tools
+            if query_lower in (tool.get("name") or "").lower()
+            or query_lower in (tool.get("id") or "").lower()
+            or query_lower in (tool.get("description") or "").lower()
+        ]
+        listed += _word_matches(query_lower, all_tools, listed)
+        found = [_tool_family(str(tool.get("id") or "")) for tool in listed]
+    for family in found:
+        if family in newest:
+            ranked.setdefault(family, newest[family])
+    return list(ranked.values())
+
+
+def _galaxy_tool_search(gi: GalaxyInstance, query: str) -> list[str] | None:
+    """The tool IDs Galaxy's own search index returns for a query, best first.
+
+    GET /api/tools?q= searches names, descriptions, help text and EDAM terms; bioblend has
+    no wrapper for it. None when the search fails, answers with something other than a list
+    of IDs, or finds nothing, and the search then falls back on the listing: Galaxy answers
+    an empty list while its search index has not been built yet. An empty query is not sent
+    and finds nothing, as in Galaxy.
+    """
+    if not query.strip():
+        return []
+    try:
+        response = gi.make_get_request(f"{gi.url}/tools", params={"q": query})
+        response.raise_for_status()
+        found = response.json()
+    except Exception as e:
+        logger.debug("Galaxy tool search failed for %r: %s", query, e)
+        return None
+    if not isinstance(found, list) or not all(isinstance(item, str) for item in found):
+        return None
+    return found or None
+
+
 @mcp.tool(tags={"tools", "read", "extended"})
 def search_tools_by_name(query: str, limit: int = 25, offset: int = 0) -> GalaxyResult:
     """
-    Search Galaxy tools whose name, ID, or description contains the given query (substring match),
-    followed by those whose name, ID and description hold every word of it between them.
+    Search Galaxy tools by name, ID, description or a phrase describing the task, one row per
+    tool, through Galaxy's own search index.
+
+    Takes a tool name ("fastqc"), an ID ("tp_head_tool"), or a few words saying what the
+    tool does ("select first lines", "convert xlsx to tabular"). Results come from Galaxy's
+    own search index, which also reads help text and EDAM terms, in its order; a tool whose
+    ID is the query comes first. Each tool appears once, as its newest
+    installed version (or the version a full versioned ID names); the others are in its
+    versions. If Galaxy's search fails or finds nothing, the tool listing is matched instead.
 
     Results are paginated. pagination.total_items is how many tools matched in total;
     pagination.next_offset is where the next page starts (None on the last page).
@@ -1979,8 +2082,8 @@ def search_tools_by_name(query: str, limit: int = 25, offset: int = 0) -> Galaxy
     4. Call run_tool() with the correct inputs
 
     Args:
-        query: Search query - matches against tool name, ID, or description.
-               Examples: "fastq", "alignment", "filter", "bwa"
+        query: A tool name or ID, or a few words describing the task.
+               Examples: "fastqc", "bwa mem", "sort rows by column", "Cut1"
         limit: Maximum tools to return per page (default 25, max 100). A page is
                also cut short when it would not fit the output budget, so ask for
                what you want and walk pagination.next_offset.
@@ -1990,7 +2093,7 @@ def search_tools_by_name(query: str, limit: int = 25, offset: int = 0) -> Galaxy
     Returns:
         GalaxyResult with:
         - data: This page of matching tools, as Galaxy's tool index returns them
-          (id, name, version, description, panel section, EDAM terms and more)
+          (id, name, version, versions, description, panel section, EDAM terms and more)
         - count: Number of tools on this page
         - pagination: Total matches, this window, and the offset for the next page
         - message: Summary of results
@@ -2017,20 +2120,12 @@ def search_tools_by_name(query: str, limit: int = 25, offset: int = 0) -> Galaxy
     gi: GalaxyInstance = state["gi"]
 
     try:
-        # Get all tools and filter client-side for substring matching
-        # The get_tools(name=query) parameter doesn't support substring matching
         all_tools = gi.tools.get_tools()
-        query_lower = query.lower()
-
-        # Filter tools by substring match in name, ID, or description
-        matching_tools = [
-            tool
-            for tool in all_tools
-            if query_lower in tool.get("name", "").lower()
-            or query_lower in tool.get("id", "").lower()
-            or query_lower in tool.get("description", "").lower()
-        ]
-        matching_tools += _word_matches(query_lower, all_tools, matching_tools)
+        matching_tools = _rank_tools(
+            query,
+            all_tools,
+            _galaxy_tool_search(gi, query),
+        )
 
         # Galaxy's tool index has no pagination either, so the window is applied here.
         return _budgeted_page(
@@ -2050,6 +2145,74 @@ def search_tools_by_name(query: str, limit: int = 25, offset: int = 0) -> Galaxy
         )
     except Exception as e:
         raise ValueError(format_error("Search tools", e, {"query": query})) from e
+
+
+@mcp.tool(tags={"tools", "read", "extended"})
+def search_tools_by_keywords(keywords: list[str], limit: int = 50, offset: int = 0) -> GalaxyResult:
+    """
+    Search Galaxy tools by several keywords at once, as Galaxy's own MCP server does.
+
+    Each keyword is searched for on its own, as search_tools_by_name searches a query:
+    through Galaxy's search index, which reads names, descriptions, help text and EDAM
+    terms. The tools found by any keyword come back once each, those whose name or
+    description holds more of the keywords first, otherwise in the order they were found.
+    Results are paginated: pagination.total_items is the full match count,
+    pagination.next_offset is where the next page starts.
+
+    For one name, ID or phrase, use search_tools_by_name.
+
+    Args:
+        keywords (list[str]): Keywords or short phrases describing what you're looking for,
+            e.g., ["rna", "alignment"] or ["csv", "convert"].
+        limit: Maximum tools to return per page (default 50, max 200). A page is
+               also cut short when it would not fit the output budget.
+        offset: Skip this many matches (default 0). Pass pagination.next_offset for
+            the following page.
+
+    Returns:
+        GalaxyResult with this page of tools in data, the page size in count, and the
+        total match count in pagination.total_items
+    """
+    _validate_pagination(limit, offset, max_limit=MAX_PAGE_SIZE["search_tools_by_keywords"])
+
+    state = ensure_connected()
+    gi: GalaxyInstance = state["gi"]
+
+    try:
+        all_tools = gi.tools.get_tools()
+        found: dict[str, dict[str, Any]] = {}
+        for keyword in keywords:
+            if not keyword.strip():
+                continue
+            for tool in _rank_tools(keyword, all_tools, _galaxy_tool_search(gi, keyword)):
+                found.setdefault(_tool_family(str(tool["id"])), tool)
+        keywords_lower = [k.lower() for k in keywords if k.strip()]
+
+        def held(tool: dict[str, Any]) -> int:
+            name = (tool.get("name") or "").lower()
+            description = (tool.get("description") or "").lower()
+            return sum(kw in name or kw in description for kw in keywords_lower)
+
+        slim_tools = [_slim_tool(tool) for tool in sorted(found.values(), key=lambda t: -held(t))]
+
+        return _budgeted_page(
+            slim_tools,
+            limit=limit,
+            offset=offset,
+            noun="tools",
+            build=lambda page, pagination: GalaxyResult(
+                data=page,
+                success=True,
+                message=(
+                    f"Found {len(slim_tools)} tools matching keywords: "
+                    f"{', '.join(keywords)}, returning {len(page)}"
+                ),
+                count=len(page),
+                pagination=pagination,
+            ),
+        )
+    except Exception as e:
+        raise ValueError(f"Failed to search tools by keywords: {str(e)}") from e
 
 
 @mcp.tool(tags={"tools", "read", "extended"})
@@ -2732,130 +2895,6 @@ def update_history(
         )
     except Exception as e:
         raise ValueError(format_error("Update history", e)) from e
-
-
-@mcp.tool(tags={"tools", "read", "extended"})
-def search_tools_by_keywords(keywords: list[str], limit: int = 50, offset: int = 0) -> GalaxyResult:
-    """
-    Recommend Galaxy tools based on a list of keywords.
-
-    Matches on name and description first, then on accepted input formats, and keeps
-    that order so paging is stable. Results are paginated: pagination.total_items is
-    the full match count, pagination.next_offset is where the next page starts.
-
-    Expensive: finding the format matches costs one detail lookup per tool that did
-    not match by name, and every page repeats the whole scan. Prefer
-    search_tools_by_name when a name or description substring will do.
-
-    Args:
-        keywords (list[str]): A list of keywords or phrases describing what you're looking for,
-            e.g., ["csv", "rna", "alignment", "visualization"]. The search will match tools
-            whose name, description, or accepted input formats contain any of these keywords.
-        limit: Maximum tools to return per page (default 50, max 200). A page is
-               also cut short when it would not fit the output budget.
-        offset: Skip this many matches (default 0). Pass pagination.next_offset for
-            the following page.
-
-    Returns:
-        GalaxyResult with this page of recommended tools in data, the page size in
-        count, and the total match count in pagination.total_items
-    """
-    _validate_pagination(limit, offset, max_limit=MAX_PAGE_SIZE["search_tools_by_keywords"])
-
-    state = ensure_connected()
-    gi: GalaxyInstance = state["gi"]
-
-    keywords_lower = [k.lower() for k in keywords]
-
-    try:
-        tool_panel = gi.tools.get_tool_panel()
-
-        def flatten_tools(panel):
-            tools = []
-            if isinstance(panel, list):
-                for item in panel:
-                    tools.extend(flatten_tools(item))
-            elif isinstance(panel, dict):
-                if "elems" in panel:
-                    for item in panel["elems"]:
-                        tools.extend(flatten_tools(item))
-                else:
-                    # Assume this dict represents a tool if no sub-elements exist.
-                    tools.append(panel)
-            return tools
-
-        all_tools = flatten_tools(tool_panel)
-        recommended_tools = []
-
-        # Separate tools that already match by name/description.
-        tools_to_fetch = []
-        for tool in all_tools:
-            name = (tool.get("name") or "").lower()
-            description = (tool.get("description") or "").lower()
-            if any(kw in name for kw in keywords_lower) or any(
-                kw in description for kw in keywords_lower
-            ):
-                recommended_tools.append(tool)
-            else:
-                tools_to_fetch.append(tool)
-
-        # Define a helper to check each tool's details.
-        def check_tool(tool):
-            tool_id = tool.get("id")
-            if not tool_id:
-                return None
-            if tool_id.endswith("_label"):
-                return None
-            try:
-                tool_details = gi.tools.show_tool(tool_id, io_details=True)
-                tool_inputs = tool_details.get("inputs", [{}])
-                for input_spec in tool_inputs:
-                    if not isinstance(input_spec, dict):
-                        continue
-                    fmt = input_spec.get("extensions", "")
-                    # 'extensions' might be a list or a string.
-                    if isinstance(fmt, list):
-                        for ext in fmt:
-                            if ext and any(kw in ext.lower() for kw in keywords_lower):
-                                return tool
-                    elif (
-                        isinstance(fmt, str)
-                        and fmt
-                        and any(kw in fmt.lower() for kw in keywords_lower)
-                    ):
-                        return tool
-                return None
-            except Exception:
-                return None
-
-        # Use a thread pool to concurrently check tools that require detail retrieval.
-        # executor.map keeps panel order instead of completion order, without which
-        # a given offset would land on different tools from one call to the next.
-        with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
-            for result in executor.map(check_tool, tools_to_fetch):
-                if result is not None:
-                    recommended_tools.append(result)
-
-        slim_tools = [_slim_tool(tool) for tool in recommended_tools]
-
-        return _budgeted_page(
-            slim_tools,
-            limit=limit,
-            offset=offset,
-            noun="tools",
-            build=lambda page, pagination: GalaxyResult(
-                data=page,
-                success=True,
-                message=(
-                    f"Found {len(slim_tools)} tools matching keywords: "
-                    f"{', '.join(keywords)}, returning {len(page)}"
-                ),
-                count=len(page),
-                pagination=pagination,
-            ),
-        )
-    except Exception as e:
-        raise ValueError(f"Failed to search tools by keywords: {str(e)}") from e
 
 
 @mcp.tool(tags={"connection", "read", "core"})

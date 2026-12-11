@@ -508,9 +508,10 @@ def cases() -> list[Case]:  # noqa: PLR0915 -- a flat table reads better than he
     )
 
     # "count occurrences" is a substring of one tool's description and of no field of
-    # Count, whose name and description hold the two words between them. The substring
-    # match comes first, the word match after it, and a tool holding only one of the
-    # words stays out.
+    # Count, whose name and description hold the two words between them. Galaxy's search
+    # answers here with no list of IDs, which counts as a failure, so the listing is
+    # matched: the substring match comes first, the word match after it, and a tool
+    # holding only one of the words stays out.
     add(
         "search_tools_by_name",
         "every_word",
@@ -538,48 +539,184 @@ def cases() -> list[Case]:  # noqa: PLR0915 -- a flat table reads better than he
         ],
     )
 
+    # Galaxy's own search finds what no field holds as a substring, and the listing has
+    # a row per installed version. "first lines" is in no name, ID or description below;
+    # Galaxy's index (which reads help text) answers with two versions of tp_head_tool
+    # and with Show beginning. One row per tool comes back, the newest version's, in
+    # Galaxy's order; sort1, which Galaxy did not return, stays out.
+    search_listing = [
+        {
+            "id": "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/1.1.0",
+            "name": "Select first",
+            "description": "lines from a dataset",
+            "version": "1.1.0",
+            "versions": ["1.1.0", "9.3+galaxy1"],
+        },
+        {
+            "id": "Show beginning1",
+            "name": "Select first",
+            "description": "of a file",
+            "version": "1.0.0",
+            "versions": ["1.0.0"],
+        },
+        {
+            "id": "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/9.3+galaxy1",
+            "name": "Select first",
+            "description": "lines from a dataset",
+            "version": "9.3+galaxy1",
+            "versions": ["1.1.0", "9.3+galaxy1"],
+        },
+        {
+            "id": "sort1",
+            "name": "Sort",
+            "description": "data in ascending or descending order",
+            "version": "1.2.0",
+            "versions": ["1.2.0"],
+        },
+    ]
+    add(
+        "search_tools_by_name",
+        "galaxy_index_one_row_per_tool",
+        "Galaxy's own search, in its order, one row per tool, the newest version",
+        {"query": "first lines", "limit": 10, "offset": 0},
+        lambda: search_tools_fn("first lines", limit=10, offset=0),
+        [
+            route("/api/tools", search_listing),
+            route(
+                "/api/tools",
+                [
+                    "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/9.3+galaxy1",
+                    "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/1.1.0",
+                    "Show beginning1",
+                ],
+                query={"q": "first lines"},
+            ),
+        ],
+    )
+    # The tool whose ID is the query comes first, case ignored, ahead of Galaxy's own
+    # order.
+    add(
+        "search_tools_by_name",
+        "id_first",
+        "the tool whose ID is the query, case ignored, before everything else",
+        {"query": "SORT1", "limit": 10, "offset": 0},
+        lambda: search_tools_fn("SORT1", limit=10, offset=0),
+        [
+            route(
+                "/api/tools",
+                [
+                    {"id": "tp_sort_header_tool", "name": "Sort", "description": "like sort1"},
+                    {"id": "sort1", "name": "Sort", "description": "data in ascending order"},
+                ],
+            ),
+            route("/api/tools", ["tp_sort_header_tool", "sort1"], query={"q": "SORT1"}),
+        ],
+    )
+    # A full versioned ID names one installed version: that row comes back, first, though
+    # a newer version is listed and Galaxy put another tool first.
+    add(
+        "search_tools_by_name",
+        "older_version_id",
+        "a full versioned ID returns that version, first",
+        {
+            "query": "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/1.1.0",
+            "limit": 10,
+            "offset": 0,
+        },
+        lambda: search_tools_fn(
+            "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/1.1.0",
+            limit=10,
+            offset=0,
+        ),
+        [
+            route("/api/tools", search_listing),
+            route(
+                "/api/tools",
+                [
+                    "sort1",
+                    "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/9.3+galaxy1",
+                ],
+                query={
+                    "q": "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/1.1.0"
+                },
+            ),
+        ],
+    )
+    # A server whose search index fails still answers from its listing.
+    add(
+        "search_tools_by_name",
+        "galaxy_search_fails",
+        "Galaxy's own search answers 500; the listing alone is searched",
+        {"query": "concatenate", "limit": 10, "offset": 0},
+        lambda: search_tools_fn("concatenate", limit=10, offset=0),
+        [
+            route("/api/tools", [{"id": "cat1", "name": "Concatenate", "description": ""}]),
+            route(
+                "/api/tools",
+                {"err_msg": "broken", "err_code": 0},
+                query={"q": "concatenate"},
+                status=500,
+            ),
+        ],
+    )
+
     # -- search_tools_by_keywords -------------------------------------------
-    # Every tool matches on its description, so no detail lookup happens; the
-    # keyword op's extension path needs one reply per tool and is not what these
-    # cases are about.
-    panel_30 = panel_sections(1, 30)
-    keyword_routes = [route("/api/tools", panel_30)]
+    # Galaxy's search finds all 30 listed tools for the keyword, in reverse listing order,
+    # and that order comes back: every tool holds the keyword, so none moves ahead.
+    keyword_routes = [
+        route("/api/tools", tool_rows(30)),
+        route("/api/tools", [f"tool{i}" for i in reversed(range(30))], query={"q": "matchable"}),
+    ]
     add(
         "search_tools_by_keywords",
         "full_page",
-        "a full page of keyword matches",
-        {"keywords": ["section 0 tool"], "limit": 10, "offset": 0},
-        lambda: search_tools_by_keywords_fn(["section 0 tool"], limit=10, offset=0),
+        "a full page of keyword matches, in Galaxy's order",
+        {"keywords": ["matchable"], "limit": 10, "offset": 0},
+        lambda: search_tools_by_keywords_fn(["matchable"], limit=10, offset=0),
         keyword_routes,
     )
     add(
         "search_tools_by_keywords",
         "last_short_page",
         "the last page of keyword matches",
-        {"keywords": ["section 0 tool"], "limit": 20, "offset": 20},
-        lambda: search_tools_by_keywords_fn(["section 0 tool"], limit=20, offset=20),
+        {"keywords": ["matchable"], "limit": 20, "offset": 20},
+        lambda: search_tools_by_keywords_fn(["matchable"], limit=20, offset=20),
         keyword_routes,
     )
     add(
         "search_tools_by_keywords",
         "past_the_end",
         "an offset past the last keyword match",
-        {"keywords": ["section 0 tool"], "limit": 10, "offset": 300},
-        lambda: search_tools_by_keywords_fn(["section 0 tool"], limit=10, offset=300),
+        {"keywords": ["matchable"], "limit": 10, "offset": 300},
+        lambda: search_tools_by_keywords_fn(["matchable"], limit=10, offset=300),
         keyword_routes,
     )
-    # Two keywords, because the sentence joins them with ", " and one keyword cannot
-    # show that. The second matches nothing, and the first still matches every tool,
-    # so no detail lookup happens here either.
+    # Each keyword is one search. A tool either search finds comes back once, and the
+    # one whose name or description holds both keywords comes first; the sentence
+    # lists the keywords in the order they were given.
     add(
         "search_tools_by_keywords",
         "two_keywords",
-        "two keywords, which the sentence lists in the order they were given",
-        {"keywords": ["section 0 tool", "nothing matches this"], "limit": 10, "offset": 0},
-        lambda: search_tools_by_keywords_fn(
-            ["section 0 tool", "nothing matches this"], limit=10, offset=0
-        ),
-        keyword_routes,
+        "two searches merged, the tool holding both keywords first",
+        {"keywords": ["csv", "tabular"], "limit": 10, "offset": 0},
+        lambda: search_tools_by_keywords_fn(["csv", "tabular"], limit=10, offset=0),
+        [
+            route(
+                "/api/tools",
+                [
+                    {"id": "csv_tool", "name": "CSV Parser", "description": "", "versions": []},
+                    {"id": "tab_tool", "name": "Tabular sort", "description": "", "versions": []},
+                    {
+                        "id": "csv2tab",
+                        "name": "Convert",
+                        "description": "csv to tabular",
+                        "versions": ["1.0"],
+                    },
+                ],
+            ),
+            route("/api/tools", ["csv_tool", "csv2tab"], query={"q": "csv"}),
+            route("/api/tools", ["tab_tool", "csv2tab"], query={"q": "tabular"}),
+        ],
     )
 
     # -- get_tool_panel ------------------------------------------------------
@@ -4576,7 +4713,7 @@ def more_http_failure_cases(add: AddFailure) -> None:
     add(
         "search_tools_by_keywords",
         "server_error",
-        "its own sentence over the panel fetch",
+        "its own sentence over the listing fetch",
         {"keywords": ["align"]},
         [fail("/api/tools", 500, BROKEN)],
     )

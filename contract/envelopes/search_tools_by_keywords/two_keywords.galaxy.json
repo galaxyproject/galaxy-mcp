@@ -1,0 +1,61 @@
+{
+  "$comment": "Canned Galaxy replies -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. Matched by method and path; where a route declares a query, every declared parameter must match, and the most specific matching route wins.",
+  "baseUrl": "https://galaxy.example/",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/tools",
+      "query": {},
+      "status": 200,
+      "headers": {},
+      "body": [
+        {
+          "id": "csv_tool",
+          "name": "CSV Parser",
+          "description": "",
+          "versions": []
+        },
+        {
+          "id": "tab_tool",
+          "name": "Tabular sort",
+          "description": "",
+          "versions": []
+        },
+        {
+          "id": "csv2tab",
+          "name": "Convert",
+          "description": "csv to tabular",
+          "versions": [
+            "1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/tools",
+      "query": {
+        "q": "csv"
+      },
+      "status": 200,
+      "headers": {},
+      "body": [
+        "csv_tool",
+        "csv2tab"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/tools",
+      "query": {
+        "q": "tabular"
+      },
+      "status": 200,
+      "headers": {},
+      "body": [
+        "tab_tool",
+        "csv2tab"
+      ]
+    }
+  ]
+}

@@ -1767,7 +1767,7 @@
               "type": "string"
             },
             "type": "array",
-            "description": "A list of keywords or phrases describing what you're looking for,\ne.g., [\"csv\", \"rna\", \"alignment\", \"visualization\"]. The search will match tools\nwhose name, description, or accepted input formats contain any of these keywords."
+            "description": "Keywords or short phrases describing what you're looking for,\ne.g., [\"rna\", \"alignment\"] or [\"csv\", \"convert\"]."
           },
           "limit": {
             "default": 50,
@@ -1799,7 +1799,7 @@
         "properties": {
           "query": {
             "type": "string",
-            "description": "Search query - matches against tool name, ID, or description.\n   Examples: \"fastq\", \"alignment\", \"filter\", \"bwa\""
+            "description": "A tool name or ID, or a few words describing the task.\n   Examples: \"fastqc\", \"bwa mem\", \"sort rows by column\", \"Cut1\""
           },
           "limit": {
             "default": 25,

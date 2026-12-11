@@ -19,6 +19,20 @@ never their keys. Over one Galaxy that tool is the only addition: the other tool
 are unchanged, and the `galaxy-mcp` command still takes one. The rule, and what each tool does with
 Galaxy, is `contract/server-selection.json`.
 
+### `search_tools_by_name` and `search_tools_by_keywords` use Galaxy's search index
+
+`search_tools_by_name` returns what Galaxy's own search index (`GET /api/tools?q=`) finds, in
+Galaxy's order, one row per tool (its newest installed version, or the version a full versioned ID
+names) instead of a row per version. The tool whose ID is the query comes first. When the index
+request fails or finds nothing (a Galaxy whose search index has not been built yet), the tool
+listing is matched instead, one row per tool. The same change as the Python server's, held to
+the same golden envelopes.
+
+`search_tools_by_keywords` searches Galaxy's index once per keyword, as Galaxy's own MCP server does,
+and returns the tools found, those whose name or description holds more of the keywords first. It no
+longer matches the file formats a tool accepts, which fetched the details of every tool that did not
+match by name.
+
 ### `gxy auth` honours `--format json`
 
 `status` and `token` treat the global `--format json` as their `--json`, `env` prints its two

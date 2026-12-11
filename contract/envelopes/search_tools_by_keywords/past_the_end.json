@@ -1,7 +1,7 @@
 {
   "data": [],
   "success": true,
-  "message": "Found 30 tools matching keywords: section 0 tool, returning 0",
+  "message": "Found 30 tools matching keywords: matchable, returning 0",
   "count": 0,
   "pagination": {
     "total_items": 30,

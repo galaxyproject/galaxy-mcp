@@ -1,7 +1,7 @@
 {
   "$comment": "Generated golden envelopes from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `input` is spelled in the server's own parameter names, which is what the MCP wire takes. A case whose `outcome` is \"failure\" pins the tool result a failed call answers with instead of an envelope.",
   "source": "python/src/galaxy_mcp/server.py",
-  "caseCount": 302,
+  "caseCount": 306,
   "failureCaseCount": 107,
   "cases": [
     {
@@ -96,13 +96,65 @@
       "replies": "search_tools_by_name/every_word.galaxy.json"
     },
     {
+      "tool": "search_tools_by_name",
+      "case": "galaxy_index_one_row_per_tool",
+      "note": "Galaxy's own search, in its order, one row per tool, the newest version",
+      "outcome": "success",
+      "input": {
+        "query": "first lines",
+        "limit": 10,
+        "offset": 0
+      },
+      "envelope": "search_tools_by_name/galaxy_index_one_row_per_tool.json",
+      "replies": "search_tools_by_name/galaxy_index_one_row_per_tool.galaxy.json"
+    },
+    {
+      "tool": "search_tools_by_name",
+      "case": "id_first",
+      "note": "the tool whose ID is the query, case ignored, before everything else",
+      "outcome": "success",
+      "input": {
+        "query": "SORT1",
+        "limit": 10,
+        "offset": 0
+      },
+      "envelope": "search_tools_by_name/id_first.json",
+      "replies": "search_tools_by_name/id_first.galaxy.json"
+    },
+    {
+      "tool": "search_tools_by_name",
+      "case": "older_version_id",
+      "note": "a full versioned ID returns that version, first",
+      "outcome": "success",
+      "input": {
+        "query": "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/1.1.0",
+        "limit": 10,
+        "offset": 0
+      },
+      "envelope": "search_tools_by_name/older_version_id.json",
+      "replies": "search_tools_by_name/older_version_id.galaxy.json"
+    },
+    {
+      "tool": "search_tools_by_name",
+      "case": "galaxy_search_fails",
+      "note": "Galaxy's own search answers 500; the listing alone is searched",
+      "outcome": "success",
+      "input": {
+        "query": "concatenate",
+        "limit": 10,
+        "offset": 0
+      },
+      "envelope": "search_tools_by_name/galaxy_search_fails.json",
+      "replies": "search_tools_by_name/galaxy_search_fails.galaxy.json"
+    },
+    {
       "tool": "search_tools_by_keywords",
       "case": "full_page",
-      "note": "a full page of keyword matches",
+      "note": "a full page of keyword matches, in Galaxy's order",
       "outcome": "success",
       "input": {
         "keywords": [
-          "section 0 tool"
+          "matchable"
         ],
         "limit": 10,
         "offset": 0
@@ -117,7 +169,7 @@
       "outcome": "success",
       "input": {
         "keywords": [
-          "section 0 tool"
+          "matchable"
         ],
         "limit": 20,
         "offset": 20
@@ -132,7 +184,7 @@
       "outcome": "success",
       "input": {
         "keywords": [
-          "section 0 tool"
+          "matchable"
         ],
         "limit": 10,
         "offset": 300
@@ -143,18 +195,18 @@
     {
       "tool": "search_tools_by_keywords",
       "case": "two_keywords",
-      "note": "two keywords, which the sentence lists in the order they were given",
+      "note": "two searches merged, the tool holding both keywords first",
       "outcome": "success",
       "input": {
         "keywords": [
-          "section 0 tool",
-          "nothing matches this"
+          "csv",
+          "tabular"
         ],
         "limit": 10,
         "offset": 0
       },
       "envelope": "search_tools_by_keywords/two_keywords.json",
-      "replies": "search_tools_by_keywords/full_page.galaxy.json"
+      "replies": "search_tools_by_keywords/two_keywords.galaxy.json"
     },
     {
       "tool": "get_tool_panel",
@@ -2700,7 +2752,7 @@
     {
       "tool": "search_tools_by_keywords",
       "case": "server_error",
-      "note": "its own sentence over the panel fetch",
+      "note": "its own sentence over the listing fetch",
       "outcome": "failure",
       "input": {
         "keywords": [

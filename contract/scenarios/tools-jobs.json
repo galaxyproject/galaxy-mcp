@@ -265,7 +265,7 @@
     },
     {
       "id": "tools.search_name.substring",
-      "note": "Substring search over id, name and description finds the built-ins it should, pages consistently, and an empty match is a successful empty page.",
+      "note": "The search finds the built-ins it should, pages consistently, and a query that neither Galaxy's search index nor the tool listing matches is a successful empty page.",
       "ports": ["TestRealToolOperations::test_search_tools_by_name"],
       "requires": {"tools": ["upload1", "cat1"]},
       "steps": [
@@ -308,13 +308,13 @@
         },
         {
           "call": "search_tools_by_name",
-          "args": {"query": "${run.tag}"},
+          "args": {"query": "zzqxwvjq"},
           "expect": [
             {"path": "data", "equals": []},
             {"path": "count", "equals": 0},
             {"path": "pagination.total_items", "equals": 0},
             {"path": "pagination.has_next", "equals": false},
-            {"path": "message", "equals": "Found 0 tools matching '${run.tag}', returning 0"}
+            {"path": "message", "equals": "Found 0 tools matching 'zzqxwvjq', returning 0"}
           ],
           "parity": "exact"
         }
@@ -349,7 +349,7 @@
     },
     {
       "id": "tools.search_keywords.match",
-      "note": "Keyword search matches names and descriptions first and accepted input formats after, in panel order, so the same page comes back from both servers. The format-matching pass is the expensive one (a detail lookup per tool), so the second step pins it with exact parity.",
+      "note": "Keyword search asks Galaxy's search index once per keyword and returns the tools found, those whose name or description holds more of the keywords first, so the same page comes back from both servers.",
       "requires": {"tools": ["cat1"]},
       "steps": [
         {
@@ -378,7 +378,7 @@
         },
         {
           "call": "search_tools_by_keywords",
-          "args": {"keywords": ["${run.tag}"]},
+          "args": {"keywords": ["zzqxwvjq"]},
           "expect": [
             {"path": "data", "equals": []},
             {"path": "count", "equals": 0}
@@ -389,7 +389,7 @@
     },
     {
       "id": "tools.search_keywords.refusals",
-      "note": "Window checks run before the panel is fetched; keywords must be a list of strings.",
+      "note": "Window checks run before Galaxy is asked; keywords must be a list of strings.",
       "steps": [
         {
           "call": "search_tools_by_keywords",

@@ -94,6 +94,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `search_tools_by_name` returns what Galaxy's own search index (`GET /api/tools?q=`,
+  which also reads help text and EDAM terms) finds for the query, in Galaxy's order, so a
+  phrase describing the task finds tools too. Each tool is one row, its newest installed
+  version (or the version a full versioned ID names), instead of a row per version. The
+  tool whose ID is the query comes first. When the index request fails or finds nothing (a
+  Galaxy whose search index has not been built yet), the tool listing is matched instead,
+  one row per tool.
+
+- `search_tools_by_keywords` searches Galaxy's index once per keyword, as Galaxy's own MCP
+  server does, and returns the tools found, those whose name or description holds more of
+  the keywords first. It no longer matches the file formats a tool accepts: that fetched
+  the details of every tool that did not match by name, about 2,400 requests a call on
+  usegalaxy.org.
+
 - `import_workflow_from_iwc` posts to `POST /api/workflows`, as the TypeScript server
   does, instead of bioblend's deprecated `/api/workflows/upload`. Galaxy stores the
   workflow the same way.
@@ -125,10 +139,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `search_tools_by_name` also returns, after its substring matches, the tools whose
-  name, ID and description hold every word of the query between them. A phrase that is
-  no substring of any one of them, such as `count occurrences` for Count ("occurrences
-  of each record"), found nothing. Punctuation around a word is ignored; a query with a
+- `search_tools_by_name`, when it matches the tool listing (Galaxy's search index
+  failed), also returns, after its substring matches, the tools whose name, ID
+  and description hold every word of the query between them. A phrase that is no
+  substring of any one of them, such as `count occurrences` for Count ("occurrences of
+  each record"), found nothing. Punctuation around a word is ignored; a query with a
   single-character word finds no more.
 - The code-mode instructions' `search_tools_by_name` example passed `name`; the parameter
   is `query`, so a model copying the example got a validation error.

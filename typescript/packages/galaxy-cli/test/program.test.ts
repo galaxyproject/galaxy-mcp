@@ -366,7 +366,9 @@ describe("buildProgram", () => {
       recordingContext(asked, panel),
     );
     expect(run.exitCode).toBe(0);
-    expect(asking(asked, "/api/tools")).toContain("in_panel=true");
+    expect(asking(asked, "/api/tools")).toContain("in_panel=false");
+    expect(asking(asked, "q=bwa")).toContain("/api/tools");
+    expect(asking(asked, "q=concatenate")).toContain("/api/tools");
     expect(run.stdout).toContain('"success": true');
     expect(run.stdout).toContain('"bwa"');
     expect(run.stdout).toContain('"cat1"');
