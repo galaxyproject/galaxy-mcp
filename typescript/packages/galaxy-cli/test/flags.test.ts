@@ -33,6 +33,14 @@ describe("flags mapping", () => {
     // which no array schema here accepts.
     expect(classifyField(z.array(z.string()))).toBe("array");
     expect(classifyField(z.array(z.string()).optional())).toBe("array");
+    // A list of objects has no one-value-per-flag spelling, so the whole list is one JSON flag.
+    expect(classifyField(z.array(z.object({ name: z.string() })))).toBe("json");
+  });
+
+  it("reads a list of objects from one JSON flag", () => {
+    const shape = { elements: z.array(z.object({ name: z.string(), dataset: z.string() })) };
+    const parsed = buildInput(shape, [], { elements: '[{"name": "s1", "dataset": "d1"}]' });
+    expect(parsed.success && parsed.data).toEqual({ elements: [{ name: "s1", dataset: "d1" }] });
   });
 
   it("collects a repeated list flag into an array the schema accepts", () => {

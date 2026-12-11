@@ -34,6 +34,11 @@ const takesJson = (schema: ZodTypeAny): boolean => {
   return tag === "record" || tag === "object" || isJsonObjectSchema(unwrap(schema));
 };
 
+const listsObjects = (schema: ZodTypeAny): boolean => {
+  const element = (unwrap(schema) as unknown as { def?: { element?: ZodTypeAny } }).def?.element;
+  return element !== undefined && takesJson(element);
+};
+
 export function classifyField(schema: ZodTypeAny): FieldKind {
   const tag = typeTag(schema);
   if (takesJson(schema)) return "json";
@@ -41,6 +46,9 @@ export function classifyField(schema: ZodTypeAny): FieldKind {
   // `--inputs @file.json` stops reading the file and hands the op the literal "@file.json".
   if (unionMembers(schema)?.some(takesJson)) return "json";
   if (tag === "boolean") return "boolean";
+  // A list of objects cannot be spelled one flag value per element, so it is one JSON flag
+  // holding the whole list: create_collection's elements, `--elements '[{"name": ...}]'`.
+  if (tag === "array" && listsObjects(schema)) return "json";
   // A list is a repeatable flag whether it is required or not. As a positional it could only
   // ever arrive as one string, which every array schema here refuses -- so an op that takes
   // one had no working command line at all.
