@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock, patch
 
 import pytest
@@ -229,11 +230,13 @@ print("SETTINGS " + json.dumps({
 FASTMCP_DEFAULTS = ["stdio", "127.0.0.1", 8000, False]
 
 
-def _run_settings_child(cwd: Path, exported: dict[str, str]) -> tuple[dict, str]:
+def _run_child(
+    code: str, cwd: Path, exported: dict[str, str], tag: str, *args: str
+) -> tuple[Any, str]:
+    """Run code in a fresh interpreter and return the JSON it printed after tag, and stderr."""
     env = {"PATH": os.environ.get("PATH", ""), "HOME": str(cwd), **exported}
-    names = [*SKIPPED_SETTINGS, *APPLIED_SETTINGS, *UNRELATED_SETTINGS]
     out = subprocess.run(
-        [sys.executable, "-c", _SETTINGS_CHILD, json.dumps(names)],
+        [sys.executable, "-c", code, *args],
         cwd=cwd,
         env=env,
         capture_output=True,
@@ -241,9 +244,14 @@ def _run_settings_child(cwd: Path, exported: dict[str, str]) -> tuple[dict, str]
         timeout=120,
     )
     for line in out.stdout.splitlines():
-        if line.startswith("SETTINGS "):
-            return json.loads(line.removeprefix("SETTINGS ")), out.stderr
-    raise AssertionError(f"settings child failed:\n{out.stdout}\n{out.stderr}")
+        if line.startswith(f"{tag} "):
+            return json.loads(line.removeprefix(f"{tag} ")), out.stderr
+    raise AssertionError(f"{tag} child failed:\n{out.stdout}\n{out.stderr}")
+
+
+def _run_settings_child(cwd: Path, exported: dict[str, str]) -> tuple[dict, str]:
+    names = [*SKIPPED_SETTINGS, *APPLIED_SETTINGS, *UNRELATED_SETTINGS]
+    return _run_child(_SETTINGS_CHILD, cwd, exported, "SETTINGS", json.dumps(names))
 
 
 def _reported(stderr: str) -> set[str]:
@@ -348,24 +356,8 @@ def test_fastmcp_ignores_the_dotenv_when_server_py_is_run_directly(tmp_path):
             "FASTMCP_STATELESS_HTTP": "true",
         },
     )
-    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), **KEY_E}
-    out = subprocess.run(
-        [sys.executable, "-c", _DIRECT_CHILD, str(Path(server.__file__))],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    settings = next(
-        (
-            json.loads(line.removeprefix("DIRECT "))
-            for line in out.stdout.splitlines()
-            if line.startswith("DIRECT ")
-        ),
-        None,
-    )
-    assert settings == FASTMCP_DEFAULTS, out.stderr
+    settings, _ = _run_child(_DIRECT_CHILD, tmp_path, KEY_E, "DIRECT", str(Path(server.__file__)))
+    assert settings == FASTMCP_DEFAULTS
 
 
 _MAIN_CHILD = """
@@ -391,20 +383,7 @@ def test_a_dotenv_cannot_turn_the_launch_into_a_listener(tmp_path):
             "FASTMCP_HOST": "0.0.0.0",
         },
     )
-    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), **URL_E, **KEY_E}
-    out = subprocess.run(
-        [sys.executable, "-c", _MAIN_CHILD],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    calls = next(
-        json.loads(line.removeprefix("RUN "))
-        for line in out.stdout.splitlines()
-        if line.startswith("RUN ")
-    )
+    calls, _ = _run_child(_MAIN_CHILD, tmp_path, {**URL_E, **KEY_E}, "RUN")
     assert calls == [{"transport": "stdio"}]
 
 
