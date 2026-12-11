@@ -74,6 +74,16 @@ export {
   type DatasetPreview,
 } from "./operations/get-dataset-details";
 export { getCollectionDetailsOp, getCollectionDetails, type CollectionDetail } from "./operations/get-collection-details";
+export {
+  createCollectionOp,
+  createCollection,
+  collectionElementIdentifiers,
+  MAX_COLLECTION_ELEMENTS,
+  type CreatedCollection,
+  type CollectionElement,
+  type CollectionType,
+  type ElementIdentifier,
+} from "./operations/create-collection";
 export { getHistoryContentsOp, getHistoryContents, type HistoryContents } from "./operations/get-history-contents";
 export { listWorkflowsOp, listWorkflows, type Workflows } from "./operations/list-workflows";
 export { getWorkflowDetailsOp, getWorkflowDetails, type WorkflowDetail } from "./operations/get-workflow-details";

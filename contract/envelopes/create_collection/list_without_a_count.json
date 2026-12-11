@@ -1,0 +1,14 @@
+{
+  "data": {
+    "id": "c0000002",
+    "hid": null,
+    "name": "Reads",
+    "collection_type": "list",
+    "element_count": null,
+    "history_id": "h0001"
+  },
+  "success": true,
+  "message": "Created list collection 'Reads' (id c0000002) in history h0001. Pass it to run_tool or invoke_workflow as {\"src\": \"hdca\", \"id\": \"c0000002\"}.",
+  "count": null,
+  "pagination": null
+}

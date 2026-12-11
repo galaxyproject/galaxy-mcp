@@ -1,0 +1,14 @@
+{
+  "data": {
+    "id": "c0000new",
+    "hid": 7,
+    "name": "Samples",
+    "collection_type": "list:paired",
+    "element_count": 2,
+    "history_id": "h0001"
+  },
+  "success": true,
+  "message": "Created list:paired collection 'Samples' (id c0000new) in history h0001. Pass it to run_tool or invoke_workflow as {\"src\": \"hdca\", \"id\": \"c0000new\"}.",
+  "count": null,
+  "pagination": null
+}

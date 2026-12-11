@@ -3934,6 +3934,164 @@ def get_dataset_details(
         raise ValueError(format_error("Get dataset details", e, {"dataset_id": dataset_id})) from e
 
 
+# A collection names its elements once each; Galaxy takes up to this many in one request
+# here, which covers a sequencing run's samples without one call building a huge payload.
+MAX_COLLECTION_ELEMENTS = 500
+COLLECTION_ELEMENT_KEYS = ("name", "dataset", "forward", "reverse")
+
+
+def _pair(forward: str, reverse: str) -> list[dict[str, Any]]:
+    return [
+        {"name": "forward", "src": "hda", "id": forward},
+        {"name": "reverse", "src": "hda", "id": reverse},
+    ]
+
+
+def _collection_identifiers(
+    collection_type: str, elements: list[dict[str, str]]
+) -> list[dict[str, Any]]:
+    """Galaxy's element_identifiers for the collection asked for, or the reason there are none.
+
+    Every refusal ends "Nothing was sent to Galaxy." and is word for word the other
+    server's (collectionElementIdentifiers in create-collection.ts); change both.
+    """
+    if not elements:
+        raise ValueError("elements must name at least one element. Nothing was sent to Galaxy.")
+    if len(elements) > MAX_COLLECTION_ELEMENTS:
+        raise ValueError(
+            f"A collection takes at most {MAX_COLLECTION_ELEMENTS} elements in one call; "
+            f"got {len(elements)}. Nothing was sent to Galaxy."
+        )
+    for element in elements:
+        unknown = sorted(key for key in element if key not in COLLECTION_ELEMENT_KEYS)
+        if unknown:
+            raise ValueError(
+                f"An element takes name, dataset, forward and reverse; got {unknown[0]!r}. "
+                "Nothing was sent to Galaxy."
+            )
+        if any(not str(value).strip() for value in element.values()):
+            raise ValueError(
+                "An element's name, dataset, forward and reverse must not be empty. "
+                "Nothing was sent to Galaxy."
+            )
+    if collection_type == "paired":
+        only = elements[0]
+        if (
+            len(elements) != 1
+            or "dataset" in only
+            or "forward" not in only
+            or "reverse" not in only
+        ):
+            raise ValueError(
+                "A paired collection takes exactly one element with forward and reverse. "
+                "Nothing was sent to Galaxy."
+            )
+        return _pair(only["forward"], only["reverse"])
+    names = [element.get("name") for element in elements]
+    if any(name is None for name in names):
+        raise ValueError(
+            f"Every element of a {collection_type} collection needs a name. "
+            "Nothing was sent to Galaxy."
+        )
+    if len(set(names)) != len(names):
+        raise ValueError("Element names must be unique. Nothing was sent to Galaxy.")
+    if collection_type == "list":
+        if any("dataset" not in e or "forward" in e or "reverse" in e for e in elements):
+            raise ValueError(
+                "Each list element takes a name and a dataset. Nothing was sent to Galaxy."
+            )
+        return [{"name": e["name"], "src": "hda", "id": e["dataset"]} for e in elements]
+    if any("dataset" in e or "forward" not in e or "reverse" not in e for e in elements):
+        raise ValueError(
+            "Each list:paired element takes a name, forward and reverse. "
+            "Nothing was sent to Galaxy."
+        )
+    return [
+        {
+            "name": e["name"],
+            "src": "new_collection",
+            "collection_type": "paired",
+            "element_identifiers": _pair(e["forward"], e["reverse"]),
+        }
+        for e in elements
+    ]
+
+
+@mcp.tool(tags={"datasets", "write", "core"})
+def create_collection(
+    history_id: str,
+    name: str,
+    collection_type: Literal["list", "paired", "list:paired"],
+    elements: list[dict[str, str]],
+) -> GalaxyResult:
+    """
+    Group datasets already in one history into a new collection, as workflows and
+    batch tool runs expect. The datasets stay where they are; Galaxy copies them into
+    the collection, and nothing is uploaded, moved or deleted.
+
+    Args:
+        history_id: Encoded id of the history that holds the datasets and receives
+                    the collection
+        name: Name of the new collection
+        collection_type: "list": one dataset per element. "paired": a single
+                         forward/reverse pair. "list:paired": one forward/reverse pair
+                         per sample.
+        elements: In the order the collection keeps, at most 500. Each is an object:
+                  for list, {"name": ..., "dataset": <encoded dataset id>}; for
+                  list:paired, {"name": <sample>, "forward": <id>, "reverse": <id>};
+                  for paired, exactly one {"forward": <id>, "reverse": <id>}. Names
+                  must be unique. Use the ids get_history_contents lists, not hids,
+                  and check the datasets are ready first.
+
+    Returns:
+        GalaxyResult whose data is the new collection: id, hid, name,
+        collection_type, element_count and history_id. Pass it to run_tool or
+        invoke_workflow as {"src": "hdca", "id": <id>}.
+    """
+    # Checked before connecting, as the other server checks before sending.
+    collection_name = name.strip()
+    if collection_name == "":
+        raise ValueError("name must not be empty. Nothing was sent to Galaxy.")
+    identifiers = _collection_identifiers(collection_type, elements)
+
+    state = ensure_connected()
+    gi: GalaxyInstance = state["gi"]
+
+    try:
+        record = gi.histories.create_dataset_collection(
+            history_id,
+            {
+                "name": collection_name,
+                "collection_type": collection_type,
+                "element_identifiers": identifiers,
+            },
+            copy_elements=True,
+        )
+    except Exception as e:
+        raise ValueError(
+            format_error("Create collection", e, {"history_id": history_id, "name": name})
+        ) from e
+    collection_id = str(record.get("id"))
+    created_type = record.get("collection_type") or collection_type
+    element_count = record.get("element_count")
+    return GalaxyResult(
+        data={
+            "id": collection_id,
+            "hid": record.get("hid"),
+            "name": record.get("name") or collection_name,
+            "collection_type": created_type,
+            "element_count": element_count,
+            "history_id": history_id,
+        },
+        success=True,
+        message=(
+            f"Created {created_type} collection '{record.get('name') or collection_name}' "
+            f"(id {collection_id}) in history {history_id}. Pass it to run_tool or "
+            f'invoke_workflow as {{"src": "hdca", "id": "{collection_id}"}}.'
+        ),
+    )
+
+
 @mcp.tool(tags={"datasets", "read", "extended"})
 def get_collection_details(collection_id: str, max_elements: int = 100) -> GalaxyResult:
     """

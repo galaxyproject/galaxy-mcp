@@ -5,6 +5,7 @@ import { describe, it, expect } from "vitest";
 import { z, type ZodTypeAny } from "zod";
 import { Command } from "commander";
 import {
+  createCollectionOp,
   getInvocationsOp,
   getJobDetailsOp,
   importWorkflowOp,
@@ -35,6 +36,7 @@ describe("flags mapping", () => {
     expect(classifyField(z.array(z.string()).optional())).toBe("array");
     // A list of objects has no one-value-per-flag spelling, so the whole list is one JSON flag.
     expect(classifyField(z.array(z.object({ name: z.string() })))).toBe("json");
+    expect(classifyField(createCollectionOp.input.elements as ZodTypeAny)).toBe("json");
   });
 
   it("reads a list of objects from one JSON flag", () => {
