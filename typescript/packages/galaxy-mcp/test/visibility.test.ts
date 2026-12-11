@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { toolNames } from "../src/server";
-import { TOOL_TAGS } from "../src/visibility";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createGalaxyContext } from "@galaxyproject/galaxy-ops";
+import { buildServer, toolNames, type ServerOptions } from "../src/server";
+import { hiddenTools, TOOL_TAGS, toolFilterFromEnv } from "../src/visibility";
 
 /** The Python server's tools and their tags, from the contract it generates. */
 const python: { name: string; tags: string[] }[] = JSON.parse(
@@ -27,5 +30,55 @@ describe("tool tags", () => {
     expect(TOOL_TAGS.show_histories).toEqual(TOOL_TAGS.get_histories);
     expect(TOOL_TAGS.show_history).toEqual(TOOL_TAGS.get_history_contents);
     expect(TOOL_TAGS.show_datasets).toEqual(["datasets", "read", "core"]);
+  });
+});
+
+async function listed(options: ServerOptions): Promise<{ client: Client; names: string[] }> {
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await buildServer(createGalaxyContext({ baseUrl: "http://galaxy.invalid", apiKey: "k" }), options).connect(serverSide);
+  const client = new Client({ name: "visibility-test", version: "0" });
+  await client.connect(clientSide);
+  return { client, names: (await client.listTools()).tools.map((tool) => tool.name).sort() };
+}
+
+const tagged = (wanted: (tags: readonly string[]) => boolean) =>
+  Object.entries(TOOL_TAGS)
+    .filter(([name, tags]) => !CARD_TOOLS.includes(name) && wanted(tags))
+    .map(([name]) => name)
+    .sort();
+
+describe("tag filters", () => {
+  it("keep only the tools carrying an included tag", async () => {
+    const { names } = await listed({ includeTags: ["core", "iwc"] });
+    expect(names).toEqual(tagged((tags) => tags.includes("core") || tags.includes("iwc")));
+  });
+
+  it("then drop the tools carrying an excluded tag", async () => {
+    const { names } = await listed({ includeTags: ["core"], excludeTags: ["write"] });
+    expect(names).toEqual(tagged((tags) => tags.includes("core") && !tags.includes("write")));
+    expect(names).toContain("get_histories");
+    expect(names).not.toContain("run_tool");
+  });
+
+  it("leave a hidden tool uncallable by name", async () => {
+    const { client } = await listed({ excludeTags: ["write"] });
+    const answer = await client.callTool({ name: "create_history", arguments: { history_name: "x" } });
+    expect(answer.isError).toBe(true);
+    expect(JSON.stringify(answer.content)).toContain("create_history");
+  });
+
+  it("hide a card tool with its read", async () => {
+    const { names } = await listed({ apps: true, excludeTags: ["histories"] });
+    expect(names).not.toContain("show_history");
+    expect(names).not.toContain("get_history_contents");
+    expect(names).toContain("show_datasets");
+  });
+
+  it("are read from the environment as comma-separated lists, as the Python server reads them", () => {
+    expect(toolFilterFromEnv({ GALAXY_MCP_INCLUDE_TAGS: " core, iwc ,", GALAXY_MCP_EXCLUDE_TAGS: "" })).toEqual({
+      includeTags: ["core", "iwc"],
+      excludeTags: undefined,
+    });
+    expect(hiddenTools({}).size).toBe(0);
   });
 });

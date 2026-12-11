@@ -14,6 +14,7 @@ import { galaxyLabel, registerCard, type CardSpec } from "./apps/card-page.js";
 import { datasetsCard, historiesCard, historyCard } from "./apps/cards.js";
 import { LaxArgumentsTransport } from "./lax-transport.js";
 import { galaxyUse, pickServer, readGalaxies, SERVER_PARAMETER, serverShape, shownUrl } from "./servers.js";
+import { hiddenTools, type ToolFilter } from "./visibility.js";
 import { inWireNames, toOperationInput, wireShape } from "./wire-names.js";
 // The version a client is told, read from the package rather than written twice. tsup
 // inlines it into dist/, so nothing looks for a package.json at run time.
@@ -139,7 +140,7 @@ const showDatasetsDescription =
   "that the user cannot access, is shown as such. The card opens on five rows. Use a show_* tool only when " +
   "the user wants to see something, and show at most one card per reply across all of them.";
 
-export interface ServerOptions {
+export interface ServerOptions extends ToolFilter {
   /** Whether tools may read or write paths on this machine. True over stdio. */
   allowLocalFiles?: boolean;
   /** Whether to add the MCP Apps cards and the show_* tools that open them. Off by default. */
@@ -210,8 +211,10 @@ const CARD_CALLABLE = new Set(
  */
 export function buildServer(
   given: GalaxyContext | Record<string, GalaxyContext>,
-  { allowLocalFiles = true, apps = false, defaultServer, serverParameter }: ServerOptions = {},
+  { allowLocalFiles = true, apps = false, defaultServer, serverParameter, ...filter }: ServerOptions = {},
 ): McpServer {
+  // A hidden tool is never registered, so it is neither listed nor callable.
+  const hidden = hiddenTools(filter);
   const galaxies = readGalaxies(given, { defaultServer, serverParameter });
   const serverParam = galaxies.named ? serverShape(galaxies) : {};
   /** The Galaxy one call goes to, or the sentence that refuses it. */
@@ -227,6 +230,7 @@ export function buildServer(
   const annotations = toolAnnotations();
   const shapes = new Map<string, ZodRawShape>();
   const register = (name: string, op: (typeof allOperations)[number], extra: { guidance?: string; _meta?: Record<string, unknown>; also?: Also } = {}) => {
+    if (hidden.has(name)) return;
     // Advertised, validated and decoded under the Python parameter names; the op is handed
     // back its own. See wire-names.ts for why the rename stops at the top level.
     const use = galaxyUse(name, op.readOnly !== false);
@@ -274,7 +278,7 @@ export function buildServer(
     default: name === galaxies.defaultName || galaxies.names.length === 1,
     connected: true,
   }));
-  server.registerTool(
+  if (!hidden.has(CONNECTIONS_TOOL)) server.registerTool(
     CONNECTIONS_TOOL,
     {
       description:
@@ -308,40 +312,43 @@ export function buildServer(
       ? Object.fromEntries([...labels].map(([name, label]) => [name, shared(label) ? `${name} \u00b7 ${label}` : label]))
       : labelOf(galaxies.names[0]!);
     for (const { name, operation, card, guidance, also } of readCards) {
+      if (hidden.has(name)) continue;
       registerCard(server, name, card, origin);
       const op = allOperations.find((candidate) => candidate.name === operation)!;
       register(name, op, { guidance, _meta: { ui: { resourceUri: card.uri } }, ...(also && { also }) });
     }
-    registerCard(server, "show_datasets", datasetsCard, origin);
-    const shownShape = { ...showDatasetsShape, ...serverParam };
-    shapes.set("show_datasets", shownShape);
-    server.registerTool(
-      "show_datasets",
-      {
-        description: showDatasetsDescription,
-        inputSchema: z.object(shownShape).strict(),
-        annotations: annotationsFor({}),
-        _meta: { ui: { resourceUri: datasetsCard.uri } },
-      },
-      async (args) => {
-        const { history_id, dataset_ids, caption } = args as { history_id: string; dataset_ids: string[]; caption?: string };
-        const galaxy = galaxyFor("show_datasets", true, args as Record<string, unknown>);
-        if ("error" in galaxy) return toolResult("show_datasets", { success: false, message: galaxy.error });
-        try {
-          const shown = await getSelectedDatasets({ historyId: history_id, datasetIds: dataset_ids }, galaxy.ctx);
-          const count = shown.selected.length;
-          const answer = {
-            success: true,
-            data: { ...shown, ...(caption && { caption }) },
-            message: `Showing ${shown.available} of ${count} selected datasets`,
-            count,
-          };
-          return toolResult("show_datasets", from(answer, galaxy.server));
-        } catch (error) {
-          return toolResult("show_datasets", { success: false, message: `Failed to show datasets: ${(error as Error).message}` });
-        }
-      },
-    );
+    if (!hidden.has("show_datasets")) {
+      registerCard(server, "show_datasets", datasetsCard, origin);
+      const shownShape = { ...showDatasetsShape, ...serverParam };
+      shapes.set("show_datasets", shownShape);
+      server.registerTool(
+        "show_datasets",
+        {
+          description: showDatasetsDescription,
+          inputSchema: z.object(shownShape).strict(),
+          annotations: annotationsFor({}),
+          _meta: { ui: { resourceUri: datasetsCard.uri } },
+        },
+        async (args) => {
+          const { history_id, dataset_ids, caption } = args as { history_id: string; dataset_ids: string[]; caption?: string };
+          const galaxy = galaxyFor("show_datasets", true, args as Record<string, unknown>);
+          if ("error" in galaxy) return toolResult("show_datasets", { success: false, message: galaxy.error });
+          try {
+            const shown = await getSelectedDatasets({ historyId: history_id, datasetIds: dataset_ids }, galaxy.ctx);
+            const count = shown.selected.length;
+            const answer = {
+              success: true,
+              data: { ...shown, ...(caption && { caption }) },
+              message: `Showing ${shown.available} of ${count} selected datasets`,
+              count,
+            };
+            return toolResult("show_datasets", from(answer, galaxy.server));
+          } catch (error) {
+            return toolResult("show_datasets", { success: false, message: `Failed to show datasets: ${(error as Error).message}` });
+          }
+        },
+      );
+    }
   }
   // Arguments are decoded as a call arrives, under the same wire names they are validated
   // against; see LaxArgumentsTransport for why it is here and not in the handlers above.

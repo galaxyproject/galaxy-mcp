@@ -4,6 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { createGalaxyContext } from "@galaxyproject/galaxy-ops";
 import { envFlag, httpConfig, startHttpServer } from "./http.js";
 import { APPS_ENV, buildServer } from "./server.js";
+import { toolFilterFromEnv } from "./visibility.js";
 
 // The Python server's flags and environment variables, with the same defaults.
 const USAGE =
@@ -39,9 +40,10 @@ if (!baseUrl || !apiKey) {
 }
 
 const apps = envFlag(process.env[APPS_ENV]);
+const filter = toolFilterFromEnv(process.env);
 const transport = (args.transport ?? process.env.GALAXY_MCP_TRANSPORT ?? "stdio").toLowerCase();
 if (transport === "stdio") {
-  await buildServer(createGalaxyContext({ baseUrl, apiKey }), { apps }).connect(new StdioServerTransport());
+  await buildServer(createGalaxyContext({ baseUrl, apiKey }), { apps, ...filter }).connect(new StdioServerTransport());
   console.error("galaxy-mcp: connected on stdio");
 } else if (transport === "streamable-http") {
   let config;
@@ -54,7 +56,7 @@ if (transport === "stdio") {
   const ctx = createGalaxyContext({ baseUrl, apiKey });
   let httpServer;
   try {
-    httpServer = await startHttpServer({ ...config, newServer: () => buildServer(ctx, { allowLocalFiles: config.allowLocalFiles, apps }) });
+    httpServer = await startHttpServer({ ...config, newServer: () => buildServer(ctx, { allowLocalFiles: config.allowLocalFiles, apps, ...filter }) });
   } catch (error) {
     // A port in use, or an address this machine does not have: say so in one line.
     console.error(`galaxy-mcp: ${(error as Error).message}`);

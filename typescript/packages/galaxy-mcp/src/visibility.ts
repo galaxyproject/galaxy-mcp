@@ -61,3 +61,35 @@ export const TOOL_TAGS: Record<string, readonly [family: string, access: "read" 
   update_page: ["pages", "write", "extended"],
 };
 
+
+export const INCLUDE_TAGS_ENV = "GALAXY_MCP_INCLUDE_TAGS";
+export const EXCLUDE_TAGS_ENV = "GALAXY_MCP_EXCLUDE_TAGS";
+
+/** Which tools a deployment hides. A hidden tool is not registered, so it can be neither listed nor called. */
+export interface ToolFilter {
+  /** Keep only the tools carrying one of these tags. Unset or empty keeps every tool. */
+  includeTags?: readonly string[];
+  /** Then drop every tool carrying one of these tags. */
+  excludeTags?: readonly string[];
+}
+
+/** A comma-separated list, as the Python server reads its tag variables. Unset or blank is none. */
+export function readList(value: string | undefined): string[] | undefined {
+  const items = (value ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+  return items.length > 0 ? items : undefined;
+}
+
+/** The filter the environment asks for. */
+export function toolFilterFromEnv(env: Record<string, string | undefined>): ToolFilter {
+  return { includeTags: readList(env[INCLUDE_TAGS_ENV]), excludeTags: readList(env[EXCLUDE_TAGS_ENV]) };
+}
+
+/** The tools a filter hides, out of every tool this server can serve. */
+export function hiddenTools({ includeTags, excludeTags }: ToolFilter): Set<string> {
+  const hidden = new Set<string>();
+  for (const [name, tags] of Object.entries(TOOL_TAGS)) {
+    const has = (wanted: readonly string[] | undefined) => (wanted ?? []).some((tag) => (tags as readonly string[]).includes(tag));
+    if (has(excludeTags) || (includeTags?.length && !has(includeTags))) hidden.add(name);
+  }
+  return hidden;
+}
