@@ -4046,8 +4046,9 @@ def create_collection(
 
     Returns:
         GalaxyResult whose data is the new collection: id, hid, name,
-        collection_type, element_count and history_id. Pass it to run_tool or
-        invoke_workflow as {"src": "hdca", "id": <id>}.
+        collection_type, element_count and history_id. Pass it to a workflow or a
+        collection input as {"src": "hdca", "id": <id>}; to run a tool once per
+        element, pass {"batch": true, "values": [{"src": "hdca", "id": <id>}]}.
     """
     # Checked before connecting, as the other server checks before sending.
     collection_name = name.strip()
