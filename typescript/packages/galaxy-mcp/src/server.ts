@@ -250,7 +250,9 @@ export function buildServer(
   /** Says which Galaxy answered, when there was a choice. */
   const from = <T extends object>(result: T, name: string): T =>
     galaxies.named && (result as { success?: boolean }).success ? { ...result, [SERVER_PARAMETER]: name } : result;
-  const server = new McpServer({ name: "galaxy", version });
+  // Declared up front: the SDK only answers tools/list once a tool is registered, and a filter
+  // may leave none.
+  const server = new McpServer({ name: "galaxy", version }, { capabilities: { tools: {} } });
   const annotations = toolAnnotations();
   const shapes = new Map<string, ZodRawShape>();
   const register = (name: string, op: (typeof allOperations)[number], extra: { guidance?: string; _meta?: Record<string, unknown>; also?: Also } = {}) => {

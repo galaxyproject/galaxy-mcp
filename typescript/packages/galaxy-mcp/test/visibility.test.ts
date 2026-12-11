@@ -67,6 +67,11 @@ describe("tag filters", () => {
     expect(JSON.stringify(answer.content)).toContain("create_history");
   });
 
+  it("answer an empty list when they leave no tool", async () => {
+    const { names } = await listed({ includeTags: ["user"], excludeTools: ["get_user"] });
+    expect(names).toEqual([]);
+  });
+
   it("hide a card tool with its read", async () => {
     const { names } = await listed({ apps: true, excludeTags: ["histories"] });
     expect(names).not.toContain("show_history");
