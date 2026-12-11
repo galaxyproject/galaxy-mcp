@@ -337,18 +337,20 @@ def test_an_exported_setting_shadows_the_dotenv_and_is_not_reported(tmp_path):
 
 # The rules themselves, in-process; the subprocess tests above check they take effect.
 def test_dotenv_startup_settings_applies_the_allowed_and_reports_what_is_read():
+    lowercase_proxies = {"http_proxy": "http://p:3128", "https_proxy": "http://p:3128"}
     other_read_names = dict.fromkeys(server._DOTENV_REPORTED_NAMES, "x")
     values = {
         **SKIPPED_SETTINGS,
         **APPLIED_SETTINGS,
         **UNRELATED_SETTINGS,
+        **lowercase_proxies,
         **other_read_names,
         **URL_D,
         **KEY_D,
     }
     applied, skipped = server._dotenv_startup_settings(values, {})
     assert applied == APPLIED_SETTINGS
-    assert set(skipped) == {*SKIPPED_SETTINGS, *other_read_names}
+    assert set(skipped) == {*SKIPPED_SETTINGS, *lowercase_proxies, *other_read_names}
 
 
 def test_dotenv_startup_settings_leaves_exported_names_alone():
