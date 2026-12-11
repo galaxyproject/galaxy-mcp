@@ -384,6 +384,21 @@ def test_fastmcp_ignores_the_dotenv_when_server_py_is_run_directly(tmp_path):
     assert settings == FASTMCP_DEFAULTS
 
 
+_ENV_FILE_CHILD = """
+import json
+from galaxy_mcp import server
+import fastmcp
+print("PORT " + json.dumps(fastmcp.settings.port))
+"""
+
+
+def test_an_exported_fastmcp_env_file_still_wins(tmp_path):
+    (tmp_path / "fastmcp.env").write_text("FASTMCP_PORT=18767\n")
+    exported = {**KEY_E, "FASTMCP_ENV_FILE": str(tmp_path / "fastmcp.env")}
+    port, _ = _run_child(_ENV_FILE_CHILD, tmp_path, exported, "PORT")
+    assert port == 18767
+
+
 # Stub the two leaves FastMCP.run dispatches to, so run() still picks the transport itself and
 # the test sees what would have served. fastmcp is imported first, as an in-process host would,
 # so FastMCP has already read ./.env by the time galaxy_mcp loads.
