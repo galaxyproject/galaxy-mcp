@@ -8,7 +8,7 @@
     "history_id": "h0001"
   },
   "success": true,
-  "message": "Created list collection 'Reads' (id c0000002) in history h0001. Pass it to run_tool or invoke_workflow as {\"src\": \"hdca\", \"id\": \"c0000002\"}.",
+  "message": "Created list collection 'Reads' (id c0000002) in history h0001.",
   "count": null,
   "pagination": null
 }

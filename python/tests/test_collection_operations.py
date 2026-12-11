@@ -57,7 +57,6 @@ class TestCreateCollection:
             "element_count": 2,
             "history_id": "h0001",
         }
-        assert '{"src": "hdca", "id": "c0000001"}' in result.message
 
     def test_a_list_paired_nests_a_pair_per_sample(self, mock_galaxy_instance):
         mock_galaxy_instance.histories.create_dataset_collection.return_value = CREATED

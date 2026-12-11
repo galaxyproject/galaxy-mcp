@@ -177,8 +177,7 @@ export const createCollectionOp: Operation<typeof input, CreatedCollection> = {
   run,
   project: (d) => ({
     message:
-      `Created ${d.collection_type} collection '${d.name}' (id ${d.id}) in history ${d.history_id}. Pass it to ` +
-      `run_tool or invoke_workflow as {"src": "hdca", "id": "${d.id}"}.`,
+      `Created ${d.collection_type} collection '${d.name}' (id ${d.id}) in history ${d.history_id}.`,
   }),
   // server.py, create_collection: format_error with the history and the name as asked for.
   failure: {

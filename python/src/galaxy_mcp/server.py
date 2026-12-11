@@ -4086,8 +4086,7 @@ def create_collection(
         success=True,
         message=(
             f"Created {created_type} collection '{record.get('name') or collection_name}' "
-            f"(id {collection_id}) in history {history_id}. Pass it to run_tool or "
-            f'invoke_workflow as {{"src": "hdca", "id": "{collection_id}"}}.'
+            f"(id {collection_id}) in history {history_id}."
         ),
     )
 
