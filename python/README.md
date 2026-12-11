@@ -93,9 +93,16 @@ How you authenticate depends on your transport:
   means. `get_galaxy_connections` lists them.
 
 You can also steer the transport with `GALAXY_MCP_TRANSPORT` (`stdio`, `streamable-http`, or `sse`).
-All variables can be placed in a `.env` file for convenience (the server uses the nearest one,
-in the working directory or a parent). The one limit: a `GALAXY_URL` from `.env` is only used
-with the `GALAXY_API_KEY` from the same file, and `${...}` is not expanded in those two. If the
+
+A `.env` file (the nearest one, in the working directory or a parent) can hold `GALAXY_URL`,
+`GALAXY_API_KEY`, `GALAXY_MCP_DISCOVERY_MODE`, `GALAXY_MCP_INCLUDE_TAGS` and
+`GALAXY_MCP_EXCLUDE_TAGS`, and nothing else: a `.env` comes with the directory, so it can't pick
+the transport, the listener, the HTTP guards, OAuth, proxies or CA bundles (FastMCP's own
+`FASTMCP_*` settings included). Export those, or pass them as flags; the server logs the names
+of the ones it found in `.env` and left out. Launch with `galaxy-mcp` or `python -m galaxy_mcp`:
+`fastmcp run server.py` imports FastMCP before the server can stop it reading `FASTMCP_*` from
+`./.env`. A `GALAXY_URL` from `.env` is only used with the
+`GALAXY_API_KEY` from the same file, and `${...}` is not expanded in any `.env` value. If the
 URL comes from `.env` and the key is exported, the server doesn't connect; export `GALAXY_URL`
 too, or call `connect(url=..., api_key=...)`. `PYTHON_DOTENV_DISABLED=1` turns `.env` off.
 

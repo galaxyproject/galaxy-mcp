@@ -34,11 +34,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer expanded in a `.env`'s `GALAXY_URL` or `GALAXY_API_KEY`. `connect()` still reads
   `.env` again when credentials are missing, but only for those two values: it no longer
   merges the file into the environment, so it can't replace an exported `GALAXY_URL` or change
-  other settings mid-run. Other settings in `.env` (`GALAXY_MCP_*`) are applied once at startup
-  without overriding the environment; `${...}` in them now resolves from the file first. An
-  exported variable shadows the `.env`'s even when empty, and `PYTHON_DOTENV_DISABLED` is
-  honoured. Unchanged: `GALAXY_URL` and `GALAXY_API_KEY` both in the same `.env`, both
-  exported, an exported URL with the key in `.env`, and `connect(url=..., api_key=...)`.
+  other settings mid-run. An exported variable shadows the `.env`'s even when empty, and
+  `PYTHON_DOTENV_DISABLED` is honoured. Unchanged: `GALAXY_URL` and `GALAXY_API_KEY` both in
+  the same `.env`, both exported, an exported URL with the key in `.env`, and
+  `connect(url=..., api_key=...)`.
+- Behaviour change: besides `GALAXY_URL` and `GALAXY_API_KEY`, a `.env` now only supplies
+  `GALAXY_MCP_DISCOVERY_MODE`, `GALAXY_MCP_INCLUDE_TAGS` and `GALAXY_MCP_EXCLUDE_TAGS`, applied
+  once at startup without overriding the environment, and `${...}` is not expanded in any of
+  its values. Every other setting -- the transport, host and port, `GALAXY_MCP_ALLOW_*` and
+  `GALAXY_MCP_ALLOWED_*`, `GALAXY_MCP_EXTRA_ALLOWED_URLS`, the OAuth settings, proxy and
+  CA-bundle variables, and FastMCP's own `FASTMCP_*` settings, which FastMCP read from `./.env`
+  by itself -- used to take effect from whichever `.env` the server found, so a cloned
+  repository could decide where requests went and who could reach the server. They now have to
+  be exported or passed as flags, and the server logs the names of the ones it left out. A
+  stdio launch now always runs over stdio. An HTTP deployment configured through `.env` needs
+  to export its settings instead. Launches that import FastMCP first, such as
+  `fastmcp run server.py`, still let FastMCP read `FASTMCP_*` from `./.env`, and the server
+  warns when they did. To keep FastMCP off `./.env`, importing `galaxy_mcp` sets
+  `FASTMCP_ENV_FILE` to the null device unless it is already exported; the process and its
+  children keep that value, so a host that embeds the server should export its own.
 
 ### Added
 
