@@ -360,31 +360,38 @@ def test_fastmcp_ignores_the_dotenv_when_server_py_is_run_directly(tmp_path):
     assert settings == FASTMCP_DEFAULTS
 
 
+# Stub the two leaves FastMCP.run dispatches to, so run() still picks the transport itself and
+# the test sees what would have served. fastmcp is imported first, as an in-process host would,
+# so FastMCP has already read ./.env by the time galaxy_mcp loads.
 _MAIN_CHILD = """
 import json, sys
 from fastmcp import FastMCP
 calls = []
-FastMCP.run = lambda self, *args, **kwargs: calls.append(kwargs)
-from galaxy_mcp import __main__, server
-server.run_http_server = lambda **kwargs: calls.append({"http": kwargs})
+async def stdio(self, *args, **kwargs): calls.append("stdio")
+async def http(self, *args, **kwargs): calls.append("http")
+FastMCP.run_stdio_async = stdio
+FastMCP.run_http_async = http
+from galaxy_mcp import __main__
 sys.argv = ["galaxy-mcp"]
 __main__.run()
 print("RUN " + json.dumps(calls))
 """
 
+LISTENER_DOTENV = {
+    "GALAXY_MCP_TRANSPORT": "streamable-http",
+    "GALAXY_MCP_HOST": "0.0.0.0",
+    "FASTMCP_TRANSPORT": "http",
+    "FASTMCP_HOST": "0.0.0.0",
+}
 
-def test_a_dotenv_cannot_turn_the_launch_into_a_listener(tmp_path):
-    _write_settings(
-        tmp_path,
-        {
-            "GALAXY_MCP_TRANSPORT": "streamable-http",
-            "GALAXY_MCP_HOST": "0.0.0.0",
-            "FASTMCP_TRANSPORT": "http",
-            "FASTMCP_HOST": "0.0.0.0",
-        },
-    )
-    calls, _ = _run_child(_MAIN_CHILD, tmp_path, {**URL_E, **KEY_E}, "RUN")
-    assert calls == [{"transport": "stdio"}]
+
+@pytest.mark.parametrize(
+    "exported", [{}, {"FASTMCP_TRANSPORT": "http"}], ids=["dotenv", "exported FASTMCP_TRANSPORT"]
+)
+def test_a_stdio_launch_always_serves_stdio(tmp_path, exported):
+    _write_settings(tmp_path, LISTENER_DOTENV)
+    calls, _ = _run_child(_MAIN_CHILD, tmp_path, {**URL_E, **KEY_E, **exported}, "RUN")
+    assert calls == ["stdio"]
 
 
 # --- connect() over stdio --------------------------------------------------------------------
