@@ -1,5 +1,4 @@
 # Galaxy MCP Server
-import asyncio
 import contextlib
 import importlib.metadata
 import importlib.util
@@ -14,7 +13,7 @@ import threading
 import time
 import types
 import typing
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -1252,7 +1251,10 @@ _instructions = _BASE_INSTRUCTIONS
 if _discovery_mode == "code":
     _instructions += _CODE_MODE_INSTRUCTIONS
 
-_mcp_kwargs: dict[str, Any] = {"instructions": _instructions}
+_mcp_kwargs: dict[str, Any] = {
+    "instructions": _instructions,
+    "lifespan": lambda server: _excluded_tools_lifespan(server),
+}
 if _transforms:
     _mcp_kwargs["transforms"] = _transforms
 if auth_provider:
@@ -1592,26 +1594,38 @@ def _parse_list_env(var_name: str) -> set[str] | None:
     return items or None
 
 
+_excluded_tools = _parse_list_env(EXCLUDE_TOOLS_ENV) or set()
+
 mcp.add_middleware(
     ToolVisibilityMiddleware(
         get_session_state=_get_request_connection_state,
         include_tags=_parse_list_env("GALAXY_MCP_INCLUDE_TAGS"),
         exclude_tags=_parse_list_env("GALAXY_MCP_EXCLUDE_TAGS"),
-        exclude_names=_parse_list_env(EXCLUDE_TOOLS_ENV),
+        exclude_names=_excluded_tools,
     )
 )
 
 
-def check_excluded_tools() -> None:
-    """Refuse to start when GALAXY_MCP_EXCLUDE_TOOLS names a tool this server does not have.
+class ExcludedToolsError(ValueError):
+    """GALAXY_MCP_EXCLUDE_TOOLS names a tool this server does not have."""
 
-    A misspelled name would otherwise leave the tool it meant shown, with nothing to say so.
-    """
-    names = _parse_list_env(EXCLUDE_TOOLS_ENV) or set()
-    known = {tool.name for tool in asyncio.run(mcp.local_provider.list_tools())}
+
+async def check_excluded_tools(server: FastMCP, names: set[str]) -> None:
+    """Refuse names the server has no tool for: a misspelled name would otherwise leave
+    the tool it meant shown, with nothing to say so."""
+    if not names:
+        return
+    known = {tool.name for tool in await server.local_provider.list_tools()}
     unknown = sorted(names - known)
     if unknown:
-        raise ValueError(f"{EXCLUDE_TOOLS_ENV} names no such tool: {', '.join(unknown)}")
+        raise ExcludedToolsError(f"{EXCLUDE_TOOLS_ENV} names no such tool: {', '.join(unknown)}")
+
+
+@contextlib.asynccontextmanager
+async def _excluded_tools_lifespan(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
+    """Check the excluded names whenever the server starts, however it is run."""
+    await check_excluded_tools(server, _excluded_tools)
+    yield {}
 
 
 mcp.add_middleware(
@@ -6939,7 +6953,6 @@ def run_http_server(
 
 
 if __name__ == "__main__":
-    check_excluded_tools()
     selected_transport = os.environ.get("GALAXY_MCP_TRANSPORT", "stdio").lower()
     if selected_transport in {"streamable-http", "sse"}:
         run_http_server(transport=selected_transport)
