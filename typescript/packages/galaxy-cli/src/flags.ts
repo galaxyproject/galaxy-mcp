@@ -179,7 +179,17 @@ export function buildInput(
         error: { message: `${key} was given twice, as the positional argument and as --${flag}; give it once` },
       };
     }
-    raw[key] = kind === "json" ? readJsonArg(String(val), takesString(schema as ZodTypeAny)) : val;
+    if (kind !== "json") {
+      raw[key] = val;
+      continue;
+    }
+    try {
+      raw[key] = readJsonArg(String(val), takesString(schema as ZodTypeAny));
+    } catch (err) {
+      // Bad JSON is the caller's to fix, so it is a usage error like any other refused flag.
+      if (!(err instanceof SyntaxError)) throw err;
+      return { success: false, error: { message: `--${flag} is not valid JSON: ${err.message}` } };
+    }
   }
   const parsed = z.object(shape).safeParse(laxenLikePydantic(shape, raw));
   return parsed.success

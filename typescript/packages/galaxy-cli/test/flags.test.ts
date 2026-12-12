@@ -107,7 +107,9 @@ describe("flags mapping", () => {
     }
     // JSON is still parsed, and a field that takes only an object still refuses what is not JSON.
     expect(buildInput(shape, [], { definition: '{"a":1}' })).toEqual({ success: true, data: { definition: { a: 1 } } });
-    expect(() => buildInput({ inputs: z.record(z.string(), z.unknown()) }, [], { inputs: "a: 1" })).toThrow(SyntaxError);
+    const refused = buildInput({ inputs: z.record(z.string(), z.unknown()) }, [], { inputs: "a: 1" });
+    expect(refused.success).toBe(false);
+    expect(!refused.success && refused.error.message).toMatch(/^--inputs is not valid JSON: /);
   });
 
   /**
