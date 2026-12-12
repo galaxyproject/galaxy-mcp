@@ -18,8 +18,9 @@ repeated name, an unknown key or more than 500 elements is refused before anythi
 in the Python server's words. Galaxy copies the datasets in and the originals stay. A 400
 from Galaxy is a `validation` failure (exit 64). It answers with the collection's id, hid,
 name, type, element count and history. On the CLI a list of objects is one JSON flag:
-`--elements '[...]'` or `--elements @elements.json`. Any JSON flag whose value is not JSON now
-exits 64 with `--<flag> is not valid JSON: …` instead of throwing a SyntaxError.
+`--elements '[...]'` or `--elements @elements.json`. A flag that takes only JSON, such as
+`--elements`, now exits 64 with `--<flag> is not valid JSON: …` when its value is not JSON,
+instead of throwing a SyntaxError; a flag that also takes text still passes it through.
 
 ### galaxy-mcp can serve several Galaxies
 
