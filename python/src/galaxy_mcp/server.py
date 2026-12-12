@@ -1615,8 +1615,8 @@ async def check_excluded_tools(server: FastMCP, names: set[str]) -> None:
     the tool it meant shown, with nothing to say so."""
     if not names:
         return
-    known = {tool.name for tool in await server.local_provider.list_tools()}
-    unknown = sorted(names - known)
+    # get_tool also finds the tools a transform adds, such as code mode's meta-tools.
+    unknown = sorted([name for name in names if await server.get_tool(name) is None])
     if unknown:
         raise ExcludedToolsError(f"{EXCLUDE_TOOLS_ENV} names no such tool: {', '.join(unknown)}")
 

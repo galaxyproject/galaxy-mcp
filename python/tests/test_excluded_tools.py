@@ -23,3 +23,12 @@ async def test_an_embedded_server_refuses_to_start(monkeypatch):
     with pytest.raises(RuntimeError, match="names no such tool: list_history_id"):
         async with Client(server.mcp):
             pass
+
+
+@pytest.mark.asyncio
+async def test_a_tool_a_transform_adds_is_known(monkeypatch):
+    async def generated(name):
+        return object() if name == "search" else None
+
+    monkeypatch.setattr(server.mcp, "get_tool", generated)
+    await server.check_excluded_tools(server.mcp, {"search"})
