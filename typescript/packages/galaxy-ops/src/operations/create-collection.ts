@@ -7,7 +7,7 @@ import { pyStr } from "../python-values";
 import { register, runOperation } from "./registry";
 import type { AnyOperation, InputOf, Operation } from "./types";
 
-/** server.py, MAX_COLLECTION_ELEMENTS: a sequencing run's samples, not a huge payload. */
+/** server.py, MAX_COLLECTION_ELEMENTS: our cap, not Galaxy's (it has none); a sequencing run's samples. */
 export const MAX_COLLECTION_ELEMENTS = 500;
 const ELEMENT_KEYS = ["name", "dataset", "forward", "reverse"];
 /**

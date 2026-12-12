@@ -3934,8 +3934,8 @@ def get_dataset_details(
         raise ValueError(format_error("Get dataset details", e, {"dataset_id": dataset_id})) from e
 
 
-# A collection names its elements once each; Galaxy takes up to this many in one request
-# here, which covers a sequencing run's samples without one call building a huge payload.
+# A collection names its elements once each. The cap is ours, not Galaxy's, which has none:
+# it covers a sequencing run's samples without one call building a huge payload.
 MAX_COLLECTION_ELEMENTS = 500
 COLLECTION_ELEMENT_KEYS = ("name", "dataset", "forward", "reverse")
 
