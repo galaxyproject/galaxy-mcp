@@ -6,6 +6,14 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### galaxy-mcp can hide tools
+
+The tools carry the Python server's tags, and `GALAXY_MCP_INCLUDE_TAGS` and
+`GALAXY_MCP_EXCLUDE_TAGS` filter them as they do there. `GALAXY_MCP_EXCLUDE_TOOLS`, new on both
+servers, hides tools by name. `buildServer` takes the same filters as `includeTags`, `excludeTags`
+and `excludeTools`. A hidden tool is not registered. A name no tool has stops the server at
+startup, and so, with the cards on, does hiding a tool a shown card calls.
+
 ### galaxy-mcp can serve several Galaxies
 
 `buildServer` takes one Galaxy context as before, or several under names. Over several, every

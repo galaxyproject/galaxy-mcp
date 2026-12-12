@@ -90,7 +90,7 @@ describe("what each tool does with Galaxy", () => {
     for (const tool of tools) {
       const expected = contract.tools.use[tool.name];
       expect(expected, tool.name).toBeDefined();
-      expect(galaxyUse(tool.name, tool.annotations?.readOnlyHint !== false), tool.name).toBe(expected);
+      expect(galaxyUse(tool.name), tool.name).toBe(expected);
       expect(properties(tool).includes("server"), tool.name).toBe(expected !== "none");
     }
   });

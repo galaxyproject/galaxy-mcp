@@ -115,6 +115,31 @@ class TestStaticTagFilters:
         assert [t.name for t in visible] == ["a"]
 
 
+class TestExcludedNames:
+    def test_named_tools_are_hidden_after_the_tag_filters(self):
+        mw = ToolVisibilityMiddleware(
+            get_session_state=lambda: _session(is_admin=True, user_tools=True),
+            exclude_tags={"niche"},
+            exclude_names={"b"},
+        )
+        tools = [
+            _tool("a", {"histories", "read", "core"}),
+            _tool("b", {"histories", "read", "core"}),
+            _tool("c", {"iwc", "read", "niche"}),
+        ]
+        visible = _run_list_tools(mw, tools)
+        assert [t.name for t in visible] == ["a"]
+
+    def test_a_named_tool_cannot_be_called(self):
+        mw = ToolVisibilityMiddleware(
+            get_session_state=lambda: _session(is_admin=True, user_tools=True),
+            exclude_names={"list_history_ids"},
+        )
+        hidden = _tool("list_history_ids", {"histories", "read", "core"})
+        with pytest.raises(ToolError, match="not available"):
+            _run_call_tool(mw, hidden, name="list_history_ids")
+
+
 class TestOnCallToolGuard:
     def test_hidden_tool_raises(self):
         mw = ToolVisibilityMiddleware(get_session_state=lambda: _session(is_admin=False))

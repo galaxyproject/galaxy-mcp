@@ -13,7 +13,7 @@ import threading
 import time
 import types
 import typing
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -1251,7 +1251,12 @@ _instructions = _BASE_INSTRUCTIONS
 if _discovery_mode == "code":
     _instructions += _CODE_MODE_INSTRUCTIONS
 
-_mcp_kwargs: dict[str, Any] = {"instructions": _instructions}
+
+def _lifespan(server: FastMCP) -> contextlib.AbstractAsyncContextManager[dict[str, Any]]:
+    return _excluded_tools_lifespan(server)
+
+
+_mcp_kwargs: dict[str, Any] = {"instructions": _instructions, "lifespan": _lifespan}
 if _transforms:
     _mcp_kwargs["transforms"] = _transforms
 if auth_provider:
@@ -1580,21 +1585,51 @@ def requires_galaxy(spec: str) -> Callable[[F], F]:
     return decorate
 
 
-def _parse_tag_env(var_name: str) -> set[str] | None:
+EXCLUDE_TOOLS_ENV = "GALAXY_MCP_EXCLUDE_TOOLS"
+
+
+def _parse_list_env(var_name: str) -> set[str] | None:
     raw = os.environ.get(var_name)
     if not raw:
         return None
-    tags = {tag.strip() for tag in raw.split(",") if tag.strip()}
-    return tags or None
+    items = {item.strip() for item in raw.split(",") if item.strip()}
+    return items or None
 
+
+_excluded_tools = _parse_list_env(EXCLUDE_TOOLS_ENV) or set()
 
 mcp.add_middleware(
     ToolVisibilityMiddleware(
         get_session_state=_get_request_connection_state,
-        include_tags=_parse_tag_env("GALAXY_MCP_INCLUDE_TAGS"),
-        exclude_tags=_parse_tag_env("GALAXY_MCP_EXCLUDE_TAGS"),
+        include_tags=_parse_list_env("GALAXY_MCP_INCLUDE_TAGS"),
+        exclude_tags=_parse_list_env("GALAXY_MCP_EXCLUDE_TAGS"),
+        exclude_names=_excluded_tools,
     )
 )
+
+
+class ExcludedToolsError(ValueError):
+    """GALAXY_MCP_EXCLUDE_TOOLS names a tool this server does not have."""
+
+
+async def check_excluded_tools(server: FastMCP, names: set[str]) -> None:
+    """Refuse names the server has no tool for: a misspelled name would otherwise leave
+    the tool it meant shown, with nothing to say so."""
+    if not names:
+        return
+    # get_tool also finds the tools a transform adds, such as code mode's meta-tools.
+    unknown = sorted([name for name in names if await server.get_tool(name) is None])
+    if unknown:
+        raise ExcludedToolsError(f"{EXCLUDE_TOOLS_ENV} names no such tool: {', '.join(unknown)}")
+
+
+@contextlib.asynccontextmanager
+async def _excluded_tools_lifespan(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
+    """Check the excluded names whenever the server starts, however it is run."""
+    await check_excluded_tools(server, _excluded_tools)
+    yield {}
+
+
 mcp.add_middleware(
     ServerSelectionMiddleware(
         connection_names=_connection_names, session_key=_get_current_session_id

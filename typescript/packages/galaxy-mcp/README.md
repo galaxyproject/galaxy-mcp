@@ -99,7 +99,8 @@ request with that request, so an embedder can build the server for the caller it
 authentication identified (`keyFor` above stands for that lookup). Turn away a caller it cannot
 identify with its own 401 before the request reaches the handler: a throw from `newServer` is
 answered with 500 and logged as a failure. The package also exports `startHttpServer`, `httpConfig`,
-`HttpStartupError`, `toolNames`, `toolAnnotations` and the `ALLOW_LOCAL_FILES_ENV` and `APPS_ENV`
+`HttpStartupError`, `toolNames`, `toolAnnotations`, `checkToolFilter`, `TOOL_TAGS` and the
+`ALLOW_LOCAL_FILES_ENV`, `APPS_ENV`, `INCLUDE_TAGS_ENV`, `EXCLUDE_TAGS_ENV` and `EXCLUDE_TOOLS_ENV`
 variable names, with their types.
 
 ## Cards (MCP Apps)
@@ -127,6 +128,27 @@ self-contained page with no external resources. It reads only through tool calls
 so it never holds a Galaxy credential, and the server declares that it may call only the reads it
 pages through; hosts that honour `_meta.ui.visibility` enforce this. Hosts
 without MCP Apps just see the `show_*` tools' results.
+
+## Hiding tools
+
+A deployment can hide tools, with the same variables as the Python server. A hidden tool is not
+registered, so it is neither listed nor callable.
+
+```bash
+export GALAXY_MCP_INCLUDE_TAGS="core,histories"   # show only tools carrying one of these
+export GALAXY_MCP_EXCLUDE_TAGS="write"            # then drop any tool carrying one of these
+export GALAXY_MCP_EXCLUDE_TOOLS="list_history_ids,get_tool_panel"   # then drop these by name
+```
+
+Each tool has the Python server's three tags: a family (`connection`, `user`, `histories`,
+`datasets`, `jobs`, `tools`, `workflows`, `iwc`, `pages`), `read` or `write`, and a tier (`core`,
+`extended` or `niche`). A card tool has the tags of the read it shows. `buildServer` takes the same
+filters as `includeTags`, `excludeTags` and `excludeTools`.
+
+A name no tool has stops the server at startup, so a misspelling does not leave the tool shown.
+With the cards on, so does hiding a tool a shown card calls, such as `get_history_contents` for
+`show_history`: hide the card too, or leave the tool shown. Without the cards any tool can be
+hidden. An embedder can call `checkToolFilter` to make the same check before serving.
 
 ## Tool arguments
 
