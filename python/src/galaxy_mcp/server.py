@@ -4028,7 +4028,10 @@ def create_collection(
     """
     Group datasets already in one history into a new collection, as workflows and
     batch tool runs expect. The datasets stay where they are; Galaxy copies them into
-    the collection, and nothing is uploaded, moved or deleted.
+    the collection, and nothing is uploaded, moved or deleted. Pass the new collection
+    to a workflow or a collection input as {"src": "hdca", "id": <id>}. To run a tool
+    once per element, pass {"batch": true, "values": [{"src": "hdca", "id": <id>}]};
+    once per pair of a list:paired, add "map_over_type": "paired" next to src and id.
 
     Args:
         history_id: Encoded id of the history that holds the datasets and receives
@@ -4046,9 +4049,7 @@ def create_collection(
 
     Returns:
         GalaxyResult whose data is the new collection: id, hid, name,
-        collection_type, element_count and history_id. Pass it to a workflow or a
-        collection input as {"src": "hdca", "id": <id>}; to run a tool once per
-        element, pass {"batch": true, "values": [{"src": "hdca", "id": <id>}]}.
+        collection_type, element_count and history_id.
     """
     # Checked before connecting, as the other server checks before sending.
     collection_name = name.strip()

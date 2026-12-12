@@ -172,7 +172,8 @@ export const createCollectionOp: Operation<typeof input, CreatedCollection> = {
     "{name, dataset}; for list:paired, {name, forward, reverse}, one per sample; for paired, exactly one " +
     "{forward, reverse}. Answers with the new collection's id: pass it to a workflow or a collection input " +
     'as {"src": "hdca", "id": ...}; to run a tool once per element, pass ' +
-    '{"batch": true, "values": [{"src": "hdca", "id": ...}]}.',
+    '{"batch": true, "values": [{"src": "hdca", "id": ...}]}; once per pair of a list:paired, add ' +
+    '"map_over_type": "paired" next to src and id.',
   input,
   readOnly: false,
   run,
