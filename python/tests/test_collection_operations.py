@@ -2,6 +2,7 @@
 
 from unittest.mock import patch
 
+import bioblend
 import pytest
 
 from .test_helpers import create_collection_fn, galaxy_state
@@ -141,8 +142,13 @@ class TestCreateCollection:
             _create(mock_galaxy_instance, "h0001", "x", "list", elements)
 
     def test_galaxys_refusal_is_worded_by_format_error(self, mock_galaxy_instance):
-        mock_galaxy_instance.histories.create_dataset_collection.side_effect = Exception(
-            "Dataset d9 not found"
+        body = '{"err_msg": "HistoryDatasetAssociation not found", "err_code": 404001}'
+        mock_galaxy_instance.histories.create_dataset_collection.side_effect = (
+            bioblend.ConnectionError(
+                f"Unexpected HTTP status code: 404: {body}", body=body, status_code=404
+            )
         )
-        with pytest.raises(ValueError, match="Create collection failed: Dataset d9 not found"):
+        with pytest.raises(
+            ValueError, match="Create collection failed: .*HistoryDatasetAssociation not found"
+        ):
             _create(mock_galaxy_instance, "h0001", "x", "list", [{"name": "a", "dataset": "d9"}])

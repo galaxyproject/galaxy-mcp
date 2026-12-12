@@ -131,12 +131,13 @@ describe("create_collection", () => {
   it("turns Galaxy's 400 into a validation failure that keeps the reply's facts", async () => {
     const client = mockClient({
       POST: () => ({
-        error: { err_msg: "Wrong  id ( zz ) specified, unable to decode.", err_code: 400009 },
+        // A 16-hex id that does not decrypt; a shorter one is refused earlier, as 400008.
+        error: { err_msg: "Wrong  id ( 0123456789abcdef ) specified, unable to decode.", err_code: 400009 },
         response: { status: 400 },
       }),
     });
     const failure = await createCollection(
-      { historyId: "h1", name: "x", collectionType: "list", elements: [{ name: "a", dataset: "zz" }] },
+      { historyId: "h1", name: "x", collectionType: "list", elements: [{ name: "a", dataset: "0123456789abcdef" }] },
       ctxWith(client),
     ).catch((e: unknown) => e);
     expect(failure).toBeInstanceOf(GalaxyValidationError);
