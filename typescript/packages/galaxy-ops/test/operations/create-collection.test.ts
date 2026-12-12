@@ -20,7 +20,6 @@ const CREATED = {
   collection_type: "list:paired",
   element_count: 2,
   history_id: "h1",
-  elements: [],
 };
 
 describe("create_collection", () => {

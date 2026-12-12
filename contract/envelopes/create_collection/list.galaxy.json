@@ -21,7 +21,25 @@
         "collection_type": "list",
         "populated_state": "ok",
         "element_count": 1,
-        "elements": [],
+        "elements": [
+          {
+            "model_class": "DatasetCollectionElement",
+            "id": "e00000c5",
+            "element_index": 0,
+            "element_identifier": "s1",
+            "element_type": "hda",
+            "object": {
+              "model_class": "HistoryDatasetAssociation",
+              "id": "d00000c5",
+              "state": "ok",
+              "hda_ldda": "hda",
+              "history_id": "h0001",
+              "file_ext": "fastqsanger",
+              "visible": false,
+              "purged": false
+            }
+          }
+        ],
         "deleted": false,
         "visible": true
       }

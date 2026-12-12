@@ -3120,6 +3120,49 @@ def mutation_cases(add: AddCase) -> None:
     revision_cases(add)
 
 
+def _copied_dataset_element(index: int, identifier: str, dataset_id: str) -> dict:
+    """A collection element as Galaxy's creation reply lists it: the copy of a dataset."""
+    return {
+        "model_class": "DatasetCollectionElement",
+        "id": f"e{dataset_id[1:]}",
+        "element_index": index,
+        "element_identifier": identifier,
+        "element_type": "hda",
+        "object": {
+            "model_class": "HistoryDatasetAssociation",
+            "id": dataset_id,
+            "state": "ok",
+            "hda_ldda": "hda",
+            "history_id": "h0001",
+            "file_ext": "fastqsanger",
+            "visible": False,
+            "purged": False,
+        },
+    }
+
+
+def _pair_element(index: int, sample: str, forward: str, reverse: str) -> dict:
+    """A list:paired element as Galaxy's creation reply lists it: a paired collection."""
+    return {
+        "model_class": "DatasetCollectionElement",
+        "id": f"e{sample}",
+        "element_index": index,
+        "element_identifier": sample,
+        "element_type": "dataset_collection",
+        "object": {
+            "model_class": "DatasetCollection",
+            "id": f"dc{sample}",
+            "collection_type": "paired",
+            "populated": True,
+            "element_count": 2,
+            "elements": [
+                _copied_dataset_element(0, "forward", forward),
+                _copied_dataset_element(1, "reverse", reverse),
+            ],
+        },
+    }
+
+
 def collection_mutation_cases(add: AddCase) -> None:
     """A collection made from datasets already in a history: one POST to its contents."""
     created = {
@@ -3131,7 +3174,11 @@ def collection_mutation_cases(add: AddCase) -> None:
         "collection_type": "list:paired",
         "populated_state": "ok",
         "element_count": 2,
-        "elements": [],
+        # Copies of the datasets named, as copy_elements makes them.
+        "elements": [
+            _pair_element(0, "s1", "d00000c1", "d00000c2"),
+            _pair_element(1, "s2", "d00000c3", "d00000c4"),
+        ],
         "deleted": False,
         "visible": True,
     }
@@ -3189,6 +3236,7 @@ def collection_mutation_cases(add: AddCase) -> None:
                     "name": "Reads",
                     "collection_type": "list",
                     "element_count": 1,
+                    "elements": [_copied_dataset_element(0, "s1", "d00000c5")],
                 },
                 method="POST",
                 json_body={"type": "dataset_collection", "copy_elements": True},
