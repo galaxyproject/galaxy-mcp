@@ -10,6 +10,16 @@ import type { AnyOperation, InputOf, Operation } from "./types";
 /** server.py, MAX_COLLECTION_ELEMENTS: a sequencing run's samples, not a huge payload. */
 export const MAX_COLLECTION_ELEMENTS = 500;
 const ELEMENT_KEYS = ["name", "dataset", "forward", "reverse"];
+/**
+ * Where an element's own "__proto__" key is kept while it is parsed. Zod builds each parsed
+ * object by assignment, which turns that key into a prototype and drops it, so the key would
+ * slip past the unknown-key refusal the other server makes.
+ */
+const PROTO_KEY = "\u0000__proto__";
+const keepProtoKey = (element: unknown): unknown =>
+  element !== null && typeof element === "object" && Object.hasOwn(element, "__proto__")
+    ? Object.fromEntries(Object.entries(element).map(([key, value]) => [key === "__proto__" ? PROTO_KEY : key, value]))
+    : element;
 
 export type CollectionType = "list" | "paired" | "list:paired";
 
@@ -43,14 +53,17 @@ const input = {
   // than by the schema in words of its own.
   elements: z
     .array(
-      z
-        .object({
-          name: z.string().optional().describe("Element or sample name; required and unique for list and list:paired"),
-          dataset: z.string().optional().describe("list only: encoded dataset id"),
-          forward: z.string().optional().describe("paired and list:paired: encoded id of the forward-read dataset"),
-          reverse: z.string().optional().describe("paired and list:paired: encoded id of the reverse-read dataset"),
-        })
-        .catchall(z.string()),
+      z.preprocess(
+        keepProtoKey,
+        z
+          .object({
+            name: z.string().optional().describe("Element or sample name; required and unique for list and list:paired"),
+            dataset: z.string().optional().describe("list only: encoded dataset id"),
+            forward: z.string().optional().describe("paired and list:paired: encoded id of the forward-read dataset"),
+            reverse: z.string().optional().describe("paired and list:paired: encoded id of the reverse-read dataset"),
+          })
+          .catchall(z.string()),
+      ),
     )
     .describe(
       `In the order the collection keeps, at most ${MAX_COLLECTION_ELEMENTS}; paired takes exactly one element. Use ` +
@@ -81,6 +94,7 @@ export function collectionElementIdentifiers(collectionType: CollectionType, ele
   for (const element of elements) {
     const unknown = Object.keys(element)
       .filter((key) => !ELEMENT_KEYS.includes(key))
+      .map((key) => (key === PROTO_KEY ? "__proto__" : key))
       .sort(comparePyStrings);
     if (unknown.length) refuse(`An element takes name, dataset, forward and reverse; got ${pyRepr(unknown[0]!)}.`);
     if (Object.values(element).some((value) => pyStrip(value) === "")) {

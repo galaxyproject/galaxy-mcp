@@ -4,6 +4,7 @@
  * the datasets are copied into the collection and the originals stay where they are.
  */
 import { describe, it, expect } from "vitest";
+import { z } from "zod";
 import { createCollection, createCollectionOp, collectionElementIdentifiers } from "../../src/operations/create-collection";
 import { GalaxyConnectionError, GalaxyValidationError } from "../../src/errors";
 import { mockClient } from "../util/mock-client";
@@ -106,6 +107,15 @@ describe("create_collection", () => {
     expect(failure).toBeInstanceOf(GalaxyValidationError);
     expect((failure as Error).message).toBe(`${sentence} Nothing was sent to Galaxy.`);
     expect(sent).toBe(false);
+  });
+
+  it("keeps an element's own __proto__ key through parsing, so it is refused like any unknown key", () => {
+    const parsed = z
+      .object(createCollectionOp.input)
+      .parse(JSON.parse('{"historyId":"h1","name":"x","collectionType":"list","elements":[{"name":"a","dataset":"d","__proto__":"extra"}]}'));
+    expect(() => collectionElementIdentifiers(parsed.collectionType, parsed.elements)).toThrow(
+      "An element takes name, dataset, forward and reverse; got '__proto__'. Nothing was sent to Galaxy.",
+    );
   });
 
   it("refuses an empty name and more elements than the cap", async () => {

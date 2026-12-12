@@ -9,8 +9,12 @@ const WRAPPERS = new Set(["optional", "nullable", "default"]);
 function unwrap(schema: ZodTypeAny): ZodTypeAny {
   // Zod v4 exposes the def under `.def`; optional/nullable/default each wrap an innerType, and
   // .nullish() stacks two of them, so this has to keep peeling rather than peel once.
-  const def = (schema as unknown as { def?: { type?: string; innerType?: ZodTypeAny } }).def;
+  const def = (schema as unknown as { def?: { type?: string; innerType?: ZodTypeAny; in?: ZodTypeAny; out?: ZodTypeAny } })
+    .def;
   if (def && def.type && WRAPPERS.has(def.type) && def.innerType) return unwrap(def.innerType);
+  // z.preprocess is a pipe from a transform: it takes what the schema after it describes.
+  const first = (def?.in as unknown as { def?: { type?: string } } | undefined)?.def?.type;
+  if (def?.type === "pipe" && first === "transform" && def.out) return unwrap(def.out);
   return schema;
 }
 function typeTag(schema: ZodTypeAny): string | undefined {
