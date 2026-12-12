@@ -1251,10 +1251,12 @@ _instructions = _BASE_INSTRUCTIONS
 if _discovery_mode == "code":
     _instructions += _CODE_MODE_INSTRUCTIONS
 
-_mcp_kwargs: dict[str, Any] = {
-    "instructions": _instructions,
-    "lifespan": lambda server: _excluded_tools_lifespan(server),
-}
+
+def _lifespan(server: FastMCP) -> contextlib.AbstractAsyncContextManager[dict[str, Any]]:
+    return _excluded_tools_lifespan(server)
+
+
+_mcp_kwargs: dict[str, Any] = {"instructions": _instructions, "lifespan": _lifespan}
 if _transforms:
     _mcp_kwargs["transforms"] = _transforms
 if auth_provider:
