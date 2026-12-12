@@ -261,7 +261,7 @@ export function buildServer(
     if (hidden.has(name)) return;
     // Advertised, validated and decoded under the Python parameter names; the op is handed
     // back its own. See wire-names.ts for why the rename stops at the top level.
-    const use = galaxyUse(name, op.readOnly !== false);
+    const use = galaxyUse(name);
     // A tool that never reaches Galaxy has no Galaxy to choose.
     const { shape, object, toInput } = wireShape(op, use === "none" ? {} : serverParam);
     shapes.set(name, shape);
