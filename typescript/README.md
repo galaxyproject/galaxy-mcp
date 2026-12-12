@@ -132,9 +132,11 @@ Each command's arguments come from that operation's inputs:
 - **Optional values are flags.** e.g. `get_histories --limit 10 --name rnaseq`
   (camelCase inputs become kebab-case flags: `toolVersion` -> `--tool-version`)
 - **Booleans are bare flags.** e.g. `get_history_contents <historyId> --deleted`
-- **Lists are repeatable flags,** required or not. e.g.
+- **Lists of values are repeatable flags,** required or not. e.g.
   `recommend_biocontainer --packages samtools=1.17 --packages bwa`, or the same
   thing as `--packages samtools=1.17 bwa`
+- **A list of objects is one JSON array,** not a repeated flag. e.g.
+  `create_collection <historyId> Reads list --elements '[{"name":"s1","dataset":"abc123"}]'`
 - **Structured inputs take JSON** -- inline or from a file with `@`:
   `run_tool cat1 <historyId> --inputs '{"input1":{"src":"hda","id":"abc123"}}'`
   or `--inputs @inputs.json`
