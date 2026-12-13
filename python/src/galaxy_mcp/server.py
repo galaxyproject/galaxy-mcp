@@ -4051,7 +4051,10 @@ def create_collection(
         GalaxyResult whose data is the new collection: id, hid, name,
         collection_type, element_count and history_id.
     """
-    # Checked before connecting, as the other server checks before sending.
+    # Checked before connecting, as the other server checks before sending. An empty
+    # history id would make bioblend post to /api/histories, which creates a history.
+    if history_id.strip() == "":
+        raise ValueError("history_id must not be empty. Nothing was sent to Galaxy.")
     collection_name = name.strip()
     if collection_name == "":
         raise ValueError("name must not be empty. Nothing was sent to Galaxy.")

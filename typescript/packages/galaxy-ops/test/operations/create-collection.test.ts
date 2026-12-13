@@ -117,6 +117,15 @@ describe("create_collection", () => {
     );
   });
 
+  it.each(["", " "])("refuses an empty history id %j before sending", async (historyId) => {
+    let sent = false;
+    const client = mockClient({ POST: () => ((sent = true), { data: CREATED, response: { status: 200 } }) });
+    await expect(
+      createCollection({ historyId, name: "x", collectionType: "list", elements: [{ name: "a", dataset: "d" }] }, ctxWith(client)),
+    ).rejects.toThrow(new GalaxyValidationError("history_id must not be empty. Nothing was sent to Galaxy."));
+    expect(sent).toBe(false);
+  });
+
   it("refuses an empty name and more elements than the cap", async () => {
     const client = mockClient({});
     await expect(

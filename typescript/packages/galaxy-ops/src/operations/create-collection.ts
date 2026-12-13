@@ -132,6 +132,10 @@ export function collectionElementIdentifiers(collectionType: CollectionType, ele
 }
 
 async function run(i: In, ctx: GalaxyContext): Promise<CreatedCollection> {
+  // As the other server refuses it: there, bioblend would post an empty id to /api/histories.
+  if (pyStrip(i.historyId) === "") {
+    throw new GalaxyValidationError("history_id must not be empty. Nothing was sent to Galaxy.");
+  }
   const name = pyStrip(i.name);
   if (name === "") throw new GalaxyValidationError("name must not be empty. Nothing was sent to Galaxy.");
   const identifiers = collectionElementIdentifiers(i.collectionType, i.elements);

@@ -136,6 +136,14 @@ class TestCreateCollection:
         assert sentence in str(refused.value)
         mock_galaxy_instance.histories.create_dataset_collection.assert_not_called()
 
+    @pytest.mark.parametrize("history_id", ["", " "])
+    def test_refuses_an_empty_history_id_before_sending(self, mock_galaxy_instance, history_id):
+        with pytest.raises(
+            ValueError, match="^history_id must not be empty. Nothing was sent to Galaxy.$"
+        ):
+            _create(mock_galaxy_instance, history_id, "x", "list", [{"name": "a", "dataset": "d"}])
+        mock_galaxy_instance.histories.create_dataset_collection.assert_not_called()
+
     def test_refuses_more_than_the_cap(self, mock_galaxy_instance):
         elements = [{"name": f"s{i}", "dataset": f"d{i}"} for i in range(501)]
         with pytest.raises(ValueError, match="at most 500 elements in one call; got 501"):
