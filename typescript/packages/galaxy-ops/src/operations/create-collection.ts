@@ -180,8 +180,9 @@ export const createCollectionOp: Operation<typeof input, CreatedCollection> = {
     "workflows and batch tool runs expect. The datasets stay where they are; Galaxy copies them into the " +
     "collection, and nothing is uploaded, moved or deleted. Each element is an object: for list, " +
     "{name, dataset}; for list:paired, {name, forward, reverse}, one per sample; for paired, exactly one " +
-    "{forward, reverse}. Answers with the new collection's id: pass it to a workflow or a collection input " +
-    'as {"src": "hdca", "id": ...}; to run a tool once per element, pass ' +
+    "{forward, reverse}. Answers with the new collection's id: pass it as " +
+    '{"src": "hdca", "id": ...} to a tool or workflow input that takes a collection; ' +
+    "get_workflow_input_template says what each workflow input expects. To run a tool once per element, pass " +
     '{"batch": true, "values": [{"src": "hdca", "id": ...}]}; once per pair of a list:paired, add ' +
     '"map_over_type": "paired" next to src and id.',
   input,

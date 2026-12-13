@@ -4029,7 +4029,8 @@ def create_collection(
     Group datasets already in one history into a new collection, as workflows and
     batch tool runs expect. The datasets stay where they are; Galaxy copies them into
     the collection, and nothing is uploaded, moved or deleted. Pass the new collection
-    to a workflow or a collection input as {"src": "hdca", "id": <id>}. To run a tool
+    as {"src": "hdca", "id": <id>} to a tool or workflow input that takes a collection;
+    get_workflow_input_template says what each workflow input expects. To run a tool
     once per element, pass {"batch": true, "values": [{"src": "hdca", "id": <id>}]};
     once per pair of a list:paired, add "map_over_type": "paired" next to src and id.
 
