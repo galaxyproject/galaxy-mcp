@@ -318,6 +318,15 @@ describe("tus upload: the key only goes to the configured Galaxy", () => {
     ]);
   });
 
+  it("leaves a query and fragment on the configured URL out of the upload's path", async () => {
+    const galaxy = await tusGalaxy((g) => `${g.base}/api/upload/resumable_upload/abc123`);
+    await tusUploadFile({ baseUrl: `${galaxy.base}/?key=demo#frag`, apiKey: KEY, path: file() });
+    expect(galaxy.hits.map((h) => `${h.method} ${h.url}`)).toEqual([
+      "POST /api/upload/resumable_upload",
+      "PATCH /api/upload/resumable_upload/abc123",
+    ]);
+  });
+
   for (const [name, loc] of [
     ["another host and port", (t: Running) => `${t.base}/api/upload/resumable_upload/abc123`],
     ["the same host, another scheme", (t: Running) => `https://127.0.0.1:${t.port}/api/upload/resumable_upload/abc123`],
