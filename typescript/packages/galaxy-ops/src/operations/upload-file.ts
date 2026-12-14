@@ -43,7 +43,12 @@ async function uploadHistory(ctx: GalaxyContext, historyId?: string): Promise<st
   if (historyId !== undefined) return historyId;
   const { data, error, response } = await ctx.client.GET("/api/histories/most_recently_used", {});
   const none = response.status === 404;
-  if (!none && (error || response.status < 200 || response.status >= 300)) throw httpError(response, error);
+  if (!none && (error || response.status < 200 || response.status >= 300)) {
+    // Worded as the Python server wraps any upload failure.
+    const failure = httpError(response, error);
+    failure.message = `Failed to upload file: ${failure.message}`;
+    throw failure;
+  }
   const recent = none ? undefined : (data as { id?: unknown; name?: unknown; archived?: unknown } | null | undefined);
   if (typeof recent?.id !== "string") {
     throw new GalaxyValidationError(

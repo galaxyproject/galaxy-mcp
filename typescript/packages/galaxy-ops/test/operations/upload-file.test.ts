@@ -110,7 +110,7 @@ describe("upload_file", () => {
       GET: () => ({ error: { err_msg: "Server error" }, response: { status: 500 } }),
       POST: () => ({ data: {}, response: { status: 200 } }),
     });
-    await expect(uploadFile({ path: "/tmp/data.tsv" }, ctxWith(client))).rejects.toThrow();
+    await expect(uploadFile({ path: "/tmp/data.tsv" }, ctxWith(client))).rejects.toThrow("Failed to upload file: Server error");
     expect(vi.mocked(tusUploadFile)).not.toHaveBeenCalled();
   });
 
