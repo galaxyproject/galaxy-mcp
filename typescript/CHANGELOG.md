@@ -12,7 +12,9 @@ A new read operation on both servers. It takes the handle `run_tool` or `invoke_
 answered with -- `jobIds` for a tool run, or `invocationId` for a workflow run -- and adds the run's jobs up to one state: accepted, queued, running, failing (a job failed while others still run), paused (jobs wait on a failed input until resumed), completed, failed,
 cancelled, empty or unknown. The answer counts the jobs by state, lists up to 50 outputs by name,
 and carries Galaxy's reason for a failure. An invocation counts as completed only once every step
-is scheduled and every job has finished, and a run with no jobs is `empty`, never `completed`. An
+is scheduled and every job has finished, and a run with no jobs is `empty`, never `completed`.
+Before Galaxy 26.0 a run with sub-workflows is `unknown`, since Galaxy's job counts leave their
+jobs out. An
 id Galaxy does not know is a not-found failure (CLI exit 66) that says where the right id
 comes from. A refused key is still an auth failure (exit 77); any other failed read is a
 connection failure (exit 69) saying the state could not be confirmed and the run must not be
@@ -24,8 +26,7 @@ Python server.
 Given an invocation id, `outcome` is now `failing`, not `failed`, while an invocation Galaxy
 marks failed still has jobs running; it becomes `failed` once they settle. Jobs someone stopped
 or deleted make it `cancelled`, not `failed`. It counts the jobs
-in Galaxy's jobs summary, which before Galaxy 26.0 leaves out sub-workflows' jobs;
-`get_run_status` adds those, so for a nested workflow on an older Galaxy use it instead.
+in Galaxy's jobs summary, which before Galaxy 26.0 leaves out sub-workflows' jobs.
 
 ### `wait_for_datasets`: a bounded wait on a history's datasets
 

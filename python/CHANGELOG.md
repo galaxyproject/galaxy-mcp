@@ -67,7 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   running, failing, paused, completed, failed, cancelled, empty or unknown -- counts them by state, lists up
   to 50 outputs by name, and carries Galaxy's reason for a failure. An invocation counts as
   completed only once every step is scheduled and every job has finished, and a run with no
-  jobs is `empty`, never `completed`. An id Galaxy does not know is refused with where
+  jobs is `empty`, never `completed`. Before Galaxy 26.0 a run with sub-workflows is `unknown`,
+  since Galaxy's job counts leave their jobs out. An id Galaxy does not know is refused with where
   the right id comes from; any other failed read says the state could not be confirmed and
   that the run must not be submitted again.
 - `wait_for_datasets` waits up to about 45 seconds (`timeout_seconds`, default 30) for a
@@ -101,8 +102,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `failed`, `cancelled`, `completed`), read from its jobs summary with one more request:
   Galaxy's `state` describes scheduling and reports `completed` for a run whose jobs
   failed. An invocation that failed while some of its jobs still run is `failing` until they
-  settle, and one whose jobs someone stopped or deleted is `cancelled`, not `failed`. It counts the jobs in Galaxy's jobs summary, which before Galaxy 26.0 leaves out
-  sub-workflows' jobs; `get_run_status` adds those. Listings are unchanged.
+  settle, and one whose jobs someone stopped or deleted is `cancelled`, not `failed`. It
+  counts the jobs in Galaxy's jobs summary, which before Galaxy 26.0 leaves out
+  sub-workflows' jobs. Listings are unchanged.
 - `invoke_workflow(version=...)` runs a specific stored version of the workflow instead of the
   latest. Versions are numbered from 0, oldest first, which is the `version` that
   `get_workflow_details` reports and accepts. The input preflight reads that version's slots

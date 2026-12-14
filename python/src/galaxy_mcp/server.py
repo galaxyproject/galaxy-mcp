@@ -4480,9 +4480,11 @@ _RUN_STATE_SENTENCES = {
     ),
     "cancelled": "The run was cancelled, or its jobs were stopped.",
     "empty": "No jobs ran. This is not evidence of a successful analysis.",
+    # Only a run with sub-workflows on a Galaxy whose jobs summary leaves their jobs out: from
+    # 26.0 on it counts them (invocation_job_source_iter).
     "unknown": (
-        "Galaxy reports job states that do not add up to one answer; check the jobs with "
-        "get_job_details before relying on this run."
+        "Galaxy before 26.0 leaves sub-workflow jobs out of a run's job counts, so this run's "
+        "state is unknown; check each sub-workflow's invocation with get_invocations."
     ),
 }
 _RUN_MAX_OUTPUTS = 50
@@ -4660,20 +4662,6 @@ def _read_jobs(gi: GalaxyInstance, run: dict[str, Any], job_ids: list[str]) -> N
         )
 
 
-_RUN_MAX_SUBINVOCATIONS = 20
-# Why a run's sub-workflow jobs were not all counted: a later check can learn the version,
-# but never reads more sub-workflows.
-_RUN_UNCOUNTED = {
-    "version": (
-        "Galaxy did not report the jobs of every sub-workflow in this run; check them with "
-        "get_invocations before relying on it."
-    ),
-    "too_many": (
-        f"This run has more than {_RUN_MAX_SUBINVOCATIONS} sub-workflows, more than "
-        "get_run_status reads; check them with get_invocations before relying on it."
-    ),
-}
-
 # The names runs are labelled with, read once: a run is checked again and again, and a
 # tool's or a workflow's name does not change under it. Kept per server and caller, since a
 # workflow is the caller's own.
@@ -4719,52 +4707,16 @@ def _jobs_summary(gi: GalaxyInstance, invocation_id: str) -> dict[str, Any]:
     return cast(dict[str, Any], summary)
 
 
-def _summary_states(summary: dict[str, Any]) -> dict[str, int]:
-    return dict(summary["states"])
-
-
-def _subinvocation_ids(invocation: dict[str, Any]) -> list[str]:
-    ids = (
-        _text(_record(step).get("subworkflow_invocation_id"))
-        for step in _list(invocation.get("steps"))
-    )
-    return [sub_id for sub_id in ids if sub_id]
-
-
-def _subworkflow_jobs(
-    gi: GalaxyInstance, sub_ids: list[str]
-) -> tuple[dict[str, int], str | None, bool]:
-    """The jobs of these sub-invocations and of theirs, for a Galaxy before 26.0, whose jobs
-    summary leaves them out (invocation_job_source_iter: "TODO: Handle subworkflows").
-
-    Their job states added up; "failed" if one failed to schedule, another populated state
-    if one is not fully scheduled, None if all are; and whether every one was read -- at
-    most _RUN_MAX_SUBINVOCATIONS are.
-    """
-    queue = list(sub_ids)
-    seen: set[str] = set()
-    states: dict[str, int] = {}
-    populated: str | None = None
-    while queue:
-        sub_id = queue.pop(0)
-        if sub_id in seen:
-            continue
-        if len(seen) >= _RUN_MAX_SUBINVOCATIONS:
-            return states, populated, False
-        seen.add(sub_id)
-        sub = _run_read(partial(gi.invocations.show_invocation, sub_id), None)
-        if not _is_this_record(sub, sub_id):
-            raise ValueError(f"{_not_that_record('invocation', sub_id)} {_RUN_UNCONFIRMED}")
-        queue += _subinvocation_ids(sub)
-        summary = _jobs_summary(gi, sub_id)
-        for sub_state, count in _summary_states(summary).items():
-            states[sub_state] = states.get(sub_state, 0) + count
-        sub_populated = summary.get("populated_state")
-        if sub_populated == "failed":
-            populated = "failed"
-        elif sub_populated != "ok" and populated is None:
-            populated = sub_populated or "new"
-    return states, populated, True
+def _counts_subworkflow_jobs(connection: dict[str, Any], invocation: dict[str, Any]) -> bool:
+    """Whether the jobs summary counts every job of this invocation: always without
+    sub-workflows, and from Galaxy 26.0 with them. A Galaxy that will not say its version is
+    taken to be older."""
+    if not any(
+        _record(step).get("subworkflow_invocation_id") for step in _list(invocation.get("steps"))
+    ):
+        return True
+    version = _connected_galaxy_version(connection)
+    return version is not None and satisfies(version, ">=26.0")
 
 
 def _read_invocation(connection: dict[str, Any], run: dict[str, Any], invocation_id: str) -> None:
@@ -4814,26 +4766,12 @@ def _read_invocation(connection: dict[str, Any], run: dict[str, Any], invocation
             return
     # The invocation was just read, so a failure here is no reason to call it missing.
     summary = _jobs_summary(gi, invocation_id)
-    states = _summary_states(summary)
+    states: dict[str, int] = summary["states"]
     populated_state = summary.get("populated_state")
-    # Before 26.0 a jobs summary leaves sub-workflows' jobs out, so they are added here; from
-    # 26.0 it counts them itself. A run whose sub-workflow jobs are not all counted -- the
-    # server would not say its version, which a later check may learn, or the run has more
-    # sub-invocations than are read -- is never called completed or empty.
-    uncounted = None
-    sub_ids = _subinvocation_ids(invocation)
-    if sub_ids:
-        version = _connected_galaxy_version(connection)
-        if version is None:
-            uncounted = "version"
-        elif not satisfies(version, ">=26.0"):
-            sub_states, sub_populated, every_one = _subworkflow_jobs(gi, sub_ids)
-            uncounted = None if every_one else "too_many"
-            for sub_state, count in sub_states.items():
-                states[sub_state] = states.get(sub_state, 0) + count
-            if populated_state != "failed" and sub_populated:
-                populated_state = sub_populated
     run["job_counts"] = _count_jobs(states)
+    if not _counts_subworkflow_jobs(connection, invocation):
+        run["state"] = "unknown"
+        return
     # 'scheduled' and a populated_state of 'ok' say every step was expanded into jobs, not
     # that those jobs succeeded.
     populated = state in ("scheduled", "completed") and populated_state == "ok"
@@ -4846,12 +4784,6 @@ def _read_invocation(connection: dict[str, Any], run: dict[str, Any], invocation
         run["state"] = outcome
     else:
         run["state"] = _jobs_state(states, run["job_counts"], populated)
-    # A failure stands, but jobs that were not counted may still run, so it is not settled.
-    if uncounted and run["state"] == "failed":
-        run["state"] = "failing"
-    if uncounted and run["state"] in ("completed", "empty"):
-        run["state"] = "unknown"
-        run["reason"] = _RUN_UNCOUNTED[uncounted]
     # A failure already seen stands while the cancellation goes through.
     if state == "cancelling" and run["state"] != "failing":
         run["state"] = "running"

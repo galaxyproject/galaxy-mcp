@@ -61,38 +61,6 @@
           "ok": 1
         }
       }
-    },
-    {
-      "method": "GET",
-      "path": "/api/invocations/5e5e5e5e5e5e5e5e",
-      "query": {},
-      "status": 200,
-      "headers": {},
-      "body": {
-        "model_class": "WorkflowInvocation",
-        "id": "5e5e5e5e5e5e5e5e",
-        "state": "scheduled",
-        "history_id": "h0001",
-        "workflow_id": "w0000001",
-        "create_time": "2026-01-02T03:04:05.000000",
-        "update_time": "2026-01-02T03:14:05.000000",
-        "messages": []
-      }
-    },
-    {
-      "method": "GET",
-      "path": "/api/invocations/5e5e5e5e5e5e5e5e/jobs_summary",
-      "query": {},
-      "status": 200,
-      "headers": {},
-      "body": {
-        "id": "5e5e5e5e5e5e5e5e",
-        "model": "WorkflowInvocation",
-        "populated_state": "ok",
-        "states": {
-          "running": 1
-        }
-      }
     }
   ]
 }

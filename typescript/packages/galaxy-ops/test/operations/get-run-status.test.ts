@@ -183,64 +183,19 @@ describe("get_run_status", () => {
     expect((await getRunStatus({ invocationId: INVOCATION }, ctx)).state).toBe(expected);
   });
 
-  it("does not call sub-workflows completed on a Galaxy of unknown version", async () => {
+  it.each([
+    ["25.0", { raw: "25.0", major: 25, minor: 0 }, "unknown"],
+    ["of unknown version", undefined, "unknown"],
+    ["26.0", { raw: "26.0", major: 26, minor: 0 }, "completed"],
+  ])("calls a run with sub-workflows on a Galaxy %s %s", async (_, version, expected) => {
     const steps = [{ subworkflow_invocation_id: "5e5e5e5e5e5e5e5e" }];
     const { ctx } = galaxy({
       [`/api/invocations/${INVOCATION}`]: { data: { id: INVOCATION, state: "scheduled", workflow_id: "w0001", steps } },
       [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { id: INVOCATION, populated_state: "ok", states: { ok: 2 } } },
     });
-    const out = await getRunStatus({ invocationId: INVOCATION }, ctx);
-    expect(out.state).toBe("unknown");
-    expect(out.reason).toMatch(/^Galaxy did not report the jobs of every sub-workflow/);
-  });
-
-  it("keeps a failure beside uncounted sub-workflows failing, not settled", async () => {
-    const steps = [{ subworkflow_invocation_id: "5e5e5e5e5e5e5e5e" }];
-    const { ctx } = galaxy({
-      [`/api/invocations/${INVOCATION}`]: { data: { id: INVOCATION, state: "scheduled", workflow_id: "w0001", steps } },
-      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { id: INVOCATION, populated_state: "ok", states: { ok: 1, error: 1 } } },
-    });
-    expect((await getRunStatus({ invocationId: INVOCATION }, ctx)).state).toBe("failing");
-  });
-
-  it("calls a run with more sub-workflows than it reads unknown, and says so", async () => {
-    const subs = Array.from({ length: 21 }, (_, n) => "5e" + n.toString(16).padStart(14, "0"));
-    const steps = subs.map((sub) => ({ subworkflow_invocation_id: sub }));
-    const { ctx } = galaxy({
-      [`/api/invocations/${INVOCATION}`]: { data: { id: INVOCATION, state: "scheduled", workflow_id: "w0001", steps } },
-      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { id: INVOCATION, populated_state: "ok", states: { ok: 1 } } },
-      ...Object.fromEntries(
-        subs.flatMap((sub) => [
-          [`/api/invocations/${sub}`, { data: { id: sub, state: "scheduled" } }],
-          [`/api/invocations/${sub}/jobs_summary`, { data: { id: sub, populated_state: "ok", states: { ok: 1 } } }],
-        ]),
-      ),
-    });
-    const version = { version: { raw: "25.0", major: 25, minor: 0 }, source: "server" } as const;
-    const out = await getRunStatus({ invocationId: INVOCATION }, { ...ctx, galaxyVersion: async () => version } as GalaxyContext);
-    expect(out.state).toBe("unknown");
-    expect(out.reason).toMatch(/^This run has more than 20 sub-workflows/);
-  });
-
-  it("keeps a failure beside more sub-workflows than it reads failing, not settled", async () => {
-    const subs = Array.from({ length: 21 }, (_, n) => "5e" + n.toString(16).padStart(14, "0"));
-    const steps = subs.map((sub) => ({ subworkflow_invocation_id: sub }));
-    const { ctx } = galaxy({
-      [`/api/invocations/${INVOCATION}`]: { data: { id: INVOCATION, state: "scheduled", workflow_id: "w0001", steps } },
-      [`/api/invocations/${INVOCATION}/jobs_summary`]: {
-        data: { id: INVOCATION, populated_state: "ok", states: { error: 1 } },
-      },
-      ...Object.fromEntries(
-        subs.flatMap((sub) => [
-          [`/api/invocations/${sub}`, { data: { id: sub, state: "scheduled" } }],
-          [`/api/invocations/${sub}/jobs_summary`, { data: { id: sub, populated_state: "ok", states: { ok: 1 } } }],
-        ]),
-      ),
-    });
-    const version = { version: { raw: "25.0", major: 25, minor: 0 }, source: "server" } as const;
-    const out = await getRunStatus({ invocationId: INVOCATION }, { ...ctx, galaxyVersion: async () => version } as GalaxyContext);
-    // The 21st sub-workflow is not read, and its jobs may still run.
-    expect(out.state).toBe("failing");
+    const galaxyVersion = async () => ({ version, source: "server" }) as const;
+    const out = await getRunStatus({ invocationId: INVOCATION }, { ...ctx, galaxyVersion } as GalaxyContext);
+    expect(out).toMatchObject({ state: expected, job_counts: { total: 2 } });
   });
 
   it.each([

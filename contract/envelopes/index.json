@@ -1,7 +1,7 @@
 {
   "$comment": "Generated golden envelopes from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `input` is spelled in the server's own parameter names, which is what the MCP wire takes. A case whose `outcome` is \"failure\" pins the tool result a failed call answers with instead of an envelope.",
   "source": "python/src/galaxy_mcp/server.py",
-  "caseCount": 342,
+  "caseCount": 341,
   "failureCaseCount": 127,
   "cases": [
     {
@@ -1759,7 +1759,7 @@
     {
       "tool": "get_run_status",
       "case": "workflow_subworkflow_before_26_0",
-      "note": "Galaxy 25.0 leaves a sub-workflow's jobs out of the jobs summary, so they are read and added: running, not completed",
+      "note": "Galaxy 25.0 leaves a sub-workflow's jobs out of the jobs summary, so the run's state is unknown, and the message says why",
       "outcome": "success",
       "input": {
         "invocation_id": "1c1c1c1c1c1c1c1c"
@@ -1777,17 +1777,6 @@
       },
       "envelope": "get_run_status/workflow_subworkflow_from_26_0.json",
       "replies": "get_run_status/workflow_subworkflow_from_26_0.galaxy.json"
-    },
-    {
-      "tool": "get_run_status",
-      "case": "workflow_failure_beside_too_many_subworkflows",
-      "note": "Galaxy 25.0, a failed job and more sub-workflows than are read: the unread ones' jobs may still run, so failing, not failed",
-      "outcome": "success",
-      "input": {
-        "invocation_id": "1c1c1c1c1c1c1c1c"
-      },
-      "envelope": "get_run_status/workflow_failure_beside_too_many_subworkflows.json",
-      "replies": "get_run_status/workflow_failure_beside_too_many_subworkflows.galaxy.json"
     },
     {
       "tool": "get_run_status",
