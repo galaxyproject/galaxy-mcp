@@ -23,7 +23,6 @@
     "excluded": [
       { "tool": "connect", "reason": "no fixture until the pending change to these tools lands" },
       { "tool": "download_dataset", "reason": "no fixture until the pending change to these tools lands" },
-      { "tool": "upload_file", "reason": "no fixture until the pending change to these tools lands" },
       { "tool": "upload_file_from_url", "reason": "no fixture until the pending change to these tools lands" }
     ]
   },
@@ -730,7 +729,7 @@
           ]
         },
         "status": "unreviewed-gap",
-        "reason": "The two servers word the upload confirmation differently: Python quotes the full local path it was given, TS names the basename and counts the jobs Galaxy started. upload_file has no golden fixture, so only the live run sees it. The rewrite assumes Python's single upload job, which is all bioblend's upload_file ever starts."
+        "reason": "The two servers word the upload confirmation differently: Python quotes the full local path it was given, TS names the basename and counts the jobs Galaxy started. upload_file's golden cases are failures only, so only the live run sees it. The rewrite assumes Python's single upload job, which is all bioblend's upload_file ever starts."
       },
       {
         "tool": "upload_file",
@@ -748,7 +747,7 @@
           ]
         },
         "status": "unreviewed-gap",
-        "reason": "upload_file's failure envelope was never pinned (no golden case), and the two servers refuse a missing local path in different words. TS's sentence drops the absolute path and the hint Python gives."
+        "reason": "No golden case pins upload_file's missing-path refusal, and the two servers word it differently. TS's sentence drops the absolute path and the hint Python gives."
       },
       {
         "tool": "download_dataset",

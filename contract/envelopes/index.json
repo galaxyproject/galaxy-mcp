@@ -1,8 +1,8 @@
 {
   "$comment": "Generated golden envelopes from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `input` is spelled in the server's own parameter names, which is what the MCP wire takes. A case whose `outcome` is \"failure\" pins the tool result a failed call answers with instead of an envelope.",
   "source": "python/src/galaxy_mcp/server.py",
-  "caseCount": 306,
-  "failureCaseCount": 107,
+  "caseCount": 308,
+  "failureCaseCount": 109,
   "cases": [
     {
       "tool": "search_tools_by_name",
@@ -3288,6 +3288,28 @@
       },
       "envelope": "get_job_logs/answered_with_another_record.json",
       "replies": "get_job_logs/answered_with_another_record.galaxy.json"
+    },
+    {
+      "tool": "upload_file",
+      "case": "history_lookup_unauthorized",
+      "note": "the upload wrapper's own hint for a rejected key",
+      "outcome": "failure",
+      "input": {
+        "path": "/etc/hosts"
+      },
+      "envelope": "upload_file/history_lookup_unauthorized.json",
+      "replies": "upload_file/history_lookup_unauthorized.galaxy.json"
+    },
+    {
+      "tool": "upload_file",
+      "case": "history_lookup_server_error",
+      "note": "no hint, since the upload wrapper has one only for 401 and 403",
+      "outcome": "failure",
+      "input": {
+        "path": "/etc/hosts"
+      },
+      "envelope": "upload_file/history_lookup_server_error.json",
+      "replies": "upload_file/history_lookup_server_error.galaxy.json"
     },
     {
       "tool": "run_tool",

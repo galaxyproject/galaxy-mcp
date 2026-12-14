@@ -375,6 +375,7 @@ const EXIT_CODES: Record<string, number> = {
   "search_iwc_workflows/manifest_refused": 69,
   "search_tools_by_keywords/server_error": 69,
   "update_history/refused_by_galaxy": 69,
+  "upload_file/history_lookup_server_error": 69,
   // EX_PROTOCOL 76 -- version: the server is too old and nothing was sent
   "create_page/galaxy_too_old": 76,
   // EX_NOPERM 77 -- auth: a 401 or a 403
@@ -388,6 +389,7 @@ const EXIT_CODES: Record<string, number> = {
   "list_pages/permission_denied": 77,
   "run_tool/permission_denied": 77,
   "run_user_tool/lookup_refused": 77,
+  "upload_file/history_lookup_unauthorized": 77,
 };
 
 // The same check as the MCP replay's: a json route must refuse a body without its keys,
