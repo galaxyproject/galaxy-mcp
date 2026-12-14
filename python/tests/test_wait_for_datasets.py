@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import threading
 import time
 from urllib.parse import parse_qs, urlsplit
 
@@ -209,6 +210,44 @@ def test_a_read_that_waits_on_the_client_lock_past_the_timeout_is_not_sent():
     assert time.monotonic() - started < 1.4
     # Nor once the lock is free.
     time.sleep(0.3)
+    assert len(responses.calls) == 0
+
+
+class WatchedLock:
+    """The client lock, counting the threads waiting on it."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.waiting = 0
+
+    def acquire(self, blocking=True, timeout=-1):
+        self.waiting += 1
+        try:
+            return self.lock.acquire(blocking, timeout)
+        finally:
+            self.waiting -= 1
+
+    def release(self):
+        self.lock.release()
+
+    def __enter__(self):
+        self.acquire()
+
+    def __exit__(self, *exc):
+        self.release()
+
+
+@responses.activate
+def test_a_client_lock_held_past_the_deadline_leaves_no_thread_waiting(monkeypatch):
+    lock = WatchedLock()
+    monkeypatch.setattr(server, "_gi_lock", lock)
+    contents(dataset("d1", 1, "ok"))
+
+    with lock:
+        with pytest.raises(ValueError, match="did not answer"):
+            wait(HISTORY, timeout_seconds=1)
+        time.sleep(0.2)
+        assert lock.waiting == 0
     assert len(responses.calls) == 0
 
 

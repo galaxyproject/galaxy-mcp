@@ -4921,9 +4921,14 @@ def _wait_get(
     bioblend's _get does. Only the copy of bioblend's headers is made under the lock that
     guards them (_gi_lock), so a read still out holds no lock; the request times out at the
     wait's `deadline` (time.monotonic), and nothing is sent once the wait is over or
-    cancelled."""
-    with _gi_lock:
+    cancelled. The lock is waited on only until the deadline, so a call that holds it
+    leaves no thread of the wait behind."""
+    if not _gi_lock.acquire(timeout=max(deadline - time.monotonic(), 0)):
+        raise _WaitOutOfTimeError
+    try:
         headers = dict(gi.json_headers)
+    finally:
+        _gi_lock.release()
     anyio.from_thread.check_cancelled()
     remaining = deadline - time.monotonic()
     if remaining <= 0:
