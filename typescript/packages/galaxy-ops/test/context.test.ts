@@ -24,6 +24,20 @@ describe("createGalaxyContext", () => {
     const ctx = createGalaxyContext({ baseUrl: "https://g.example", apiKey: "K" });
     expect(ctx.baseUrl).toBe("https://g.example");
   });
+  it.each(["https://g.example/sub/?key=demo#frag", "https://g.example/sub//", "https://g.example/sub#frag"])(
+    "sends requests under %s without its query, fragment or trailing slashes, and keeps it as given",
+    async (baseUrl) => {
+      const asked: string[] = [];
+      const fetchImpl = (async (request: Request) => {
+        asked.push(request.url);
+        return Response.json({ version_major: "26.0" });
+      }) as unknown as typeof fetch;
+      const ctx = createGalaxyContext({ baseUrl, apiKey: "K", fetchImpl });
+      await ctx.client.GET("/api/version");
+      expect(asked).toEqual(["https://g.example/sub/api/version"]);
+      expect(ctx.baseUrl).toBe(baseUrl);
+    },
+  );
 });
 
 /** Never answers on its own; settles only when whoever called it gives up. */
