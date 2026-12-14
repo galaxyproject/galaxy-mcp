@@ -13,8 +13,9 @@ as the Python server does. Before, it sent every byte and Galaxy's fetch API the
 missing history. An account with no history, or whose most recent history is archived, is refused
 with nothing sent.
 
-The client drops a query, fragment or trailing slashes from the configured Galaxy URL before adding
-an API path; with them, every request reached the wrong path. The URL is still shown as configured.
+The client and `upload_file`'s tus upload drop a query, fragment or trailing slashes from the
+configured Galaxy URL before adding a path; with them, every request reached the wrong path.
+`get_server_info` reports the URL without its query or fragment, which can carry a secret.
 
 ### galaxy-mcp can serve several Galaxies
 
