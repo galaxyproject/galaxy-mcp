@@ -229,6 +229,7 @@ class TestWorkflowRun:
             ("completed", "ok", {"skipped": 2}, "empty"),
             ("completed", "ok", {"stopped": 1}, "running"),
             ("scheduled", "ok", {"ok": 1, "deleted": 1}, "cancelled"),
+            ("ready", "new", {"deleted": 1}, "queued"),
         ],
     )
     @responses.activate

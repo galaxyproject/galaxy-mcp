@@ -4592,7 +4592,8 @@ def _jobs_state(states: dict[str, int], counts: dict[str, int], populated: bool)
         return "failing" if active else "failed"
     if active:
         return "queued" if active == counts["queued"] else "running"
-    if cancelled:
+    # A job deleted while the run is still scheduling does not end the run.
+    if cancelled and populated:
         return "cancelled"
     if paused:
         return "paused"

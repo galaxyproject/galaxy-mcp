@@ -164,6 +164,7 @@ describe("get_run_status", () => {
     ["completed", "ok", { skipped: 2 }, "empty"],
     ["completed", "ok", { stopped: 1 }, "running"],
     ["scheduled", "ok", { ok: 1, deleted: 1 }, "cancelled"],
+    ["ready", "new", { deleted: 1 }, "queued"],
   ])("an invocation %s (populated %s) with jobs %j is %s, as get_invocations has it", async (state, populated, states, expected) => {
     const { ctx } = galaxy({
       [`/api/invocations/${INVOCATION}`]: { data: { id: INVOCATION, state, workflow_id: "w0001" } },

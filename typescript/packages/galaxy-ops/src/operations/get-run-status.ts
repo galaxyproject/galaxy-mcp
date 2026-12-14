@@ -207,7 +207,8 @@ function jobsState(states: Record<string, number>, counts: RunJobCounts, populat
   const { failed, paused, active, cancelled } = jobTally(states);
   if (failed) return active ? "failing" : "failed";
   if (active) return active === counts.queued ? "queued" : "running";
-  if (cancelled) return "cancelled";
+  // A job deleted while the run is still scheduling does not end the run.
+  if (cancelled && populated) return "cancelled";
   if (paused) return "paused";
   if (!populated) return counts.total ? "queued" : "accepted";
   return counts.completed ? "completed" : "empty";
