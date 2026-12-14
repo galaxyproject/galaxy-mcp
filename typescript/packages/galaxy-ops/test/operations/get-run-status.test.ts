@@ -195,6 +195,23 @@ describe("get_run_status", () => {
   });
 
   it.each([
+    ["cancelled", "cancelled"],
+    ["cancelling", "running"],
+    ["failed", "failed"],
+  ])("reads the invocation again when the summary says failed with nothing to show why (%s): %s", async (again, expected) => {
+    // Cancelled at a workflow pause: Galaxy deletes no finished job.
+    let reads = 0;
+    const { ctx } = galaxy({
+      get [`/api/invocations/${INVOCATION}`]() {
+        return { data: { id: INVOCATION, state: reads++ ? again : "ready", workflow_id: "w0001" } };
+      },
+      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { id: INVOCATION, populated_state: "failed", states: { ok: 1 } } },
+    });
+    expect((await getRunStatus({ invocationId: INVOCATION }, ctx)).state).toBe(expected);
+    expect(reads).toBe(2);
+  });
+
+  it.each([
     ["ok", { ok: 1 }, "running"],
     ["ok", { error: 1, running: 1 }, "failing"],
     // Cancelled before the summary read, which then says failed.

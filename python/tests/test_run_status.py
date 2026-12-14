@@ -367,6 +367,25 @@ class TestWorkflowRun:
         assert "Cancellation was requested" in result.data["reason"]
 
     @pytest.mark.parametrize(
+        ("again", "expected"),
+        [("cancelled", "cancelled"), ("cancelling", "running"), ("failed", "failed")],
+    )
+    @responses.activate
+    def test_a_summary_that_says_failed_with_nothing_to_show_why_reads_the_invocation_again(
+        self, again, expected
+    ):
+        # Cancelled at a workflow pause: Galaxy deletes no finished job.
+        add(f"invocations/{INVOCATION}", self.invocation("ready"))
+        add(f"invocations/{INVOCATION}", self.invocation(again))
+        add("workflows/w0001", {"name": "RNA-seq QC"})
+        add(
+            f"invocations/{INVOCATION}/jobs_summary",
+            {"id": INVOCATION, "populated_state": "failed", "states": {"ok": 1}},
+        )
+
+        assert get_run_status_fn(invocation_id=INVOCATION).data["state"] == expected
+
+    @pytest.mark.parametrize(
         ("populated", "job_states"),
         [
             ("ok", {"error": 1, "running": 1}),

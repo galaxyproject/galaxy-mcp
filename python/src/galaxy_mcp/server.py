@@ -4764,7 +4764,19 @@ def _read_invocation(connection: dict[str, Any], run: dict[str, Any], invocation
     # on Galaxy's own "completed". A step that failed to expand into jobs fails it the same
     # way -- but the summary says 'failed' for a cancelled invocation too, and the invocation
     # can be cancelled after it was read, so not while a cancellation shows.
-    _, _, _, cancelled_jobs = _job_tally(states)
+    failed_jobs, _, _, cancelled_jobs = _job_tally(states)
+    if (
+        populated_state == "failed"
+        and state not in ("failed", "cancelling")
+        and not (failed_jobs or cancelled_jobs)
+    ):
+        # Nothing shows why: a cancel at a workflow pause deletes no job, as only unfinished
+        # ones are. The invocation, read again, says which it was.
+        again = _run_read(lambda: gi.invocations.show_invocation(invocation_id))
+        state = _record(again).get("state")
+        if state == "cancelled":
+            run["state"] = "cancelled"
+            return
     cancelling = state == "cancelling" or cancelled_jobs > 0
     scheduling = "failed" if populated_state == "failed" and not cancelling else state
     outcome = _invocation_outcome(scheduling, states)

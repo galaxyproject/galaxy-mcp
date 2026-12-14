@@ -368,7 +368,7 @@ async function readInvocation(ctx: GalaxyContext, run: RunStatus, invocationId: 
     throw new GalaxyConnectionError(`${notThatRecord("invocation", invocationId)} ${RUN_UNCONFIRMED}`);
   }
   const invocation = record(answer);
-  const state = invocation.state as string;
+  let state = invocation.state as string;
   run.history_id = text(invocation.history_id);
   run.outputs = runOutputs([invocation.outputs, "hda"], [invocation.output_collections, "hdca"]);
   const workflowId = text(invocation.workflow_id);
@@ -411,7 +411,18 @@ async function readInvocation(ctx: GalaxyContext, run: RunStatus, invocationId: 
   // Galaxy's own "completed". A step that failed to expand into jobs fails it the same way --
   // but the summary says 'failed' for a cancelled invocation too, and the invocation can be
   // cancelled after it was read, so not while a cancellation shows.
-  const cancelling = state === "cancelling" || jobTally(states).cancelled > 0;
+  const tally = jobTally(states);
+  if (populatedState === "failed" && state !== "failed" && state !== "cancelling" && !(tally.failed || tally.cancelled)) {
+    // Nothing shows why: a cancel at a workflow pause deletes no job, as only unfinished ones
+    // are. The invocation, read again, says which it was.
+    const again = await runRead(ctx, "/api/invocations/{invocation_id}", byId);
+    state = record(again).state as string;
+    if (state === "cancelled") {
+      run.state = "cancelled";
+      return;
+    }
+  }
+  const cancelling = state === "cancelling" || tally.cancelled > 0;
   const scheduling = populatedState === "failed" && !cancelling ? "failed" : state;
   const outcome = invocationOutcome(scheduling, states);
   if (!(await countsSubworkflowJobs(ctx, invocation))) {
