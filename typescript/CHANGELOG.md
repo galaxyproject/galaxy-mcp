@@ -6,6 +6,17 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### Purpose notes: `run_tool` and `create_history` take a `purpose`
+
+On both servers, `run_tool` and `create_history` take an optional `purpose`, saved in Galaxy
+as an annotation prefixed `AI assistant: `: on the output datasets, in one batch update, and
+collections a run's reply lists, or on the history straight after it is made. A collection's
+counts only when Galaxy keeps it (27.0 and newer). Leading and trailing whitespace is trimmed,
+and a blank purpose counts as none. One with a line break or other control character, or over
+300 characters for a run or 1000 for a history, is a `validation` failure before anything is
+sent. The message gives how many outputs kept the purpose, or whether the history did; a
+purpose that is not saved never fails the run or the creation.
+
 ### galaxy-mcp can serve several Galaxies
 
 `buildServer` takes one Galaxy context as before, or several under names. Over several, every

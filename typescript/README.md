@@ -367,7 +367,7 @@ exit code comes from (see [Output and exit codes](#output-and-exit-codes)). A Ty
 | `list_history_ids` | Compact id + name list of histories |
 | `get_history_details` | One history by id (name, state, counts) |
 | `get_history_contents` | List the datasets and collections in a history |
-| `create_history` *(write)* | Create a new history |
+| `create_history` *(write)* | Create a new history; `--purpose` is saved as its annotation |
 | `update_history` *(write)* | Update history metadata (name, annotation, tags, deleted, published) |
 
 ### Datasets & collections
@@ -392,7 +392,7 @@ exit code comes from (see [Output and exit codes](#output-and-exit-codes)). A Ty
 | `get_tool_citations` | Citations for a tool by id |
 | `get_tool_run_examples` | Test-data examples (inputs/outputs) for a tool |
 | `get_tool_input_template` | A ready-to-fill inputs skeleton for a tool (call before `run_tool`) |
-| `run_tool` *(write)* | Run a tool and wait until its jobs reach a terminal state |
+| `run_tool` *(write)* | Submit a tool run and return its jobs and outputs without waiting for them; `--purpose` is saved as the annotation of its outputs |
 | `recommend_biocontainer` | Resolve a verified `quay.io/biocontainers` image for a set of conda packages -- how to pick the `container` for `create_user_tool` instead of guessing one |
 
 `recommend_biocontainer` asks quay.io, which is the second host besides Galaxy these operations

@@ -271,7 +271,7 @@ editable markdown, which is what it is for.
 - `list_history_ids`: A compact id-and-name list, for when you just need an id; 100 per page
 - `get_history_details`: One history's metadata and item counts, without its contents
 - `get_history_contents`: The datasets and collections inside a history
-- `create_history`: Create a history
+- `create_history`: Create a history; an optional `purpose` is saved as its annotation
 - `update_history`: Rename, annotate, tag, delete, or publish a history
 
 ### Datasets, collections, and jobs
@@ -294,7 +294,7 @@ editable markdown, which is what it is for.
 - `get_tool_citations`: How to cite a tool
 - `get_tool_run_examples`: The tool's own XML test definitions, as written -- good for seeing how inputs are shaped, but some expect failure and their input files are test fixtures
 - `get_tool_input_template`: A ready-to-fill `inputs` skeleton plus a compact schema; call this before `run_tool` when the shape is unclear
-- `run_tool`: Run a Galaxy tool in a history
+- `run_tool`: Run a Galaxy tool in a history; an optional `purpose` is saved as the annotation of its outputs
 - `recommend_biocontainer`: Resolve a verified `quay.io/biocontainers` image for a set of conda packages. Registered **only** when the `container-recommend` extra is installed
 
 ### User-defined tools
