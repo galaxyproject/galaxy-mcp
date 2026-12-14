@@ -4423,7 +4423,10 @@ def _invocation_outcome(state: str | None, job_states: dict[str, int]) -> str | 
     """
     failed, paused, active, cancelled = _job_tally(job_states)
     if (state or "") not in _SCHEDULING_DONE or active:
-        return "failing" if failed or state == "failed" else state
+        if failed or state == "failed":
+            return "failing"
+        # Galaxy completes an invocation whose stopped job still runs: it is scheduled.
+        return "scheduled" if state == "completed" else state
     if state == "cancelled":
         return "cancelled"
     if failed or state == "failed":

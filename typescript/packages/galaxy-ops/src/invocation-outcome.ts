@@ -44,7 +44,9 @@ export function jobTally(jobStates: JobStates): { failed: number; paused: number
 export function invocationOutcome(state: string | undefined, jobStates: JobStates): string | undefined {
   const { failed, paused, active, cancelled } = jobTally(jobStates);
   if (!SCHEDULING_DONE.has(state ?? "") || active) {
-    return failed || state === "failed" ? "failing" : state;
+    if (failed || state === "failed") return "failing";
+    // Galaxy completes an invocation whose stopped job still runs: it is scheduled.
+    return state === "completed" ? "scheduled" : state;
   }
   if (state === "cancelled") return "cancelled";
   if (failed || state === "failed") return "failed";

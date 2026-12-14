@@ -1251,6 +1251,8 @@ class TestInvocationOutcome:
             ("scheduled", {"ok": 2, "skipped": 1}, "completed"),
             ("cancelled", {"ok": 1}, "cancelled"),
             ("scheduled", {"ok": 1, "deleted": 1}, "cancelled"),
+            # Galaxy counts a stopped job as finished; it still runs.
+            ("completed", {"ok": 1, "stopped": 1}, "scheduled"),
         ],
     )
     def test_outcome(self, state, job_states, outcome):
