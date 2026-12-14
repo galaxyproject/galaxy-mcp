@@ -167,6 +167,8 @@ def _make_thread_safe(gi: GalaxyInstance) -> GalaxyInstance:
                 return _orig(*args, **kwargs)
 
         setattr(gi, method_name, locked_method)
+        # For a caller that takes the lock itself, with a time limit (_get_until).
+        setattr(gi, f"_unlocked_{method_name}", original)
     return gi
 
 
@@ -4986,12 +4988,23 @@ def _get_until(gi: GalaxyInstance, url: str, params: dict[str, Any], deadline: f
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         return None
+    # Every request this client makes holds _gi_lock (_make_thread_safe), so waiting for it is
+    # part of the wait and is bounded by the same deadline; the request is then made with the
+    # lock already held.
+    if not _gi_lock.acquire(timeout=remaining):
+        return None
     try:
-        reply = gi.make_get_request(url, params=params, timeout=remaining)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        get = getattr(gi, "_unlocked_make_get_request", gi.make_get_request)
+        reply = get(url, params=params, timeout=remaining)
     except requests.exceptions.Timeout:
         return None
     except requests.exceptions.ConnectionError as e:
         raise bioblend.ConnectionError(f"{e}, 0 attempts left", body="", status_code=None) from e
+    finally:
+        _gi_lock.release()
     if reply.status_code != 200:
         raise bioblend.ConnectionError(
             f"GET: error {reply.status_code}: {reply.content!r}, 0 attempts left",

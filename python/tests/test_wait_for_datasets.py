@@ -1,6 +1,8 @@
 """wait_for_datasets: a bounded wait on a history's datasets, which only reads."""
 
 import json
+import threading
+import time
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -111,6 +113,25 @@ def test_a_first_read_that_outlasts_the_timeout_is_unconfirmed(monkeypatch):
         wait_for_datasets_fn(HISTORY, timeout_seconds=1)
     # The second page is not asked for once the time is up.
     assert len(responses.calls) == 1
+
+
+@responses.activate
+def test_waiting_for_the_client_lock_counts_toward_the_timeout():
+    # Another call holds the client's lock for longer than this whole wait may take.
+    contents(dataset("d1", 1, "running"))
+    holder = threading.Thread(
+        target=lambda: (server._gi_lock.acquire(), time.sleep(2), server._gi_lock.release())
+    )
+    holder.start()
+    time.sleep(0.1)
+    started = time.monotonic()
+    try:
+        with pytest.raises(ValueError, match="did not answer for every dataset within 1s"):
+            wait_for_datasets_fn(HISTORY, timeout_seconds=1)
+        assert time.monotonic() - started < 1.5
+        assert len(responses.calls) == 0
+    finally:
+        holder.join()
 
 
 @responses.activate
