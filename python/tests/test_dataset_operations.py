@@ -117,6 +117,21 @@ class TestDatasetOperations:
             upload_file_fn("/path/to/test.txt")
         tus.assert_not_called()
 
+    def test_upload_file_history_lookup_with_no_reply(self, mock_galaxy_instance):
+        # bioblend's text for a GET that got no reply, as the TypeScript server words it too.
+        mock_galaxy_instance.histories.get_most_recently_used_history.side_effect = (
+            bioblend.ConnectionError("Connection refused, 0 attempts left", body="")
+        )
+        with (
+            patch.dict(galaxy_state, {"connected": True, "gi": mock_galaxy_instance}),
+            patch("os.path.exists", return_value=True),
+            patch("galaxy_mcp.server.upload_via_tus") as tus,
+            pytest.raises(ValueError) as raised,
+        ):
+            upload_file_fn("/path/to/test.txt")
+        assert str(raised.value) == "Failed to upload file: Connection refused, 0 attempts left: "
+        tus.assert_not_called()
+
     def test_upload_file_not_found(self, mock_galaxy_instance):
         """Test upload with non-existent file"""
         with patch.dict(galaxy_state, {"connected": True, "gi": mock_galaxy_instance}):

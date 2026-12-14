@@ -14,8 +14,16 @@ import { basename } from "node:path";
 import { z } from "zod";
 import type { GalaxyContext } from "../context";
 import { DetailedError } from "tus-js-client";
-import { GalaxyAuthError, GalaxyConnectionError, GalaxyError, GalaxyValidationError, httpError } from "../errors";
+import {
+  GalaxyAuthError,
+  GalaxyConnectionError,
+  GalaxyError,
+  GalaxyValidationError,
+  httpError,
+  redirectRefusal,
+} from "../errors";
 import { legacyPost } from "../legacy";
+import { PY_STATUS_HINTS, pyLibraryText } from "../python-failure";
 import { tusUploadFile } from "../tus-upload";
 import { register, runOperation } from "./registry";
 import type { AnyOperation, Operation } from "./types";
@@ -41,13 +49,17 @@ type In = { path: string; historyId?: string };
  */
 async function uploadHistory(ctx: GalaxyContext, historyId?: string): Promise<string> {
   if (historyId !== undefined) return historyId;
-  const { data, error, response } = await ctx.client.GET("/api/histories/most_recently_used", {});
+  let reply;
+  try {
+    reply = await ctx.client.GET("/api/histories/most_recently_used", {});
+  } catch (err) {
+    // A request that never got a reply, or a refused redirect.
+    throw lookupFailure(err);
+  }
+  const { data, error, response } = reply;
   const none = response.status === 404;
   if (!none && (error || response.status < 200 || response.status >= 300)) {
-    // Worded as the Python server wraps any upload failure.
-    const failure = httpError(response, error);
-    failure.message = `Failed to upload file: ${failure.message}`;
-    throw failure;
+    throw lookupFailure(httpError(response, error));
   }
   const recent = none ? undefined : (data as { id?: unknown; name?: unknown; archived?: unknown } | null | undefined);
   if (typeof recent?.id !== "string") {
@@ -63,6 +75,22 @@ async function uploadHistory(ctx: GalaxyContext, historyId?: string): Promise<st
     );
   }
   return recent.id;
+}
+
+/**
+ * A failed history lookup, worded as the Python server words it: bioblend's GET text inside
+ * its upload wrapper, with the hint that wrapper adds for a 401 or 403.
+ */
+function lookupFailure(err: unknown): unknown {
+  const facts = err instanceof GalaxyError ? err.http : undefined;
+  if (!facts) return err;
+  const text =
+    facts.redirectedTo !== undefined
+      ? redirectRefusal(facts.status, facts.redirectedTo || undefined)
+      : pyLibraryText("bioblend-get", facts);
+  const hint = facts.status === 401 || facts.status === 403 ? ` (${PY_STATUS_HINTS.get(facts.status)})` : "";
+  (err as GalaxyError).message = `Failed to upload file: ${text}${hint}`;
+  return err;
 }
 
 async function run(i: In, ctx: GalaxyContext): Promise<UploadFileResult> {

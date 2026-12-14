@@ -3,6 +3,7 @@ import { uploadFile, uploadFileOp } from "../../src/operations/upload-file";
 import { mockClient } from "../util/mock-client";
 import { DEFAULT_POLL } from "../../src/context";
 import type { GalaxyContext } from "../../src/context";
+import { transportFailure } from "../../src/errors";
 
 // Mock tus so no real network runs in unit tests.
 vi.mock("../../src/tus-upload", () => ({
@@ -104,13 +105,32 @@ describe("upload_file", () => {
     expect(vi.mocked(tusUploadFile)).not.toHaveBeenCalled();
   });
 
-  it("(b4) without a history_id, keeps other lookup failures and sends nothing", async () => {
+  it("(b4) without a history_id, words other lookup failures as the Python server does and sends nothing", async () => {
     const { tusUploadFile } = await import("../../src/tus-upload");
     const client = mockClient({
-      GET: () => ({ error: { err_msg: "Server error" }, response: { status: 500 } }),
+      GET: () => ({ error: { err_msg: "Denied" }, response: { status: 401 } }),
       POST: () => ({ data: {}, response: { status: 200 } }),
     });
-    await expect(uploadFile({ path: "/tmp/data.tsv" }, ctxWith(client))).rejects.toThrow("Failed to upload file: Server error");
+    await expect(uploadFile({ path: "/tmp/data.tsv" }, ctxWith(client))).rejects.toThrow(
+      `Failed to upload file: GET: error 401: b'{"err_msg":"Denied"}', 0 attempts left: {"err_msg":"Denied"} ` +
+        "(Authentication failed - check your API key)",
+    );
+    expect(vi.mocked(tusUploadFile)).not.toHaveBeenCalled();
+  });
+
+  it("(b5) without a history_id, words a lookup that got no reply the same way", async () => {
+    const { tusUploadFile } = await import("../../src/tus-upload");
+    const client = mockClient({
+      GET: () => {
+        throw transportFailure(
+          { method: "GET", url: "https://galaxy.example/api/histories/most_recently_used" },
+          new TypeError("fetch failed"),
+        );
+      },
+    });
+    await expect(uploadFile({ path: "/tmp/data.tsv" }, ctxWith(client))).rejects.toThrow(
+      /^Failed to upload file: fetch failed, 0 attempts left: $/,
+    );
     expect(vi.mocked(tusUploadFile)).not.toHaveBeenCalled();
   });
 
