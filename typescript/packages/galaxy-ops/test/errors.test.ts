@@ -80,6 +80,7 @@ describe("GalaxyError.kind", () => {
   });
   it("classifyHttp returns subclasses whose kind matches the status", () => {
     expect(classifyHttp(400, null).kind).toBe("validation");
+    expect((classifyHttp(422, { err_msg: "bad input" }) as GalaxyValidationError).status).toBe(422);
     expect(classifyHttp(401, null).kind).toBe("auth");
     expect(classifyHttp(404, null).kind).toBe("not_found");
     expect(classifyHttp(500, { err_msg: "boom" }).kind).toBe("connection");
