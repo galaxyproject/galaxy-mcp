@@ -5153,8 +5153,18 @@ def upload_failure_cases(add: AddFailure) -> None:
     has to exist: /etc/hosts does on every machine these run on.
     """
     for name, status, body, note in [
-        ("history_lookup_unauthorized", 401, DENIED, "the upload wrapper's own hint for a rejected key"),
-        ("history_lookup_server_error", 500, BROKEN, "no hint, since the upload wrapper has one only for 401 and 403"),
+        (
+            "history_lookup_unauthorized",
+            401,
+            DENIED,
+            "the upload wrapper's own hint for a rejected key",
+        ),
+        (
+            "history_lookup_server_error",
+            500,
+            BROKEN,
+            "no hint, since the upload wrapper has one only for 401 and 403",
+        ),
     ]:
         add(
             "upload_file",
