@@ -66,6 +66,7 @@ async function readDatasets(
   const timer = setTimeout(() => time.abort(), left);
   const stop = () => time.abort();
   ctx.signal?.addEventListener("abort", stop, { once: true });
+  if (ctx.signal?.aborted) stop();
   let rows: unknown[];
   try {
     rows =
@@ -262,11 +263,17 @@ function message(summary: WaitSummary, everything: boolean): string {
   return missing ? `${summary.ready} dataset(s) are ready.${missing}` : `All ${summary.ready} dataset(s) are ready.`;
 }
 
-/** Resolves after `ms`, or as soon as the signal aborts. */
+/** Resolves after `ms`, or as soon as the signal aborts; either way it leaves no listener behind. */
 function pause(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true });
+    if (signal?.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
   });
 }
 
@@ -334,6 +341,8 @@ async function run(i: In, ctx: GalaxyContext): Promise<WaitSummary> {
       return summary;
     }
     await pause(WAIT_POLL_MS, ctx.signal);
+    // Cancelled while it paused: the last read stands, and nothing more is asked of Galaxy.
+    if (ctx.signal?.aborted) return { ...summary, waited_seconds: Math.round((Date.now() - started) / 1000) };
   }
 }
 

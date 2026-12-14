@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { waitForDatasets } from "../../src/operations/wait-for-datasets";
 import { mockClient } from "../util/mock-client";
@@ -126,6 +127,24 @@ describe("wait_for_datasets", () => {
     });
     // Later reads ask for what was processing, by id.
     expect(asked.slice(1).map((a) => (a.query as { qv: string[] }).qv)).toEqual([["dataset-d2"], ["dataset-d2"]]);
+  });
+
+  it("asks nothing more once cancelled while it pauses, and answers with the last read", async () => {
+    const { ctx, asked } = history([dataset("d1", 1, "running")]);
+    const cancel = new AbortController();
+    const wait = waitForDatasets({ historyId: HISTORY }, { ...ctx, signal: cancel.signal });
+    await vi.advanceTimersByTimeAsync(1000);
+    cancel.abort();
+    const out = await wait;
+    expect(asked).toHaveLength(1);
+    expect(out).toMatchObject({ done: false, processing: 1, waited_seconds: 1 });
+  });
+
+  it("leaves no listener on the caller's signal after pauses that ran their course", async () => {
+    const { ctx } = history([dataset("d1", 1, "running")], [dataset("d1", 1, "running")], [dataset("d1", 1, "ok")]);
+    const signal = new AbortController().signal;
+    await settle(waitForDatasets({ historyId: HISTORY }, { ...ctx, signal }));
+    expect(getEventListeners(signal, "abort")).toHaveLength(0);
   });
 
   it("leaves the states unconfirmed when the first read outlasts the timeout", async () => {
