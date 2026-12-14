@@ -4385,22 +4385,28 @@ def upload_file_from_url(
 
 
 # Job states that will not change again, read off JobState (lib/galaxy/schema/states.py): the
-# model's terminal_states plus failed, skipped (a conditional step that did not run) and
-# stopped. Every other state counts as still moving.
-_JOB_SETTLED_STATES = frozenset({"ok", "skipped", "stopped", "error", "failed", "deleted"})
-_JOB_FAILED_STATES = frozenset({"error", "failed", "deleted"})
+# model's finished_states (terminal_states and deleting) plus failed, skipped (a conditional
+# step that did not run) and stopped. Every other state counts as still moving.
+_JOB_SETTLED_STATES = frozenset(
+    {"ok", "skipped", "stopped", "error", "failed", "deleting", "deleted"}
+)
+_JOB_FAILED_STATES = frozenset({"error", "failed"})
+# A job someone stopped or deleted (Job.mark_deleted): cancelled, not failed.
+_JOB_CANCELLED_STATES = frozenset({"stopped", "deleting", "deleted"})
 _SCHEDULING_DONE = frozenset({"scheduled", "cancelled", "failed", "completed"})
 
 
-def _job_tally(job_states: dict[str, int]) -> tuple[int, int, int]:
-    """How many jobs failed, are paused, and are still moving (any state that is not
-    settled, paused aside). get_run_status adds a tool run's jobs up with the same tally."""
+def _job_tally(job_states: dict[str, int]) -> tuple[int, int, int, int]:
+    """How many jobs failed, are paused, are still moving (any state that is not settled,
+    paused aside) and were cancelled. get_run_status adds a tool run's jobs up with the same
+    tally."""
     failed = sum(n for s, n in job_states.items() if n and s in _JOB_FAILED_STATES)
     paused = job_states.get("paused", 0)
     active = sum(
         n for s, n in job_states.items() if n and s != "paused" and s not in _JOB_SETTLED_STATES
     )
-    return failed, paused, active
+    cancelled = sum(n for s, n in job_states.items() if n and s in _JOB_CANCELLED_STATES)
+    return failed, paused, active, cancelled
 
 
 def _invocation_outcome(state: str | None, job_states: dict[str, int]) -> str | None:
@@ -4409,19 +4415,22 @@ def _invocation_outcome(state: str | None, job_states: dict[str, int]) -> str | 
     Galaxy's `state` describes scheduling: 26.x says `completed` for a run whose jobs
     failed. `failing` while a job (or the scheduling itself) failed and other jobs still
     move, `failed` once all settled with a failure, `cancelled` for a stop someone asked
-    for, `completed` when jobs came back ok, and Galaxy's own state otherwise.
+    for (of the invocation, or of its jobs), `completed` when jobs came back ok, and
+    Galaxy's own state otherwise.
 
     A paused job does not move until someone resumes it. Galaxy pauses the jobs downstream
     of a failed one, so a failure with paused jobs behind it is `failed`; paused jobs
     without a failure leave Galaxy's own state.
     """
-    failed, paused, active = _job_tally(job_states)
+    failed, paused, active, cancelled = _job_tally(job_states)
     if (state or "") not in _SCHEDULING_DONE or active:
         return "failing" if failed or state == "failed" else state
     if state == "cancelled":
         return "cancelled"
     if failed or state == "failed":
         return "failed"
+    if cancelled:
+        return "cancelled"
     if paused:
         return state
     return "completed" if job_states.get("ok") else state
@@ -4570,12 +4579,12 @@ def _jobs_state(states: dict[str, int], counts: dict[str, int], populated: bool)
     """One word for a set of jobs. `populated` is whether every job the run will have exists.
     Failed, paused and still moving are counted as get_invocations counts them (_job_tally).
     """
-    failed, paused, active = _job_tally(states)
+    failed, paused, active, cancelled = _job_tally(states)
     if failed:
         return "failing" if active else "failed"
     if active:
         return "queued" if active == counts["queued"] else "running"
-    if states.get("stopped", 0):
+    if cancelled:
         return "cancelled"
     if paused:
         return "paused"

@@ -6,7 +6,7 @@
  * (`GET /api/invocations/{id}/jobs_summary`) says what happened, and this reads one off the other.
  */
 
-import { JOB_FAILED_STATES, JOB_SETTLED_STATES } from "./terminal-states";
+import { JOB_CANCELLED_STATES, JOB_FAILED_STATES, JOB_SETTLED_STATES } from "./terminal-states";
 
 /** How many of an invocation's jobs are in each state, as jobs_summary counts them. */
 export type JobStates = Record<string, number>;
@@ -18,34 +18,37 @@ const counted = (jobStates: JobStates, wanted: (state: string) => boolean) =>
   Object.entries(jobStates).reduce((sum, [state, n]) => (n && wanted(state) ? sum + n : sum), 0);
 
 /**
- * How many jobs failed, are paused, and are still moving (any state that is not settled,
- * paused aside). get_run_status adds a tool run's jobs up with the same tally.
+ * How many jobs failed, are paused, are still moving (any state that is not settled, paused
+ * aside) and were cancelled. get_run_status adds a tool run's jobs up with the same tally.
  */
-export function jobTally(jobStates: JobStates): { failed: number; paused: number; active: number } {
+export function jobTally(jobStates: JobStates): { failed: number; paused: number; active: number; cancelled: number } {
   return {
     failed: counted(jobStates, (s) => (JOB_FAILED_STATES as readonly string[]).includes(s)),
     paused: counted(jobStates, (s) => s === "paused"),
     active: counted(jobStates, (s) => s !== "paused" && !(JOB_SETTLED_STATES as readonly string[]).includes(s)),
+    cancelled: counted(jobStates, (s) => (JOB_CANCELLED_STATES as readonly string[]).includes(s)),
   };
 }
 
 /**
  * The outcome `state` amounts to: `failing` while a job (or the scheduling itself) has failed
  * and other jobs still move,
- * `failed` once everything settled with a failure, `cancelled` for a stop someone asked for,
- * `completed` when every job came back ok, and Galaxy's own state otherwise.
+ * `failed` once everything settled with a failure, `cancelled` for a stop someone asked for (of
+ * the invocation, or of its jobs), `completed` when every job came back ok, and Galaxy's own
+ * state otherwise.
  *
  * A paused job does not move until someone resumes it. Galaxy pauses the jobs downstream of a
  * failed one, so a failure with paused jobs behind it is `failed`; paused jobs without a failure
  * leave Galaxy's own state, since the run is neither over nor going anywhere by itself.
  */
 export function invocationOutcome(state: string | undefined, jobStates: JobStates): string | undefined {
-  const { failed, paused, active } = jobTally(jobStates);
+  const { failed, paused, active, cancelled } = jobTally(jobStates);
   if (!SCHEDULING_DONE.has(state ?? "") || active) {
     return failed || state === "failed" ? "failing" : state;
   }
   if (state === "cancelled") return "cancelled";
   if (failed || state === "failed") return "failed";
+  if (cancelled) return "cancelled";
   if (paused) return state;
   return jobStates["ok"] ? "completed" : state;
 }

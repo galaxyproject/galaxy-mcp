@@ -193,10 +193,10 @@ function countJobs(states: Record<string, number>): RunJobCounts {
  * Failed, paused and still moving are counted as get_invocations counts them (jobTally).
  */
 function jobsState(states: Record<string, number>, counts: RunJobCounts, populated: boolean): RunState {
-  const { failed, paused, active } = jobTally(states);
+  const { failed, paused, active, cancelled } = jobTally(states);
   if (failed) return active ? "failing" : "failed";
   if (active) return active === counts.queued ? "queued" : "running";
-  if (states.stopped) return "cancelled";
+  if (cancelled) return "cancelled";
   if (paused) return "paused";
   if (!populated) return counts.total ? "queued" : "accepted";
   return counts.completed ? "completed" : "empty";

@@ -1250,6 +1250,7 @@ class TestInvocationOutcome:
             ("scheduled", {"ok": 2, "paused": 1}, "scheduled"),
             ("scheduled", {"ok": 2, "skipped": 1}, "completed"),
             ("cancelled", {"ok": 1}, "cancelled"),
+            ("scheduled", {"ok": 1, "deleted": 1}, "cancelled"),
         ],
     )
     def test_outcome(self, state, job_states, outcome):

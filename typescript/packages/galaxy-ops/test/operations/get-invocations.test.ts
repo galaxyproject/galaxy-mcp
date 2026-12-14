@@ -515,6 +515,7 @@ describe("get_invocations outcome", () => {
     ["scheduled", { ok: 2, paused: 1 }, "scheduled"],
     ["scheduled", { ok: 2, skipped: 1 }, "completed"],
     ["cancelled", { ok: 1 }, "cancelled"],
+    ["scheduled", { ok: 1, deleted: 1 }, "cancelled"],
   ])("calls %s with jobs %o %s", (state, jobStates, outcome) => {
     expect(invocationOutcome(state, jobStates)).toBe(outcome);
   });

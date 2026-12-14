@@ -152,7 +152,9 @@ class TestToolRunByJobs:
             (["ok", "ok"], "completed"),
             (["queued", "ok"], "queued"),
             (["finishing", "ok"], "running"),
-            (["deleted", "ok"], "failed"),
+            (["deleted", "ok"], "cancelled"),
+            (["deleting", "ok"], "cancelled"),
+            (["deleted", "error"], "failed"),
             (["error", "running"], "failing"),
             (["stopped", "ok"], "cancelled"),
             (["skipped"], "empty"),
@@ -236,6 +238,7 @@ class TestWorkflowRun:
             ("completed", "ok", {"ok": 1, "paused": 1}, "paused"),
             ("completed", "ok", {"skipped": 2}, "empty"),
             ("completed", "ok", {"stopped": 1}, "cancelled"),
+            ("scheduled", "ok", {"ok": 1, "deleted": 1}, "cancelled"),
         ],
     )
     @responses.activate

@@ -18,14 +18,16 @@ export const DATASET_TERMINAL_STATES = [
 export const JOB_MODEL_TERMINAL_STATES = ["ok", "error", "deleted"] as const;
 /**
  * Job states that will not change again, read off `JobState` (lib/galaxy/schema/states.py):
- * the model's terminal_states (ok, error, deleted) plus failed, skipped -- a conditional step
- * that did not run -- and stopped. Every other state counts as still moving, so a state Galaxy
- * adds later keeps a wait open rather than calling it finished. The one list anything that waits
- * on a job settles on.
+ * the model's finished_states (terminal_states and deleting) plus failed, skipped -- a
+ * conditional step that did not run -- and stopped. Every other state counts as still moving,
+ * so a state Galaxy adds later keeps a wait open rather than calling it finished. The one list
+ * anything that waits on a job settles on.
  */
-export const JOB_SETTLED_STATES = ["ok", "skipped", "stopped", "error", "failed", "deleted"] as const;
+export const JOB_SETTLED_STATES = ["ok", "skipped", "stopped", "error", "failed", "deleting", "deleted"] as const;
 /** The settled job states that are a failure. */
-export const JOB_FAILED_STATES = ["error", "failed", "deleted"] as const;
+export const JOB_FAILED_STATES = ["error", "failed"] as const;
+/** A job someone stopped or deleted (Job.mark_deleted): cancelled, not failed. */
+export const JOB_CANCELLED_STATES = ["stopped", "deleting", "deleted"] as const;
 
 export const INVOCATION_NON_TERMINAL_STATES = ["new", "ready"] as const;
 // "Truly finished": cancelled | failed | completed. "scheduled"/"cancelling" are in-flight.
