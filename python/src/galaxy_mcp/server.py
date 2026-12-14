@@ -4728,7 +4728,10 @@ def _subworkflow_jobs(
     return states, populated, True
 
 
-def _read_invocation(gi: GalaxyInstance, run: dict[str, Any], invocation_id: str) -> None:
+def _read_invocation(connection: dict[str, Any], run: dict[str, Any], invocation_id: str) -> None:
+    """Fill a workflow run in from its invocation, read through `connection` alone: a
+    reconnect while it reads must not answer the version of another Galaxy."""
+    gi: GalaxyInstance = connection["gi"]
     not_found = (
         f"Galaxy has no workflow invocation with id '{invocation_id}'. Pass the invocation id "
         "invoke_workflow answered with, or a tool run's job ids as job_ids -- not a history or "
@@ -4783,7 +4786,7 @@ def _read_invocation(gi: GalaxyInstance, run: dict[str, Any], invocation_id: str
     uncounted = None
     sub_ids = _subinvocation_ids(invocation)
     if sub_ids:
-        version = _connected_galaxy_version(ensure_connected())
+        version = _connected_galaxy_version(connection)
         if version is None:
             uncounted = "version"
         elif not satisfies(version, ">=26.0"):
@@ -4881,13 +4884,13 @@ def get_run_status(
     handles = job_ids if job_ids is not None else [cast(str, invocation_id)]
     for handle in handles:
         _check_run_handle(handle)
-    gi: GalaxyInstance = ensure_connected()["gi"]
+    connection = ensure_connected()
 
     run = _new_run("tool" if job_ids is not None else "workflow", invocation_id)
     if job_ids is not None:
-        _read_jobs(gi, run, job_ids)
+        _read_jobs(connection["gi"], run, job_ids)
     else:
-        _read_invocation(gi, run, cast(str, invocation_id))
+        _read_invocation(connection, run, cast(str, invocation_id))
     return GalaxyResult(
         data=run,
         success=True,

@@ -4,6 +4,7 @@ import pytest
 import responses
 from bioblend.galaxy import GalaxyInstance
 
+from galaxy_mcp import server
 from galaxy_mcp.server import galaxy_state
 from tests.test_helpers import get_run_status_fn
 
@@ -275,6 +276,39 @@ class TestWorkflowRun:
         add("version", status=500)
 
         assert get_run_status_fn(invocation_id=INVOCATION).data["state"] == "failing"
+
+    @responses.activate
+    def test_reads_the_version_of_the_galaxy_it_started_on(self, monkeypatch):
+        # The session reconnects to a Galaxy 26.0 while the run is read; the run's own
+        # Galaxy is 25.0, whose summary leaves the running sub-workflow job out.
+        sub = "5e5e5e5e5e5e5e5e"
+        add(
+            f"invocations/{INVOCATION}",
+            self.invocation("scheduled", steps=[{"subworkflow_invocation_id": sub}]),
+        )
+        add("workflows/w0001", {"name": "RNA-seq QC"})
+        add(
+            f"invocations/{INVOCATION}/jobs_summary",
+            {"id": INVOCATION, "populated_state": "ok", "states": {"ok": 1}},
+        )
+        add("version", {"version_major": "25.0", "version_minor": "1"})
+        add(f"invocations/{sub}", {"id": sub, "state": "scheduled"})
+        add(
+            f"invocations/{sub}/jobs_summary",
+            {"id": sub, "populated_state": "ok", "states": {"running": 1}},
+        )
+        other = "http://elsewhere:8080"
+        responses.add(
+            responses.GET,
+            f"{other}/api/version",
+            json={"version_major": "26.0", "version_minor": "0"},
+        )
+        first = dict(galaxy_state)
+        reconnected = {**first, "gi": GalaxyInstance(url=other, key="k2"), "url": f"{other}/"}
+        calls = iter([first])
+        monkeypatch.setattr(server, "ensure_connected", lambda: next(calls, reconnected))
+
+        assert get_run_status_fn(invocation_id=INVOCATION).data["state"] == "running"
 
     @responses.activate
     def test_more_sub_workflows_than_are_read_is_unknown_and_says_so(self):
