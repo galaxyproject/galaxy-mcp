@@ -4385,14 +4385,13 @@ def upload_file_from_url(
 
 
 # Job states that will not change again, read off JobState (lib/galaxy/schema/states.py): the
-# model's finished_states (terminal_states and deleting) plus failed, skipped (a conditional
-# step that did not run) and stopped. Every other state counts as still moving.
-_JOB_SETTLED_STATES = frozenset(
-    {"ok", "skipped", "stopped", "error", "failed", "deleting", "deleted"}
-)
+# model's finished_states (terminal_states and deleting) plus failed and skipped (a
+# conditional step that did not run). Every other state counts as still moving -- stopped
+# too, since a stopped job's outputs are still collected and it ends ok or in error.
+_JOB_SETTLED_STATES = frozenset({"ok", "skipped", "error", "failed", "deleting", "deleted"})
 _JOB_FAILED_STATES = frozenset({"error", "failed"})
-# A job someone stopped or deleted (Job.mark_deleted): cancelled, not failed.
-_JOB_CANCELLED_STATES = frozenset({"stopped", "deleting", "deleted"})
+# A job someone deleted (Job.mark_deleted): cancelled, not failed.
+_JOB_CANCELLED_STATES = frozenset({"deleting", "deleted"})
 _SCHEDULING_DONE = frozenset({"scheduled", "cancelled", "failed", "completed"})
 
 
@@ -4478,7 +4477,7 @@ _RUN_STATE_SENTENCES = {
         "Galaxy reported a failed job or step. Inspect the failed jobs with get_job_details and "
         "get_job_logs before considering a new run."
     ),
-    "cancelled": "The run was cancelled, or its jobs were stopped.",
+    "cancelled": "The run was cancelled, or its jobs were deleted.",
     "empty": "No jobs ran. This is not evidence of a successful analysis.",
     # Only a run with sub-workflows on a Galaxy whose jobs summary leaves their jobs out: from
     # 26.0 on it counts them (invocation_job_source_iter).

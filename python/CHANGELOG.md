@@ -102,7 +102,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `failed`, `cancelled`, `completed`), read from its jobs summary with one more request:
   Galaxy's `state` describes scheduling and reports `completed` for a run whose jobs
   failed. An invocation that failed while some of its jobs still run is `failing` until they
-  settle, and one whose jobs someone stopped or deleted is `cancelled`, not `failed`. It
+  settle, and one whose jobs someone deleted is `cancelled`, not `failed`. It
   counts the jobs in Galaxy's jobs summary, which before Galaxy 26.0 leaves out
   sub-workflows' jobs. Listings are unchanged.
 - `invoke_workflow(version=...)` runs a specific stored version of the workflow instead of the

@@ -126,7 +126,7 @@ describe("get_run_status", () => {
     [["deleting", "ok"], "cancelled"],
     [["deleted", "error"], "failed"],
     [["error", "running"], "failing"],
-    [["stopped", "ok"], "cancelled"],
+    [["stopped", "ok"], "running"],
     [["skipped"], "empty"],
     [["paused"], "paused"],
     [["error", "paused"], "failed"],
@@ -162,7 +162,7 @@ describe("get_run_status", () => {
     ["scheduled", "new", { ok: 2 }, "queued"],
     ["completed", "ok", { ok: 1, paused: 1 }, "paused"],
     ["completed", "ok", { skipped: 2 }, "empty"],
-    ["completed", "ok", { stopped: 1 }, "cancelled"],
+    ["completed", "ok", { stopped: 1 }, "running"],
     ["scheduled", "ok", { ok: 1, deleted: 1 }, "cancelled"],
   ])("an invocation %s (populated %s) with jobs %j is %s, as get_invocations has it", async (state, populated, states, expected) => {
     const { ctx } = galaxy({

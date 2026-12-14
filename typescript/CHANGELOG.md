@@ -24,9 +24,11 @@ Python server.
 ### `get_invocations`: a failed invocation with jobs still running is `failing`
 
 Given an invocation id, `outcome` is now `failing`, not `failed`, while an invocation Galaxy
-marks failed still has jobs running; it becomes `failed` once they settle. Jobs someone stopped
-or deleted make it `cancelled`, not `failed`. It counts the jobs
-in Galaxy's jobs summary, which before Galaxy 26.0 leaves out sub-workflows' jobs.
+marks failed still has jobs running; it becomes `failed` once they settle. Jobs someone deleted
+make it `cancelled`, not `failed`. A stopped job counts as still running, since Galaxy still
+collects its outputs and it ends ok or in error. Breaking for the library: `waitForJob` waits for
+a stopped job to settle instead of ending on it. It counts the jobs in Galaxy's jobs summary,
+which before Galaxy 26.0 leaves out sub-workflows' jobs.
 
 ### `wait_for_datasets`: a bounded wait on a history's datasets
 

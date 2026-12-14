@@ -74,7 +74,7 @@ const RUN_STATE_SENTENCES: Record<RunState, string> = {
   failed:
     "Galaxy reported a failed job or step. Inspect the failed jobs with get_job_details and " +
     "get_job_logs before considering a new run.",
-  cancelled: "The run was cancelled, or its jobs were stopped.",
+  cancelled: "The run was cancelled, or its jobs were deleted.",
   empty: "No jobs ran. This is not evidence of a successful analysis.",
   // Only a run with sub-workflows on a Galaxy whose jobs summary leaves their jobs out: from
   // 26.0 on it counts them (invocation_job_source_iter).

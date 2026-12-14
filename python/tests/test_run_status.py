@@ -146,7 +146,7 @@ class TestToolRunByJobs:
             (["deleting", "ok"], "cancelled"),
             (["deleted", "error"], "failed"),
             (["error", "running"], "failing"),
-            (["stopped", "ok"], "cancelled"),
+            (["stopped", "ok"], "running"),
             (["skipped"], "empty"),
             (["paused"], "paused"),
             (["error", "paused"], "failed"),
@@ -227,7 +227,7 @@ class TestWorkflowRun:
             # Galaxy's own "completed" is not a success when nothing came back ok.
             ("completed", "ok", {"ok": 1, "paused": 1}, "paused"),
             ("completed", "ok", {"skipped": 2}, "empty"),
-            ("completed", "ok", {"stopped": 1}, "cancelled"),
+            ("completed", "ok", {"stopped": 1}, "running"),
             ("scheduled", "ok", {"ok": 1, "deleted": 1}, "cancelled"),
         ],
     )
