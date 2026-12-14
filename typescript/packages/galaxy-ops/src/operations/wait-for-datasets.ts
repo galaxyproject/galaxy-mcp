@@ -156,24 +156,51 @@ async function readNamed(ctx: GalaxyContext, historyId: string, ids: string[], s
   return rows;
 }
 
+const hidOf = (row: unknown): number | null => {
+  const hid = (row as { hid?: unknown } | null)?.hid;
+  return typeof hid === "number" && Number.isInteger(hid) ? hid : null;
+};
+
+/**
+ * Every page of the history's datasets, newest first. Paged by hid, not by offset: each page
+ * after the first asks for the hids at or below the lowest one the last page held, so a dataset
+ * deleted or added between two pages moves nothing over the boundary. A dataset at the boundary
+ * comes back twice and is kept once. server.py's _wait_read_history.
+ */
 async function readHistory(ctx: GalaxyContext, historyId: string, signal: AbortSignal): Promise<unknown[]> {
   const rows: unknown[] = [];
+  const seen = new Set<string>();
+  let below: number | null = null;
   for (;;) {
+    const q = ["deleted", "history_content_type"];
+    const qv = ["false", "dataset"];
+    if (below !== null) q.push("hid-le"), qv.push(String(below));
     const page = await readRows(
       ctx,
       historyId,
-      {
-        order: "hid-dsc",
-        limit: PAGE,
-        offset: rows.length,
-        keys: KEYS.join(","),
-        q: ["deleted", "history_content_type"],
-        qv: ["false", "dataset"],
-      },
+      { order: "hid-dsc", limit: PAGE, keys: KEYS.join(","), q, qv },
       signal,
     );
-    rows.push(...page);
+    for (const row of page) {
+      const id = (row as { id?: unknown } | null)?.id;
+      if (typeof id === "string") {
+        if (seen.has(id)) continue;
+        seen.add(id);
+      }
+      rows.push(row);
+    }
     if (page.length < PAGE) return rows;
+    const hids = page.map(hidOf).filter((hid): hid is number => hid !== null);
+    const lowest = hids.length ? Math.min(...hids) : null;
+    // A full page with no hid to go on, or all at the hid it started from, cannot be followed:
+    // the rest of the history would be skipped or read forever.
+    if (lowest === null || lowest === below) {
+      throw new GalaxyConnectionError(
+        `Galaxy answered the datasets of history '${historyId}' in pages that cannot be followed ` +
+          `by hid, so no state was read from them. ${UNCONFIRMED}`,
+      );
+    }
+    below = lowest;
   }
 }
 

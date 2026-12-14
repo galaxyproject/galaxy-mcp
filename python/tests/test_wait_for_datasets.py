@@ -1,6 +1,7 @@
 """wait_for_datasets: a bounded wait on a history's datasets, which only reads."""
 
 import json
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import responses
@@ -153,7 +154,46 @@ def test_reads_past_the_first_page_of_a_long_history(clock):
 
     assert result.data["done"] is False
     assert result.data["processing"] == 1
-    assert [call.request.params["offset"] for call in responses.calls] == ["0", "1000"]
+    # The second page is the hids at or below the lowest of the first.
+    assert "offset" not in responses.calls[0].request.params
+    second = parse_qs(urlsplit(responses.calls[1].request.url).query)
+    assert second["q"][-1] == "hid-le"
+    assert second["qv"][-1] == "1001"
+
+
+@responses.activate
+def test_a_dataset_deleted_between_pages_moves_nothing_over_the_boundary(clock):
+    # A history of 1001 datasets, only the oldest running; the newest is deleted after the
+    # first page is read. Paging by offset would then skip the running one.
+    rows = [dataset(f"e{hid}", hid, "running" if hid == 1 else "ok") for hid in range(1001, 0, -1)]
+
+    def galaxy(request):
+        query = parse_qs(urlsplit(request.url).query)
+        shown = rows
+        if "hid-le" in query["q"]:
+            below = int(query["qv"][query["q"].index("hid-le")])
+            shown = [row for row in shown if row["hid"] <= below]
+        start = int(query.get("offset", ["0"])[0])
+        page = shown[start : start + int(query["limit"][0])]
+        if not responses.calls[:-1]:
+            del rows[0]
+        return 200, {}, json.dumps(page)
+
+    responses.add_callback(responses.GET, CONTENTS, callback=galaxy)
+
+    result = wait_for_datasets_fn(HISTORY, timeout_seconds=1)
+
+    assert result.data["processing"] == 1
+    assert result.data["items"] == [{"id": "e1", "hid": 1, "name": "data 1", "state": "running"}]
+
+
+@responses.activate
+def test_pages_that_cannot_be_followed_by_hid_leave_the_states_unconfirmed(clock):
+    # A thousand rows on one hid: the next page would start where this one did.
+    contents(*(dataset(f"e{k}", 5, "ok") for k in range(1000)))
+
+    with pytest.raises(ValueError, match="cannot be followed by hid.*states are unconfirmed"):
+        wait_for_datasets_fn(HISTORY)
 
 
 @responses.activate

@@ -5048,27 +5048,64 @@ def _check_dataset_id(value: str) -> None:
         )
 
 
+def _lowest_hid(page: list[Any]) -> int | None:
+    hids = [
+        row["hid"]
+        for row in page
+        if isinstance(row, dict)
+        and isinstance(row.get("hid"), int)
+        and not isinstance(row["hid"], bool)
+    ]
+    return min(hids) if hids else None
+
+
 def _wait_read_history(gi: GalaxyInstance, history_id: str, deadline: float) -> list[Any] | None:
-    """Every page of the history's datasets; None when `deadline` passes before the last."""
+    """Every page of the history's datasets, newest first; None when `deadline` passes before
+    the last.
+
+    Paged by hid, not by offset: each page after the first asks for the hids at or below the
+    lowest one the last page held, so a dataset deleted or added between two pages moves
+    nothing over the boundary. A dataset at the boundary comes back twice and is kept once.
+    wait-for-datasets.ts's readHistory is the same read.
+    """
     url = f"{gi.url}/histories/{history_id}/contents"
     rows: list[Any] = []
+    seen: set[str] = set()
+    below: int | None = None
     while True:
+        q, qv = ["deleted", "history_content_type"], ["false", "dataset"]
+        if below is not None:
+            q, qv = [*q, "hid-le"], [*qv, str(below)]
         params = {
             "v": "dev",
             "order": "hid-dsc",
             "limit": _WAIT_PAGE,
-            "offset": len(rows),
             "keys": ",".join(_WAIT_KEYS),
-            "q": ["deleted", "history_content_type"],
-            "qv": ["false", "dataset"],
+            "q": q,
+            "qv": qv,
         }
         page = _get_until(gi, url, params, deadline)
         if page is None:
             return None
         page = _wait_rows(history_id, page)
-        rows += page
+        for row in page:
+            row_id = _record(row).get("id")
+            if isinstance(row_id, str):
+                if row_id in seen:
+                    continue
+                seen.add(row_id)
+            rows.append(row)
         if len(page) < _WAIT_PAGE:
             return rows
+        lowest = _lowest_hid(page)
+        # A full page with no hid to go on, or all at the hid it started from, cannot be
+        # followed: the rest of the history would be skipped or read forever.
+        if lowest is None or lowest == below:
+            raise _WaitUnconfirmedError(
+                f"Galaxy answered the datasets of history '{history_id}' in pages that cannot "
+                f"be followed by hid, so no state was read from them. {_WAIT_UNCONFIRMED}"
+            )
+        below = lowest
 
 
 def _wait_read(

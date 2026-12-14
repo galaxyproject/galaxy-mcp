@@ -49,7 +49,40 @@ describe("wait_for_datasets", () => {
     const { ctx, asked } = history(page(0, 1000, "ok"), page(1000, 2, "running"));
     const out = await waitForDatasets({ historyId: HISTORY, timeoutSeconds: 1 }, ctx);
     expect(out).toMatchObject({ done: false, processing: 2 });
-    expect(asked.map((a) => (a.query as { offset: number }).offset)).toEqual([0, 1000]);
+    // The second page is the hids at or below the lowest of the first.
+    expect(asked.map((a) => (a.query as { qv: string[] }).qv)).toEqual([
+      ["false", "dataset"],
+      ["false", "dataset", "0"],
+    ]);
+    expect(asked.map((a) => (a.query as { q: string[] }).q.at(-1))).toEqual(["history_content_type", "hid-le"]);
+  });
+
+  it("moves nothing over a page boundary when a dataset is deleted between pages", async () => {
+    // A history of 1001 datasets, only the oldest running; the newest is deleted after the
+    // first page is read. Paging by offset would then skip the running one.
+    const rows = Array.from({ length: 1001 }, (_, k) => dataset(`e${1001 - k}`, 1001 - k, k === 1000 ? "running" : "ok"));
+    let reads = 0;
+    const client = mockClient({
+      GET: (_path, init) => {
+        const query = init.params.query as { q: string[]; qv: string[]; limit: number; offset?: number };
+        const at = query.q.indexOf("hid-le");
+        const shown = at === -1 ? rows : rows.filter((row) => row.hid <= Number(query.qv[at]));
+        const start = query.offset ?? 0;
+        const page = shown.slice(start, start + query.limit);
+        if (reads++ === 0) rows.shift();
+        return { data: page, response: { status: 200 } };
+      },
+    });
+    const out = await waitForDatasets({ historyId: HISTORY, timeoutSeconds: 1 }, { client, poll: DEFAULT_POLL } as GalaxyContext);
+    expect(out).toMatchObject({ processing: 1, items: [{ id: "e1", hid: 1, name: "data 1", state: "running" }] });
+  });
+
+  it("leaves the states unconfirmed when its pages cannot be followed by hid", async () => {
+    // A thousand rows on one hid: the next page would start where this one did.
+    const { ctx } = history(Array.from({ length: 1000 }, (_, k) => dataset(`e${k}`, 5, "ok")));
+    const err = await settle(waitForDatasets({ historyId: HISTORY }, ctx)).catch((e) => e);
+    expect(err).toBeInstanceOf(GalaxyConnectionError);
+    expect(err.message).toMatch(/cannot be followed by hid.*states are unconfirmed/);
   });
 
   it("reads named datasets alone, by id", async () => {
@@ -86,7 +119,6 @@ describe("wait_for_datasets", () => {
         v: "dev",
         order: "hid-dsc",
         limit: 1000,
-        offset: 0,
         keys: "id,hid,name,state,deleted",
         q: ["deleted", "history_content_type"],
         qv: ["false", "dataset"],
