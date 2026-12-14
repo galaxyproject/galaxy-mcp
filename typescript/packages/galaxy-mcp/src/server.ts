@@ -214,11 +214,17 @@ export function buildServer(
 ): McpServer {
   const galaxies = readGalaxies(given, { defaultServer, serverParameter });
   const serverParam = galaxies.named ? serverShape(galaxies) : {};
-  /** The Galaxy one call goes to, or the sentence that refuses it. */
-  const galaxyFor = (tool: string, readOnly: boolean, args: Record<string, unknown>) => {
+  /**
+   * The Galaxy one call goes to, or the sentence that refuses it. Its context stops when the
+   * client cancels the call, as well as when its own signal does.
+   */
+  const galaxyFor = (tool: string, readOnly: boolean, args: Record<string, unknown>, cancelled: AbortSignal) => {
     const named = args[SERVER_PARAMETER];
     const picked = pickServer(galaxies, { tool, readOnly, ...(typeof named === "string" && { server: named }) });
-    return "error" in picked ? picked : { server: picked.server, ctx: galaxies.contexts.get(picked.server)! };
+    if ("error" in picked) return picked;
+    const ctx = galaxies.contexts.get(picked.server)!;
+    const signal = ctx.signal ? AbortSignal.any([ctx.signal, cancelled]) : cancelled;
+    return { server: picked.server, ctx: { ...ctx, signal } };
   };
   /** Says which Galaxy answered, when there was a choice. */
   const from = <T extends object>(result: T, name: string): T =>
@@ -245,7 +251,7 @@ export function buildServer(
         annotations: annotations[op.name],
         ...(meta && { _meta: meta }),
       },
-      async (args: unknown) => {
+      async (args: unknown, { signal }) => {
         const input = toOperationInput(args as Record<string, unknown>, toInput);
         const localFiles = localFileTools[op.name];
         if (!allowLocalFiles && localFiles?.uses(input as Record<string, unknown>)) {
@@ -254,7 +260,7 @@ export function buildServer(
         if (use === "none") {
           return toolResult(name, await runWithEnvelope(op as never, input as never, galaxies.contexts.values().next().value!));
         }
-        const galaxy = galaxyFor(name, use === "read", args as Record<string, unknown>);
+        const galaxy = galaxyFor(name, use === "read", args as Record<string, unknown>, signal);
         if ("error" in galaxy) return toolResult(name, { success: false, message: galaxy.error });
         // Started beside the read rather than after it; `also` settles its own failures.
         const added = extra.also?.(input as Record<string, unknown>, galaxy.ctx);
@@ -323,9 +329,9 @@ export function buildServer(
         annotations: annotationsFor({}),
         _meta: { ui: { resourceUri: datasetsCard.uri } },
       },
-      async (args) => {
+      async (args, { signal }) => {
         const { history_id, dataset_ids, caption } = args as { history_id: string; dataset_ids: string[]; caption?: string };
-        const galaxy = galaxyFor("show_datasets", true, args as Record<string, unknown>);
+        const galaxy = galaxyFor("show_datasets", true, args as Record<string, unknown>, signal);
         if ("error" in galaxy) return toolResult("show_datasets", { success: false, message: galaxy.error });
         try {
           const shown = await getSelectedDatasets({ historyId: history_id, datasetIds: dataset_ids }, galaxy.ctx);

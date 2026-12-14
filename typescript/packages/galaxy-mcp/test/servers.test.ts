@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createGalaxyContext, OUTPUT_BUDGET_BYTES, type GalaxyContext } from "@galaxyproject/galaxy-ops";
@@ -301,5 +301,38 @@ describe("a server over several Galaxies", () => {
     expect(() => buildServer({ "US East": galaxy("us", seen) })).toThrow(/not a usable server name/);
     expect(() => buildServer({ us: galaxy("us", seen) }, { defaultServer: "eu" })).toThrow(/is not one of: us/);
     expect(() => buildServer({})).toThrow(/at least one Galaxy/);
+  });
+});
+
+describe("a call the client cancels", () => {
+  it("asks Galaxy nothing more", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const seen: string[] = [];
+      const context = createGalaxyContext({
+        baseUrl: "https://us.example",
+        apiKey: "key-us",
+        serverVersion: "26.1",
+        fetchImpl: async (input) => {
+          seen.push((input as Request).url);
+          return Response.json([{ id: "d1", hid: 1, state: "running", accessible: true }]);
+        },
+      });
+      const client = await connect(context);
+      const cancel = new AbortController();
+      const call = client.callTool(
+        { name: "wait_for_datasets", arguments: { history_id: "0123456789abcdef" } },
+        undefined,
+        { signal: cancel.signal },
+      );
+      await vi.waitFor(() => expect(seen).toHaveLength(1));
+      cancel.abort();
+      await expect(call).rejects.toThrow();
+      // Well past the poll that would have read again.
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(seen).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
