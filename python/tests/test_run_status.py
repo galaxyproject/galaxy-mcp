@@ -382,6 +382,26 @@ class TestWorkflowRun:
         assert result.data["reason"] == "when not boolean: Type is: str"
 
     @responses.activate
+    def test_a_long_reason_is_cut_at_800_characters(self):
+        details = "x" * 780 + "\U0001f600" * 30
+        add(
+            f"invocations/{INVOCATION}",
+            self.invocation(
+                "failed", messages=[{"reason": "when_not_boolean", "details": details}]
+            ),
+        )
+        add("workflows/w0001", {"name": "RNA-seq QC"})
+        add(
+            f"invocations/{INVOCATION}/jobs_summary",
+            {"id": INVOCATION, "populated_state": "failed", "states": {}},
+        )
+
+        reason = get_run_status_fn(invocation_id=INVOCATION).data["reason"]
+
+        assert len(reason) == 800
+        assert reason.endswith("\U0001f600" * 2)
+
+    @responses.activate
     def test_cancelling_is_still_running(self):
         add(f"invocations/{INVOCATION}", self.invocation("cancelling"))
         add("workflows/w0001", {"name": "RNA-seq QC"})

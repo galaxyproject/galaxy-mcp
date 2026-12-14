@@ -246,6 +246,19 @@ describe("get_run_status", () => {
     expect((await getRunStatus({ invocationId: INVOCATION }, ctx)).state).toBe("queued");
   });
 
+  it("cuts a long reason at 800 characters without splitting one", async () => {
+    const details = "x".repeat(780) + "\u{1f600}".repeat(30);
+    const { ctx } = galaxy({
+      [`/api/invocations/${INVOCATION}`]: {
+        data: { id: INVOCATION, state: "failed", workflow_id: "w0001", messages: [{ reason: "when_not_boolean", details }] },
+      },
+      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { id: INVOCATION, populated_state: "failed", states: {} } },
+    });
+    const reason = (await getRunStatus({ invocationId: INVOCATION }, ctx)).reason!;
+    expect(Array.from(reason)).toHaveLength(800);
+    expect(reason.endsWith("\u{1f600}".repeat(2))).toBe(true);
+  });
+
   it("says where the right id comes from when no invocation has this one", async () => {
     const { ctx, asked } = galaxy({ [`/api/invocations/${INVOCATION}`]: { status: 404 } });
     const err = await getRunStatus({ invocationId: INVOCATION }, ctx).catch((e) => e);

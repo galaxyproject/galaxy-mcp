@@ -4807,6 +4807,35 @@ def run_status_cases(add: AddCase) -> None:
         ],
     )
 
+    add(
+        "get_run_status",
+        "workflow_failed_long_reason",
+        "a reason longer than 800 characters is cut at 800 as Python counts them, with no "
+        "half of a character left at the end",
+        {"invocation_id": RUN_INVOCATION},
+        lambda: get_run_status_fn(invocation_id=RUN_INVOCATION),
+        [
+            route(
+                f"/api/invocations/{RUN_INVOCATION}",
+                run_invocation(
+                    "failed",
+                    messages=[
+                        {
+                            "reason": "when_not_boolean",
+                            "workflow_step_id": 2,
+                            "details": "Type is: " + "\U0001f600" * 800,
+                        }
+                    ],
+                ),
+            ),
+            route("/api/workflows/w0000001", {"id": "w0000001", "name": "RNA-seq QC"}),
+            route(
+                f"/api/invocations/{RUN_INVOCATION}/jobs_summary",
+                summary(RUN_INVOCATION, {"ok": 1}),
+            ),
+        ],
+    )
+
 
 NO_SUCH_RUN = '{"err_msg": "Object not found", "err_code": 404001}'
 
