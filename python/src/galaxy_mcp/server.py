@@ -4394,9 +4394,9 @@ def _invocation_outcome(state: str | None, job_states: dict[str, int]) -> str | 
     """What an invocation amounts to once its jobs are counted.
 
     Galaxy's `state` describes scheduling: 26.x says `completed` for a run whose jobs
-    failed. `failing` while a job failed and others still move, `failed` once all settled
-    with a failure, `cancelled` for a stop someone asked for, `completed` when jobs came
-    back ok, and Galaxy's own state otherwise.
+    failed. `failing` while a job (or the scheduling itself) failed and other jobs still
+    move, `failed` once all settled with a failure, `cancelled` for a stop someone asked
+    for, `completed` when jobs came back ok, and Galaxy's own state otherwise.
 
     A paused job does not move until someone resumes it. Galaxy pauses the jobs downstream
     of a failed one, so a failure with paused jobs behind it is `failed`; paused jobs
@@ -4408,7 +4408,7 @@ def _invocation_outcome(state: str | None, job_states: dict[str, int]) -> str | 
         n for s, n in job_states.items() if n and s != "paused" and s not in _JOB_SETTLED_STATES
     )
     if (state or "") not in _SCHEDULING_DONE or active:
-        return "failing" if failed else state
+        return "failing" if failed or state == "failed" else state
     if state == "cancelled":
         return "cancelled"
     if failed or state == "failed":

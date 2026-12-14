@@ -1244,6 +1244,8 @@ class TestInvocationOutcome:
         [
             ("completed", {"ok": 3, "error": 1}, "failed"),
             ("scheduled", {"error": 1, "running": 2}, "failing"),
+            ("failed", {"running": 1}, "failing"),
+            ("failed", {"ok": 1}, "failed"),
             ("scheduled", {"ok": 2, "error": 1, "paused": 3}, "failed"),
             ("scheduled", {"ok": 2, "paused": 1}, "scheduled"),
             ("scheduled", {"ok": 2, "skipped": 1}, "completed"),

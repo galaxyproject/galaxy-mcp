@@ -83,7 +83,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `get_invocations` given an invocation id adds `job_states` and `outcome` (`failing`,
   `failed`, `cancelled`, `completed`), read from its jobs summary with one more request:
   Galaxy's `state` describes scheduling and reports `completed` for a run whose jobs
-  failed. Listings are unchanged.
+  failed. An invocation that failed while some of its jobs still run is `failing` until they
+  settle. Listings are unchanged.
 - `invoke_workflow(version=...)` runs a specific stored version of the workflow instead of the
   latest. Versions are numbered from 0, oldest first, which is the `version` that
   `get_workflow_details` reports and accepts. The input preflight reads that version's slots

@@ -18,7 +18,8 @@ const counted = (jobStates: JobStates, wanted: (state: string) => boolean) =>
   Object.entries(jobStates).reduce((sum, [state, n]) => (n && wanted(state) ? sum + n : sum), 0);
 
 /**
- * The outcome `state` amounts to: `failing` while a job has failed and others still move,
+ * The outcome `state` amounts to: `failing` while a job (or the scheduling itself) has failed
+ * and other jobs still move,
  * `failed` once everything settled with a failure, `cancelled` for a stop someone asked for,
  * `completed` when every job came back ok, and Galaxy's own state otherwise.
  *
@@ -34,7 +35,7 @@ export function invocationOutcome(state: string | undefined, jobStates: JobState
     (s) => s !== "paused" && !(JOB_SETTLED_STATES as readonly string[]).includes(s),
   );
   if (!SCHEDULING_DONE.has(state ?? "") || active) {
-    return failed ? "failing" : state;
+    return failed || state === "failed" ? "failing" : state;
   }
   if (state === "cancelled") return "cancelled";
   if (failed || state === "failed") return "failed";

@@ -6,6 +6,11 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `get_invocations`: a failed invocation with jobs still running is `failing`
+
+Given an invocation id, `outcome` is now `failing`, not `failed`, while an invocation Galaxy
+marks failed still has jobs running; it becomes `failed` once they settle.
+
 ### galaxy-mcp can serve several Galaxies
 
 `buildServer` takes one Galaxy context as before, or several under names. Over several, every
