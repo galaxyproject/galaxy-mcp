@@ -217,6 +217,27 @@ describe("get_run_status", () => {
     expect(out.reason).toMatch(/^This run has more than 20 sub-workflows/);
   });
 
+  it("keeps a failure beside more sub-workflows than it reads failing, not settled", async () => {
+    const subs = Array.from({ length: 21 }, (_, n) => "5e" + n.toString(16).padStart(14, "0"));
+    const steps = subs.map((sub) => ({ subworkflow_invocation_id: sub }));
+    const { ctx } = galaxy({
+      [`/api/invocations/${INVOCATION}`]: { data: { id: INVOCATION, state: "scheduled", workflow_id: "w0001", steps } },
+      [`/api/invocations/${INVOCATION}/jobs_summary`]: {
+        data: { id: INVOCATION, populated_state: "ok", states: { error: 1 } },
+      },
+      ...Object.fromEntries(
+        subs.flatMap((sub) => [
+          [`/api/invocations/${sub}`, { data: { id: sub, state: "scheduled" } }],
+          [`/api/invocations/${sub}/jobs_summary`, { data: { id: sub, populated_state: "ok", states: { ok: 1 } } }],
+        ]),
+      ),
+    });
+    const version = { version: { raw: "25.0", major: 25, minor: 0 }, source: "server" } as const;
+    const out = await getRunStatus({ invocationId: INVOCATION }, { ...ctx, galaxyVersion: async () => version } as GalaxyContext);
+    // The 21st sub-workflow is not read, and its jobs may still run.
+    expect(out.state).toBe("failing");
+  });
+
   it("does not call a scheduling invocation completed", async () => {
     const { ctx } = galaxy({
       [`/api/invocations/${INVOCATION}`]: { data: { id: INVOCATION, state: "ready", workflow_id: "w0001" } },

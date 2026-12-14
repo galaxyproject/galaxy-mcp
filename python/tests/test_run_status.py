@@ -331,6 +331,27 @@ class TestWorkflowRun:
         assert result.data["reason"].startswith("This run has more than 20 sub-workflows")
 
     @responses.activate
+    def test_a_failure_beside_more_sub_workflows_than_are_read_is_still_failing(self):
+        subs = [f"5e{n:014x}" for n in range(21)]
+        steps = [{"subworkflow_invocation_id": sub} for sub in subs]
+        add(f"invocations/{INVOCATION}", self.invocation("scheduled", steps=steps))
+        add("workflows/w0001", {"name": "RNA-seq QC"})
+        add(
+            f"invocations/{INVOCATION}/jobs_summary",
+            {"id": INVOCATION, "populated_state": "ok", "states": {"error": 1}},
+        )
+        add("version", {"version_major": "25.0", "version_minor": "1"})
+        for sub in subs:
+            add(f"invocations/{sub}", {"id": sub, "state": "scheduled"})
+            add(
+                f"invocations/{sub}/jobs_summary",
+                {"id": sub, "populated_state": "ok", "states": {"ok": 1}},
+            )
+
+        # The 21st sub-workflow is not read, and its jobs may still run.
+        assert get_run_status_fn(invocation_id=INVOCATION).data["state"] == "failing"
+
+    @responses.activate
     def test_scheduling_alone_is_not_completion(self):
         add(f"invocations/{INVOCATION}", self.invocation("ready"))
         add("workflows/w0001", {"name": "RNA-seq QC"})

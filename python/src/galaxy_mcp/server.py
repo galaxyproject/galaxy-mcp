@@ -4809,8 +4809,8 @@ def _read_invocation(connection: dict[str, Any], run: dict[str, Any], invocation
         run["state"] = outcome
     else:
         run["state"] = _jobs_state(states, run["job_counts"], populated)
-    # A failure stands, but jobs a later check may count can still run, so it is not settled.
-    if uncounted == "version" and run["state"] == "failed":
+    # A failure stands, but jobs that were not counted may still run, so it is not settled.
+    if uncounted and run["state"] == "failed":
         run["state"] = "failing"
     if uncounted and run["state"] in ("completed", "empty"):
         run["state"] = "unknown"

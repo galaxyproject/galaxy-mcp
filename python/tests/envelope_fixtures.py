@@ -4771,6 +4771,42 @@ def run_status_cases(add: AddCase) -> None:
         ],
     )
 
+    subs = [f"5e{n:014x}" for n in range(21)]
+    add(
+        "get_run_status",
+        "workflow_failure_beside_too_many_subworkflows",
+        "Galaxy 25.0, a failed job and more sub-workflows than are read: the unread ones' jobs "
+        "may still run, so failing, not failed",
+        {"invocation_id": RUN_INVOCATION},
+        lambda: get_run_status_fn(invocation_id=RUN_INVOCATION),
+        [
+            route("/api/version", {"version_major": "25.0", "version_minor": "1"}),
+            route(
+                f"/api/invocations/{RUN_INVOCATION}",
+                run_invocation(
+                    "scheduled",
+                    steps=[
+                        {"id": f"s{n:07x}", "subworkflow_invocation_id": i}
+                        for n, i in enumerate(subs)
+                    ],
+                ),
+            ),
+            route("/api/workflows/w0000001", {"id": "w0000001", "name": "RNA-seq QC"}),
+            route(
+                f"/api/invocations/{RUN_INVOCATION}/jobs_summary",
+                summary(RUN_INVOCATION, {"error": 1}),
+            ),
+        ]
+        + [
+            r
+            for i in subs[:20]
+            for r in (
+                route(f"/api/invocations/{i}", {**run_invocation("scheduled"), "id": i}),
+                route(f"/api/invocations/{i}/jobs_summary", summary(i, {"ok": 1})),
+            )
+        ],
+    )
+
 
 NO_SUCH_RUN = '{"err_msg": "Object not found", "err_code": 404001}'
 
