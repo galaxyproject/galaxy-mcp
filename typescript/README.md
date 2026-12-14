@@ -122,7 +122,7 @@ galaxy-cli run_tool --help
 | `--profile <name>` | planemo profile name from `~/.planemo.yml` |
 | `--format <fmt>` | Output format: `table` (default), `json`, or `text` |
 | `--quiet` | Suppress the status/summary line on stderr |
-| `--timeout <ms>` | Poll timeout for blocking operations (e.g. `run_tool`) |
+| `--timeout <ms>` | Poll limit for blocking operations; no operation reads it today |
 
 ### How command arguments work
 
@@ -185,8 +185,10 @@ $CLI upload_file ./reads.fastq.gz --history-id <historyId>
 $CLI search_tools_by_name "quality control fastq"
 $CLI get_tool_input_template toolshed.g2.bx.psu.edu/repos/devteam/fastqc/fastqc/0.74
 
-# Run a tool and wait for it to finish (10 min timeout)
-$CLI --timeout 600000 run_tool cat1 <historyId> --inputs @inputs.json
+# Run a tool; it returns once Galaxy accepts the jobs. Then follow the run and its outputs
+$CLI run_tool cat1 <historyId> --inputs @inputs.json
+$CLI get_run_status --job-ids <jobId>
+$CLI wait_for_datasets <historyId> --dataset-ids <datasetId>
 
 # Workflows: see the expected inputs, then invoke
 $CLI get_workflow_input_template <workflowId>
@@ -394,7 +396,7 @@ exit code comes from (see [Output and exit codes](#output-and-exit-codes)). A Ty
 | `get_tool_citations` | Citations for a tool by id |
 | `get_tool_run_examples` | Test-data examples (inputs/outputs) for a tool |
 | `get_tool_input_template` | A ready-to-fill inputs skeleton for a tool (call before `run_tool`) |
-| `run_tool` *(write)* | Run a tool and wait until its jobs reach a terminal state |
+| `run_tool` *(write)* | Run a tool; returns the jobs once Galaxy accepts them -- follow them with `get_run_status` |
 | `recommend_biocontainer` | Resolve a verified `quay.io/biocontainers` image for a set of conda packages -- how to pick the `container` for `create_user_tool` instead of guessing one |
 
 `recommend_biocontainer` asks quay.io, which is the second host besides Galaxy these operations
