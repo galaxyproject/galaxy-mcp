@@ -78,6 +78,15 @@ describe("wait_for_datasets", () => {
     expect(out).toMatchObject({ processing: 1, items: [{ id: "e1", hid: 1, name: "data 1", state: "running" }] });
   });
 
+  it("pages past a dataset without a hid", async () => {
+    // Galaxy answers a null hid as -1; the next page starts at the lowest real hid.
+    const first = [dataset("n", -1, "ok"), ...Array.from({ length: 999 }, (_, k) => dataset(`e${1000 - k}`, 1000 - k, "ok"))];
+    const { ctx, asked } = history(first, [dataset("e2", 2, "ok"), dataset("e1", 1, "running")]);
+    const out = await waitForDatasets({ historyId: HISTORY, timeoutSeconds: 1 }, ctx);
+    expect(out).toMatchObject({ processing: 1 });
+    expect((asked[1]!.query as { qv: string[] }).qv.at(-1)).toBe("2");
+  });
+
   it("leaves the states unconfirmed when its pages cannot be followed by hid", async () => {
     // A thousand rows on one hid: the next page would start where this one did.
     const { ctx } = history(Array.from({ length: 1000 }, (_, k) => dataset(`e${k}`, 5, "ok")));

@@ -224,6 +224,19 @@ def test_a_dataset_deleted_between_pages_moves_nothing_over_the_boundary(clock):
 
 
 @responses.activate
+def test_a_dataset_without_a_hid_does_not_end_the_paging(clock):
+    # Galaxy answers a null hid as -1; the next page starts at the lowest real hid.
+    contents(dataset("n", -1, "ok"), *(dataset(f"e{hid}", hid, "ok") for hid in range(1000, 1, -1)))
+    contents(dataset("e2", 2, "ok"), dataset("e1", 1, "running"))
+
+    result = wait(HISTORY, timeout_seconds=1)
+
+    assert result.data["processing"] == 1
+    second = parse_qs(urlsplit(responses.calls[1].request.url).query)
+    assert second["qv"][-1] == "2"
+
+
+@responses.activate
 def test_pages_that_cannot_be_followed_by_hid_leave_the_states_unconfirmed(clock):
     # A thousand rows on one hid: the next page would start where this one did.
     contents(*(dataset(f"e{k}", 5, "ok") for k in range(1000)))

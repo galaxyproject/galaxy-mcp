@@ -160,9 +160,10 @@ async function readNamed(ctx: GalaxyContext, historyId: string, ids: string[], s
   return rows;
 }
 
+/** A row's hid to page by, leaving out the -1 Galaxy answers for a dataset with no hid, which no later page would hold. */
 const hidOf = (row: unknown): number | null => {
   const hid = (row as { hid?: unknown } | null)?.hid;
-  return typeof hid === "number" && Number.isInteger(hid) ? hid : null;
+  return typeof hid === "number" && Number.isInteger(hid) && hid !== -1 ? hid : null;
 };
 
 /**

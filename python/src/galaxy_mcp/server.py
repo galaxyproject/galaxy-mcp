@@ -5031,14 +5031,13 @@ def _check_dataset_id(value: str) -> None:
 
 
 def _lowest_hid(page: list[Any]) -> int | None:
-    hids = [
-        row["hid"]
-        for row in page
-        if isinstance(row, dict)
-        and isinstance(row.get("hid"), int)
-        and not isinstance(row["hid"], bool)
-    ]
-    return min(hids) if hids else None
+    """The lowest hid on a page, leaving out the -1 Galaxy answers for a dataset with no hid
+    (HDASerializer), which no later page would hold."""
+    hids = [_record(row).get("hid") for row in page]
+    return min(
+        (hid for hid in hids if isinstance(hid, int) and not isinstance(hid, bool) and hid != -1),
+        default=None,
+    )
 
 
 async def _wait_read_history(gi: GalaxyInstance, history_id: str) -> list[Any]:
