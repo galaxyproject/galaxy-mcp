@@ -4890,55 +4890,72 @@ _IDS_PER_READ = 50
 _WAIT_UNCONFIRMED = "Their states are unconfirmed; call wait_for_datasets again."
 
 
-def _wait_get(gi: GalaxyInstance, history_id: str, params: dict[str, Any], deadline: float) -> Any:
-    """One GET of a history's contents, in a worker thread, failing as bioblend's _get does,
-    but bounded by the wait's `deadline` (time.monotonic): the client lock (_gi_lock) is
-    waited on only until then, the request times out then, and nothing is sent once the wait
-    is over or cancelled -- None then."""
-    if not _gi_lock.acquire(timeout=max(deadline - time.monotonic(), 0)):
-        return None
-    try:
-        anyio.from_thread.check_cancelled()
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return None
-        url = gi.histories._make_url(history_id, contents=True)
+class _WaitOutOfTimeError(Exception):
+    """The wait's deadline came before a read could be sent."""
+
+
+def _wait_get(
+    gi: GalaxyInstance,
+    history_id: str,
+    params: dict[str, Any],
+    deadline: float,
+    refusals: dict[int, str],
+) -> Any:
+    """One GET of a history's contents (see _state_read), in a worker thread, failing as
+    bioblend's _get does. Only the copy of bioblend's headers is made under the lock that
+    guards them (_gi_lock), so a read still out holds no lock; the request times out at the
+    wait's `deadline` (time.monotonic), and nothing is sent once the wait is over or
+    cancelled."""
+    with _gi_lock:
+        headers = dict(gi.json_headers)
+    anyio.from_thread.check_cancelled()
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise _WaitOutOfTimeError
+
+    def read() -> Any:
+        # The request carries the API key, so a redirect is refused rather than followed.
         try:
-            # The class's own method: the instance's waits on the lock already held here.
-            r = type(gi).make_get_request(gi, url, params=params, timeout=remaining)
+            r = requests.get(
+                f"{gi.url}/histories/{history_id}/contents",
+                params=params,
+                headers=headers,
+                timeout=remaining,
+                verify=gi.verify,
+                allow_redirects=False,
+            )
         except requests.exceptions.ConnectionError as e:
             raise bioblend.ConnectionError(f"{e}, 0 attempts left") from e
-    finally:
-        _gi_lock.release()
-    if r.status_code != 200:
-        msg = f"GET: error {r.status_code}: {r.content!r}"
-    elif not r.content:
-        msg = "GET: empty response"
-    else:
-        try:
-            return r.json()
-        except ValueError:
-            msg = f"GET: invalid JSON : {r.content!r}"
-    raise bioblend.ConnectionError(
-        f"{msg}, 0 attempts left", body=r.text, status_code=r.status_code
-    )
+        if r.status_code != 200:
+            msg = f"GET: error {r.status_code}: {r.content!r}"
+        elif not r.content:
+            msg = "GET: empty response"
+        else:
+            try:
+                return r.json()
+            except ValueError:
+                msg = f"GET: invalid JSON : {r.content!r}"
+        raise bioblend.ConnectionError(
+            f"{msg}, 0 attempts left", body=r.text, status_code=r.status_code
+        )
+
+    return _state_read(read, "Wait for datasets", _WAIT_UNCONFIRMED, refusals)
 
 
 async def _wait_rows(
-    gi: GalaxyInstance, history_id: str, params: dict[str, Any], refusals: dict[int, str]
+    gi: GalaxyInstance,
+    history_id: str,
+    params: dict[str, Any],
+    deadline: float,
+    refusals: dict[int, str],
 ) -> list[Any]:
-    """One read of a history's contents (see _state_read), made in a worker thread: its rows,
+    """One read of a history's contents (_wait_get), made in a worker thread: its rows,
     refused unless they are a list. A wait cancelled while the read is out leaves it behind,
-    unread, and the read ends by the wait's deadline (_wait_get)."""
-    deadline = time.monotonic() + anyio.current_effective_deadline() - anyio.current_time()
-    read = partial(_wait_get, gi, history_id, params, deadline)
+    unread."""
     rows = await anyio.to_thread.run_sync(
-        partial(_state_read, read, "Wait for datasets", _WAIT_UNCONFIRMED, refusals),
+        partial(_wait_get, gi, history_id, params, deadline, refusals),
         abandon_on_cancel=True,
     )
-    if rows is None:
-        # Out of time before it was sent: the wait's deadline, already reached, ends it.
-        await anyio.sleep_forever()
     if not isinstance(rows, list):
         raise ValueError(
             f"Galaxy answered the read of the datasets of history '{history_id}' with something "
@@ -4948,7 +4965,7 @@ async def _wait_rows(
 
 
 async def _read_history_datasets(
-    gi: GalaxyInstance, history_id: str, ids: list[str], refusals: dict[int, str]
+    gi: GalaxyInstance, history_id: str, ids: list[str], deadline: float, refusals: dict[int, str]
 ) -> list[Any]:
     """A history's datasets with these ids, whatever the history's size, in one request per
     _IDS_PER_READ ids. An id that is not in the history does not come back; one Galaxy cannot
@@ -4962,7 +4979,7 @@ async def _read_history_datasets(
             "qv": [",".join(f"dataset-{dataset_id}" for dataset_id in batch)],
             "keys": ",".join(_WAIT_KEYS),
         }
-        rows += await _wait_rows(gi, history_id, params, refusals)
+        rows += await _wait_rows(gi, history_id, params, deadline, refusals)
     return rows
 
 
@@ -4977,7 +4994,7 @@ def _lowest_hid(page: list[Any]) -> int | None:
 
 
 async def _wait_read_history(
-    gi: GalaxyInstance, history_id: str, refusals: dict[int, str]
+    gi: GalaxyInstance, history_id: str, deadline: float, refusals: dict[int, str]
 ) -> list[Any]:
     """Every page of the history's datasets, newest first.
 
@@ -5001,7 +5018,7 @@ async def _wait_read_history(
             "q": q,
             "qv": qv,
         }
-        page = await _wait_rows(gi, history_id, params, refusals)
+        page = await _wait_rows(gi, history_id, params, deadline, refusals)
         for row in page:
             row_id = _record(row).get("id")
             if isinstance(row_id, str):
@@ -5023,7 +5040,7 @@ async def _wait_read_history(
 
 
 async def _wait_read(
-    gi: GalaxyInstance, history_id: str, ids: list[str] | None
+    gi: GalaxyInstance, history_id: str, ids: list[str] | None, deadline: float
 ) -> list[dict[str, Any]]:
     """Without ids, the history's non-deleted datasets, newest first, page by page: the one
     read that has to find what is processing. With ids, those datasets alone. Each as
@@ -5034,14 +5051,16 @@ async def _wait_read(
     explicit `accessible: true` counts as access, as show_datasets has it."""
     no_history = f"Galaxy has no history with id '{history_id}'. Take the id from get_histories."
     if ids is None:
-        rows = await _wait_read_history(gi, history_id, {400: no_history, 404: no_history})
+        rows = await _wait_read_history(
+            gi, history_id, deadline, {400: no_history, 404: no_history}
+        )
     else:
         not_decodable = (
             f"Galaxy could not decode history_id '{history_id}' or one of dataset_ids. Take the "
             "history's id from get_histories and each dataset's id from get_history_contents."
         )
         rows = await _read_history_datasets(
-            gi, history_id, ids, {400: not_decodable, 404: no_history}
+            gi, history_id, ids, deadline, {400: not_decodable, 404: no_history}
         )
     datasets = []
     for value in rows:
@@ -5180,10 +5199,15 @@ async def wait_for_datasets(
     # Galaxy decodes an id in either case and answers in lowercase: each id once, as answered.
     wanted = None if dataset_ids is None else list(dict.fromkeys(i.lower() for i in dataset_ids))
     summary = None
+    timed_out = False
     # A read still out at the timeout is left behind: the last complete one stands.
     with anyio.move_on_after(timeout_seconds) as waiting:
         while True:
-            datasets = await _wait_read(gi, history_id, wanted)
+            try:
+                datasets = await _wait_read(gi, history_id, wanted, started + timeout_seconds)
+            except _WaitOutOfTimeError:
+                timed_out = True
+                break
             if wanted is None:
                 wanted = [d["id"] for d in datasets if _wait_pending(d["state"])]
             elapsed = time.monotonic() - started
@@ -5196,7 +5220,7 @@ async def wait_for_datasets(
             f"Galaxy did not answer for every dataset within {timeout_seconds}s. "
             f"{_WAIT_UNCONFIRMED}"
         )
-    if waiting.cancelled_caught:
+    if waiting.cancelled_caught or timed_out:
         summary["waited_seconds"] = timeout_seconds
     return GalaxyResult(
         data=summary,

@@ -49,13 +49,6 @@ def clock(monkeypatch):
     return slept
 
 
-def finish_the_read_left_behind():
-    """Wait out a read the wait left behind, which holds the client lock, so it is not
-    counted in the next test's calls."""
-    with server._gi_lock:
-        pass
-
-
 def dataset(dataset_id, hid, state):
     return {"id": dataset_id, "hid": hid, "name": f"data {hid}", "state": state, "accessible": True}
 
@@ -110,37 +103,73 @@ def test_keeps_one_galaxy_for_the_whole_wait(monkeypatch, clock):
     assert all(call.request.url.startswith(BASE) for call in responses.calls)
 
 
-@responses.activate
+def slow_page(request):
+    time.sleep(1.5)
+    return 200, {}, json.dumps([dataset("d1", 1, "ok")])
+
+
+# The slow reads below are left behind and finish after the test: each test has its own
+# mock, so they are not counted in the next test's calls.
+
+
 def test_a_first_read_that_outlasts_the_timeout_is_unconfirmed():
-    def slow_page(request):
-        time.sleep(1.5)
-        return 200, {}, json.dumps([dataset("d1", 1, "ok")])
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as mock:
+        mock.add_callback(responses.GET, CONTENTS, callback=slow_page)
+        started = time.monotonic()
 
-    responses.add_callback(responses.GET, CONTENTS, callback=slow_page)
-    started = time.monotonic()
-
-    with pytest.raises(ValueError, match="did not answer for every dataset within 1s"):
-        wait(HISTORY, timeout_seconds=1)
-    assert time.monotonic() - started < 1.4
-    finish_the_read_left_behind()
+        with pytest.raises(ValueError, match="did not answer for every dataset within 1s"):
+            wait(HISTORY, timeout_seconds=1)
+        assert time.monotonic() - started < 1.4
 
 
-@responses.activate
 def test_a_read_still_out_at_the_timeout_leaves_the_last_one(monkeypatch):
     monkeypatch.setattr(server, "_WAIT_POLL_SECONDS", 0.1)
-    contents(dataset("d1", 1, "running"))
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as mock:
+        mock.add(responses.GET, CONTENTS, json=[dataset("d1", 1, "running")])
+        mock.add_callback(responses.GET, CONTENTS, callback=slow_page)
 
-    def slow_page(request):
-        time.sleep(1.5)
-        return 200, {}, json.dumps([dataset("d1", 1, "ok")])
+        result = wait(HISTORY, timeout_seconds=1)
 
-    responses.add_callback(responses.GET, CONTENTS, callback=slow_page)
+        assert result.data["done"] is False
+        assert result.data["waited_seconds"] == 1
+
+
+def test_a_read_still_out_does_not_hold_up_another_galaxy_call():
+    gi = server._make_thread_safe(GalaxyInstance(url=BASE, key="test_key"))
+    galaxy_state["gi"] = gi
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as mock:
+        mock.add_callback(responses.GET, CONTENTS, callback=slow_page)
+        mock.add(responses.GET, f"{BASE}/api/version", json={"version_major": "26.0"})
+
+        with pytest.raises(ValueError, match="did not answer"):
+            wait(HISTORY, timeout_seconds=1)
+        # The read is still out for another half second; the next call does not wait on it.
+        started = time.monotonic()
+        gi.make_get_request(f"{BASE}/api/version")
+        assert time.monotonic() - started < 0.3
+
+
+@responses.activate
+def test_no_read_is_sent_after_the_deadline(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(server.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(server, "_WAIT_POLL_SECONDS", 0.05)
+
+    def first_read(request):
+        now[0] += 0.9
+        return 200, {}, json.dumps([dataset("d1", 1, "running")])
+
+    async def sleep(seconds):
+        now[0] += 0.2
+
+    monkeypatch.setattr(server.anyio, "sleep", sleep)
+    responses.add_callback(responses.GET, CONTENTS, callback=first_read)
 
     result = wait(HISTORY, timeout_seconds=1)
 
     assert result.data["done"] is False
     assert result.data["waited_seconds"] == 1
-    finish_the_read_left_behind()
+    assert len(responses.calls) == 1
 
 
 @responses.activate
@@ -169,7 +198,7 @@ def test_reads_through_the_client_lock_wrapper():
 
 
 @responses.activate
-def test_a_wait_gives_up_on_a_client_lock_held_past_its_timeout():
+def test_a_read_that_waits_on_the_client_lock_past_the_timeout_is_not_sent():
     galaxy_state["gi"] = server._make_thread_safe(GalaxyInstance(url=BASE, key="test_key"))
     contents(dataset("d1", 1, "ok"))
     started = time.monotonic()
@@ -177,7 +206,7 @@ def test_a_wait_gives_up_on_a_client_lock_held_past_its_timeout():
     with server._gi_lock, pytest.raises(ValueError, match="did not answer"):
         wait(HISTORY, timeout_seconds=1)
     assert time.monotonic() - started < 1.4
-    # Nor does the read send once the lock is free.
+    # Nor once the lock is free.
     time.sleep(0.3)
     assert len(responses.calls) == 0
 
