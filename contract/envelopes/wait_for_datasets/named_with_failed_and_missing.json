@@ -32,7 +32,7 @@
     ]
   },
   "success": true,
-  "message": "Nothing is still processing, but 1 dataset(s) failed, are paused or were discarded. 1 dataset(s) finished but are empty. 1 dataset(s) are deferred and not ready. Their states are in items. 1 requested id(s) were not found in this history. Inspect them with get_job_details before continuing.",
+  "message": "Nothing is still processing, but 1 dataset(s) failed, are paused or were discarded. 1 dataset(s) finished but are empty. 1 dataset(s) are deferred and not ready. Their states are in items. 1 requested id(s) were not found in this history, or are not accessible to you. Inspect them with get_job_details before continuing.",
   "count": null,
   "pagination": null
 }

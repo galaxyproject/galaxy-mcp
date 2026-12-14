@@ -7,7 +7,7 @@ import { GalaxyConnectionError, GalaxyNotFoundError, GalaxyValidationError } fro
 
 const HISTORY = "0123456789abcdef";
 
-const dataset = (id: string, hid: number, state: string) => ({ id, hid, name: `data ${hid}`, state });
+const dataset = (id: string, hid: number, state: string) => ({ id, hid, name: `data ${hid}`, state, accessible: true });
 
 /** A history whose contents answer with each reply in turn, the last one for good. */
 function history(...replies: ({ status: number } | { data: unknown } | ReturnType<typeof dataset>[])[]) {
@@ -92,7 +92,7 @@ describe("wait_for_datasets", () => {
     expect(asked).toEqual([
       {
         path: "/api/histories/{history_id}/contents",
-        query: { v: "dev", q: ["type_id-in"], qv: ["dataset-e0,dataset-e1"], keys: "id,hid,name,state,deleted" },
+        query: { v: "dev", q: ["type_id-in"], qv: ["dataset-e0,dataset-e1"], keys: "id,hid,name,state,deleted,accessible" },
       },
     ]);
   });
@@ -119,7 +119,7 @@ describe("wait_for_datasets", () => {
         v: "dev",
         order: "hid-dsc",
         limit: 1000,
-        keys: "id,hid,name,state,deleted",
+        keys: "id,hid,name,state,deleted,accessible",
         q: ["deleted", "history_content_type"],
         qv: ["false", "dataset"],
       },
@@ -151,7 +151,7 @@ describe("wait_for_datasets", () => {
     const out = await settle(waitForDatasets({ historyId: HISTORY, timeoutSeconds: 7 }, ctx));
     expect(out.done).toBe(false);
     expect(out.waited_seconds).toBe(6);
-    expect(out.items).toEqual([dataset("d1", 1, "running")]);
+    expect(out.items).toEqual([{ id: "d1", hid: 1, name: "data 1", state: "running" }]);
   });
 
   it("says when items hold only the first states", async () => {
@@ -167,6 +167,15 @@ describe("wait_for_datasets", () => {
     const out = await settle(waitForDatasets({ historyId: HISTORY, datasetIds: ["d1", "d2", "d3", "d9"] }, ctx));
     expect(out).toMatchObject({ ready: 1, failed: 1, deferred: 1, missing: ["d9"] });
     expect(out.items.map((item) => item.id)).toEqual(["d2", "d3"]);
+  });
+
+  it("does not call a dataset the caller cannot access ready, or wait for it", async () => {
+    // Galaxy's inaccessible view: the state is there, the data is not the caller's to use.
+    const { ctx } = history([dataset("d1", 1, "ok"), { ...dataset("d2", 2, "ok"), accessible: false }]);
+    const out = await waitForDatasets({ historyId: HISTORY, datasetIds: ["d1", "d2"] }, ctx);
+    expect(out).toMatchObject({ ready: 1, missing: ["d2"] });
+    const running = history([dataset("d1", 1, "ok"), { ...dataset("d2", 2, "running"), accessible: false }]);
+    expect((await waitForDatasets({ historyId: HISTORY }, running.ctx)).processing).toBe(0);
   });
 
   it.each([400, 404])("says Galaxy has no such history on a %i", async (status) => {

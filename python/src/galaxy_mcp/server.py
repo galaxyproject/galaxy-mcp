@@ -4946,7 +4946,7 @@ _WAIT_LISTED = 50
 _WAIT_MAX_IDS = 200
 
 
-_WAIT_KEYS = ("id", "hid", "name", "state", "deleted")
+_WAIT_KEYS = ("id", "hid", "name", "state", "deleted", "accessible")
 
 
 # Ids per contents request: 50 ids of 32 hex digits keep the request line well under the
@@ -5113,7 +5113,11 @@ def _wait_read(
 ) -> list[dict[str, Any]] | None:
     """Without ids, the history's non-deleted datasets, newest first, page by page: the one
     read that has to find what is processing. With ids, those datasets alone. Each as
-    {id, hid?, name?, state}; None when `deadline` passes before every answer is in."""
+    {id, hid?, name?, state}; None when `deadline` passes before every answer is in.
+
+    A dataset the caller cannot access is left out, as a deleted one is: Galaxy's
+    inaccessible view still gives its state, but nobody can use what it holds. Only an
+    explicit `accessible: true` counts as access, as show_datasets has it."""
     try:
         if ids is None:
             rows = _wait_read_history(gi, history_id, deadline)
@@ -5139,7 +5143,11 @@ def _wait_read(
     datasets = []
     for value in rows:
         value = _record(value)
-        if not isinstance(value.get("id"), str) or value.get("deleted") is True:
+        if (
+            not isinstance(value.get("id"), str)
+            or value.get("deleted") is True
+            or value.get("accessible") is not True
+        ):
             continue
         item: dict[str, Any] = {"id": value["id"]}
         hid = value.get("hid")
@@ -5176,7 +5184,10 @@ def _wait_summary(datasets: list[dict[str, Any]], wanted: list[str], waited: int
 def _wait_message(summary: dict[str, Any], everything: bool) -> str:
     missing = ""
     if summary["missing"]:
-        missing = f" {len(summary['missing'])} requested id(s) were not found in this history."
+        missing = (
+            f" {len(summary['missing'])} requested id(s) were not found in this history, or are "
+            "not accessible to you."
+        )
     if not summary["done"]:
         return (
             f"{summary['processing']} dataset(s) still processing after "
@@ -5239,8 +5250,8 @@ def wait_for_datasets(
         GalaxyResult with data.done (nothing is still processing), ready, processing, failed
         (datasets in error, failed_metadata, paused or discarded), empty (finished with no
         data), deferred (not ready: no data fetched yet), missing (requested ids not among the
-        history's non-deleted datasets), waited_seconds and items (the datasets that are not
-        ready, at most 50, as id, hid, name and state)
+        history's non-deleted datasets you can access), waited_seconds and items (the
+        datasets that are not ready, at most 50, as id, hid, name and state)
     """
     if isinstance(timeout_seconds, bool) or not 1 <= timeout_seconds <= 45:
         raise ValueError(

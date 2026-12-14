@@ -1,7 +1,7 @@
 {
   "$comment": "Generated golden envelopes from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `input` is spelled in the server's own parameter names, which is what the MCP wire takes. A case whose `outcome` is \"failure\" pins the tool result a failed call answers with instead of an envelope.",
   "source": "python/src/galaxy_mcp/server.py",
-  "caseCount": 341,
+  "caseCount": 342,
   "failureCaseCount": 127,
   "cases": [
     {
@@ -1828,6 +1828,21 @@
       },
       "envelope": "wait_for_datasets/named_with_failed_and_missing.json",
       "replies": "wait_for_datasets/named_with_failed_and_missing.galaxy.json"
+    },
+    {
+      "tool": "wait_for_datasets",
+      "case": "named_inaccessible",
+      "note": "a named dataset in Galaxy's inaccessible view is not ready, even when its state is ok: it is reported with the missing ones",
+      "outcome": "success",
+      "input": {
+        "history_id": "2d2d2d2d2d2d2d2d",
+        "dataset_ids": [
+          "d0000001",
+          "d0000002"
+        ]
+      },
+      "envelope": "wait_for_datasets/named_inaccessible.json",
+      "replies": "wait_for_datasets/named_inaccessible.galaxy.json"
     },
     {
       "tool": "wait_for_datasets",

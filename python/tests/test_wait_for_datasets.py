@@ -43,7 +43,7 @@ def clock(monkeypatch):
 
 
 def dataset(dataset_id, hid, state):
-    return {"id": dataset_id, "hid": hid, "name": f"data {hid}", "state": state}
+    return {"id": dataset_id, "hid": hid, "name": f"data {hid}", "state": state, "accessible": True}
 
 
 def contents(*rows, status=200):
@@ -121,7 +121,7 @@ def test_stops_at_the_timeout_and_says_to_call_again(clock):
 
     assert result.data["done"] is False
     assert result.data["waited_seconds"] == 6
-    assert result.data["items"] == [dataset("d1", 1, "running")]
+    assert result.data["items"] == [{"id": "d1", "hid": 1, "name": "data 1", "state": "running"}]
     assert result.message.startswith("1 dataset(s) still processing after 6s.")
     assert "Call wait_for_datasets again" in result.message
 
@@ -139,8 +139,8 @@ def test_named_ids_report_failed_and_missing_ones(clock):
     assert result.message == (
         "Nothing is still processing, but 1 dataset(s) failed, are paused or were discarded. "
         "1 dataset(s) are deferred and not ready. Their states are in items. 1 requested "
-        "id(s) were not found in this history. Inspect them with get_job_details before "
-        "continuing."
+        "id(s) were not found in this history, or are not accessible to you. Inspect them with "
+        "get_job_details before continuing."
     )
     assert clock == []
 
@@ -208,7 +208,7 @@ def test_reads_named_datasets_alone_by_id(clock):
         "v": "dev",
         "q": "type_id-in",
         "qv": "dataset-e0,dataset-e1",
-        "keys": "id,hid,name,state,deleted",
+        "keys": "id,hid,name,state,deleted,accessible",
     }
 
 
@@ -286,6 +286,27 @@ def test_all_named_ready(clock):
         wait_for_datasets_fn(HISTORY, dataset_ids=["D1", "d1"]).message
         == "All 1 dataset(s) are ready."
     )
+
+
+@responses.activate
+def test_a_dataset_the_caller_cannot_access_is_not_ready(clock):
+    # Galaxy's inaccessible view: the state is there, the data is not the caller's to use.
+    contents(dataset("d1", 1, "ok"), {**dataset("d2", 2, "ok"), "accessible": False})
+
+    result = wait_for_datasets_fn(HISTORY, dataset_ids=["d1", "d2"])
+
+    assert result.data["ready"] == 1
+    assert result.data["missing"] == ["d2"]
+    assert result.message.endswith(
+        "1 requested id(s) were not found in this history, or are not accessible to you."
+    )
+
+
+@responses.activate
+def test_a_dataset_the_caller_cannot_access_is_not_waited_for(clock):
+    contents(dataset("d1", 1, "ok"), {**dataset("d2", 2, "running"), "accessible": False})
+
+    assert wait_for_datasets_fn(HISTORY).data["processing"] == 0
 
 
 @pytest.mark.parametrize("status", [400, 404])

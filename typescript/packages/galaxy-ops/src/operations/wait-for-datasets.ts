@@ -16,7 +16,7 @@ const pending = (state: string) =>
 const FAILED = new Set(["error", "failed_metadata", "paused", "discarded"]);
 export const WAIT_POLL_MS = 3000;
 const PAGE = 1000;
-const KEYS = ["id", "hid", "name", "state", "deleted"];
+const KEYS = ["id", "hid", "name", "state", "deleted", "accessible"];
 const LISTED = 50;
 const MAX_IDS = 200;
 /**
@@ -49,7 +49,10 @@ export interface WaitSummary {
 /**
  * Without ids, the history's non-deleted datasets, newest first, page by page: the one read
  * that has to find what is processing. With ids, those datasets alone. Null when `deadline`
- * passes before every answer is in: each request is given only the time left.
+ * passes before every answer is in: each request is given only the time left. A dataset the
+ * caller cannot access is left out, as a deleted one is: Galaxy's inaccessible view still gives
+ * its state, but nobody can use what it holds. Only an explicit `accessible: true` counts as
+ * access, as in getSelectedDatasets.
  */
 async function readDatasets(
   ctx: GalaxyContext,
@@ -89,7 +92,7 @@ async function readDatasets(
   if (time.signal.aborted) return null;
   return rows.flatMap((raw) => {
     const value = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-    if (typeof value.id !== "string" || value.deleted === true) return [];
+    if (typeof value.id !== "string" || value.deleted === true || value.accessible !== true) return [];
     // Keys in the other server's order: id, hid, name, state.
     return [
       {
@@ -230,7 +233,9 @@ function summarize(datasets: WaitItem[], wanted: string[], waited: number): Wait
 
 function message(summary: WaitSummary, everything: boolean): string {
   let missing = "";
-  if (summary.missing.length) missing = ` ${summary.missing.length} requested id(s) were not found in this history.`;
+  if (summary.missing.length) {
+    missing = ` ${summary.missing.length} requested id(s) were not found in this history, or are not accessible to you.`;
+  }
   if (!summary.done) {
     return (
       `${summary.processing} dataset(s) still processing after ${summary.waited_seconds}s.${missing} ` +

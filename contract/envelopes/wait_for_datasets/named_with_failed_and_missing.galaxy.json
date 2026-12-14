@@ -14,28 +14,32 @@
           "hid": 4,
           "name": "reads_4.fastq",
           "state": "empty",
-          "deleted": false
+          "deleted": false,
+          "accessible": true
         },
         {
           "id": "d0000003",
           "hid": 3,
           "name": "reads_3.fastq",
           "state": "deferred",
-          "deleted": false
+          "deleted": false,
+          "accessible": true
         },
         {
           "id": "d0000002",
           "hid": 2,
           "name": "reads_2.fastq",
           "state": "error",
-          "deleted": false
+          "deleted": false,
+          "accessible": true
         },
         {
           "id": "d0000001",
           "hid": 1,
           "name": "reads_1.fastq",
           "state": "ok",
-          "deleted": false
+          "deleted": false,
+          "accessible": true
         }
       ]
     }

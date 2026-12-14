@@ -1,0 +1,19 @@
+{
+  "data": {
+    "done": true,
+    "ready": 1,
+    "processing": 0,
+    "failed": 0,
+    "empty": 0,
+    "deferred": 0,
+    "missing": [
+      "d0000002"
+    ],
+    "waited_seconds": 0,
+    "items": []
+  },
+  "success": true,
+  "message": "1 dataset(s) are ready. 1 requested id(s) were not found in this history, or are not accessible to you.",
+  "count": null,
+  "pagination": null
+}

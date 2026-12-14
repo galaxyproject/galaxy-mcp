@@ -4948,13 +4948,14 @@ WAIT_HISTORY = "2d2d2d2d2d2d2d2d"
 
 
 def wait_row(dataset_id: str, hid: int, state: str) -> dict[str, Any]:
-    """A row of GET /api/histories/{id}/contents?v=dev&keys=id,hid,name,state,deleted."""
+    """A row of GET /api/histories/{id}/contents?v=dev&keys=id,hid,name,state,deleted,accessible."""
     return {
         "id": dataset_id,
         "hid": hid,
         "name": f"reads_{hid}.fastq",
         "state": state,
         "deleted": False,
+        "accessible": True,
     }
 
 
@@ -4993,6 +4994,23 @@ def wait_for_datasets_cases(add: AddCase) -> None:
                     wait_row("d0000004", 4, "empty"),
                     wait_row("d0000003", 3, "deferred"),
                     wait_row("d0000002", 2, "error"),
+                    wait_row("d0000001", 1, "ok"),
+                ],
+            )
+        ],
+    )
+    add(
+        "wait_for_datasets",
+        "named_inaccessible",
+        "a named dataset in Galaxy's inaccessible view is not ready, even when its state is ok: "
+        "it is reported with the missing ones",
+        {"history_id": WAIT_HISTORY, "dataset_ids": ["d0000001", "d0000002"]},
+        lambda: wait_for_datasets_fn(WAIT_HISTORY, dataset_ids=["d0000001", "d0000002"]),
+        [
+            route(
+                contents,
+                [
+                    {**wait_row("d0000002", 2, "ok"), "accessible": False},
                     wait_row("d0000001", 1, "ok"),
                 ],
             )
