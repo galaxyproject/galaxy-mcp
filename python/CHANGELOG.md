@@ -147,6 +147,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   single-character word finds no more.
 - The code-mode instructions' `search_tools_by_name` example passed `name`; the parameter
   is `query`, so a model copying the example got a validation error.
+- `upload_file` without a `history_id` picks the most recently used history before sending
+  the file. Before, it sent every byte and Galaxy's fetch API then refused the missing
+  history. An account with no history, or whose most recent history is archived, is refused
+  with nothing sent.
 
 ## [1.12.0] - 2026-10-19
 

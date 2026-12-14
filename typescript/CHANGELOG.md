@@ -6,6 +6,16 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### Uploads go to a history that takes them, and requests ignore a query on the Galaxy URL
+
+`upload_file` without a `historyId` picks the most recently used history before sending the file,
+as the Python server does. Before, it sent every byte and Galaxy's fetch API then refused the
+missing history. An account with no history, or whose most recent history is archived, is refused
+with nothing sent.
+
+The client drops a query, fragment or trailing slashes from the configured Galaxy URL before adding
+an API path; with them, every request reached the wrong path. The URL is still shown as configured.
+
 ### galaxy-mcp can serve several Galaxies
 
 `buildServer` takes one Galaxy context as before, or several under names. Over several, every
