@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Literal, TypeVar, cast
 from urllib.parse import quote, urlsplit
 
+import anyio
 import bioblend
 import pydantic_core
 import requests
@@ -167,8 +168,6 @@ def _make_thread_safe(gi: GalaxyInstance) -> GalaxyInstance:
                 return _orig(*args, **kwargs)
 
         setattr(gi, method_name, locked_method)
-        # For a caller that takes the lock itself, with a time limit (_get_until).
-        setattr(gi, f"_unlocked_{method_name}", original)
     return gi
 
 
@@ -4963,10 +4962,15 @@ class _WaitUnconfirmedError(ValueError):
     """A reply that is not the datasets asked for: said as it is, not as a failed request."""
 
 
-def _wait_rows(history_id: str, answer: Any) -> list[Any]:
-    """A contents reply's rows, or a refusal of one that is not a list of them -- Galaxy's
-    error body under a 200 among them (see _refuse_error_body) -- so a state is never read
-    off anything else."""
+async def _wait_rows(gi: GalaxyInstance, history_id: str, params: dict[str, Any]) -> list[Any]:
+    """One read of a history's contents, made in a worker thread: its rows, or a refusal of a
+    reply that is not a list of them -- Galaxy's error body under a 200 among them (see
+    _refuse_error_body) -- so a state is never read off anything else. A wait cancelled while
+    the read is out leaves it behind, unread."""
+    answer = await anyio.to_thread.run_sync(
+        partial(gi.histories._get, id=history_id, contents=True, params=params),
+        abandon_on_cancel=True,
+    )
     if isinstance(answer, dict) and "err_msg" in answer:
         said = format_error(
             "Wait for datasets",
@@ -4982,55 +4986,13 @@ def _wait_rows(history_id: str, answer: Any) -> list[Any]:
     return answer
 
 
-def _get_until(gi: GalaxyInstance, url: str, params: dict[str, Any], deadline: float) -> Any:
-    """bioblend's GET of `url` (one attempt, failing in its words -- a reply that is not JSON
-    too), given only the time left until `deadline`. None when the deadline passes first."""
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        return None
-    # Every request this client makes holds _gi_lock (_make_thread_safe), so waiting for it is
-    # part of the wait and is bounded by the same deadline; the request is then made with the
-    # lock already held.
-    if not _gi_lock.acquire(timeout=remaining):
-        return None
-    try:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return None
-        get = getattr(gi, "_unlocked_make_get_request", gi.make_get_request)
-        reply = get(url, params=params, timeout=remaining)
-    except requests.exceptions.Timeout:
-        return None
-    except requests.exceptions.ConnectionError as e:
-        raise bioblend.ConnectionError(f"{e}, 0 attempts left", body="", status_code=None) from e
-    finally:
-        _gi_lock.release()
-    if reply.status_code != 200:
-        raise bioblend.ConnectionError(
-            f"GET: error {reply.status_code}: {reply.content!r}, 0 attempts left",
-            body=reply.text,
-            status_code=reply.status_code,
-        )
-    if not reply.content:
-        said = "GET: empty response"
-    else:
-        try:
-            return reply.json()
-        except ValueError:
-            said = f"GET: invalid JSON : {reply.content!r}"
-    raise bioblend.ConnectionError(
-        f"{said}, 0 attempts left", body=reply.text, status_code=reply.status_code
-    )
-
-
-def _read_history_datasets(
-    gi: GalaxyInstance, history_id: str, ids: list[str], keys: Sequence[str], deadline: float
-) -> list[Any] | None:
+async def _read_history_datasets(
+    gi: GalaxyInstance, history_id: str, ids: list[str], keys: Sequence[str]
+) -> list[Any]:
     """A history's datasets with these ids, with these keys, whatever the history's size, in
-    one request per _IDS_PER_READ ids; None when `deadline` passes first. An id that is not in
-    the history does not come back; one Galaxy cannot decode fails the read with a 400.
-    wait-for-datasets.ts's readNamed is the same read."""
-    url = f"{gi.url}/histories/{history_id}/contents"
+    one request per _IDS_PER_READ ids. An id that is not in the history does not come back;
+    one Galaxy cannot decode fails the read with a 400. wait-for-datasets.ts's readNamed is
+    the same read."""
     rows: list[Any] = []
     for start in range(0, len(ids), _IDS_PER_READ):
         batch = ids[start : start + _IDS_PER_READ]
@@ -5040,10 +5002,7 @@ def _read_history_datasets(
             "qv": [",".join(f"dataset-{dataset_id}" for dataset_id in batch)],
             "keys": ",".join(keys),
         }
-        answer = _get_until(gi, url, params, deadline)
-        if answer is None:
-            return None
-        rows += _wait_rows(history_id, answer)
+        rows += await _wait_rows(gi, history_id, params)
     return rows
 
 
@@ -5072,16 +5031,14 @@ def _lowest_hid(page: list[Any]) -> int | None:
     return min(hids) if hids else None
 
 
-def _wait_read_history(gi: GalaxyInstance, history_id: str, deadline: float) -> list[Any] | None:
-    """Every page of the history's datasets, newest first; None when `deadline` passes before
-    the last.
+async def _wait_read_history(gi: GalaxyInstance, history_id: str) -> list[Any]:
+    """Every page of the history's datasets, newest first.
 
     Paged by hid, not by offset: each page after the first asks for the hids at or below the
     lowest one the last page held, so a dataset deleted or added between two pages moves
     nothing over the boundary. A dataset at the boundary comes back twice and is kept once.
     wait-for-datasets.ts's readHistory is the same read.
     """
-    url = f"{gi.url}/histories/{history_id}/contents"
     rows: list[Any] = []
     seen: set[str] = set()
     below: int | None = None
@@ -5097,10 +5054,7 @@ def _wait_read_history(gi: GalaxyInstance, history_id: str, deadline: float) -> 
             "q": q,
             "qv": qv,
         }
-        page = _get_until(gi, url, params, deadline)
-        if page is None:
-            return None
-        page = _wait_rows(history_id, page)
+        page = await _wait_rows(gi, history_id, params)
         for row in page:
             row_id = _record(row).get("id")
             if isinstance(row_id, str):
@@ -5121,21 +5075,21 @@ def _wait_read_history(gi: GalaxyInstance, history_id: str, deadline: float) -> 
         below = lowest
 
 
-def _wait_read(
-    gi: GalaxyInstance, history_id: str, ids: list[str] | None, deadline: float
-) -> list[dict[str, Any]] | None:
+async def _wait_read(
+    gi: GalaxyInstance, history_id: str, ids: list[str] | None
+) -> list[dict[str, Any]]:
     """Without ids, the history's non-deleted datasets, newest first, page by page: the one
     read that has to find what is processing. With ids, those datasets alone. Each as
-    {id, hid?, name?, state}; None when `deadline` passes before every answer is in.
+    {id, hid?, name?, state}.
 
     A dataset the caller cannot access is left out, as a deleted one is: Galaxy's
     inaccessible view still gives its state, but nobody can use what it holds. Only an
     explicit `accessible: true` counts as access, as show_datasets has it."""
     try:
         if ids is None:
-            rows = _wait_read_history(gi, history_id, deadline)
+            rows = await _wait_read_history(gi, history_id)
         else:
-            rows = _read_history_datasets(gi, history_id, ids, _WAIT_KEYS, deadline)
+            rows = await _read_history_datasets(gi, history_id, ids, _WAIT_KEYS)
     except _WaitUnconfirmedError:
         raise
     except Exception as e:
@@ -5151,8 +5105,6 @@ def _wait_read(
                 f"Galaxy has no history with id '{history_id}'. Take the id from get_histories."
             ) from None
         raise ValueError(f"{format_error('Wait for datasets', e)}. {_WAIT_UNCONFIRMED}") from e
-    if rows is None:
-        return None
     datasets = []
     for value in rows:
         value = _record(value)
@@ -5237,7 +5189,7 @@ def _wait_message(summary: dict[str, Any], everything: bool) -> str:
 
 
 @mcp.tool(tags={"datasets", "read", "core"})
-def wait_for_datasets(
+async def wait_for_datasets(
     history_id: str,
     dataset_ids: list[str] | None = None,
     timeout_seconds: int = 30,
@@ -5287,34 +5239,32 @@ def wait_for_datasets(
     gi: GalaxyInstance = ensure_connected()["gi"]
 
     started = time.monotonic()
-    deadline = started + timeout_seconds
     # Galaxy decodes an id in either case and answers in lowercase: each id once, as answered.
     wanted = None if dataset_ids is None else list(dict.fromkeys(i.lower() for i in dataset_ids))
     summary = None
-    while True:
-        # Every request is given only the time left, so the wait ends by its timeout.
-        datasets = _wait_read(gi, history_id, wanted, deadline)
-        now = time.monotonic()
-        waited = math.floor(now - started + 0.5)
-        if datasets is None:
-            if summary is None:
-                raise ValueError(
-                    f"Galaxy did not answer for every dataset within {timeout_seconds}s. Their "
-                    "states are unconfirmed; call wait_for_datasets again."
-                )
-            # A later read ran out: the last complete one stands.
-            summary["waited_seconds"] = waited
-        else:
+    # A read still out at the timeout is left behind: the last complete one stands.
+    with anyio.move_on_after(timeout_seconds) as waiting:
+        while True:
+            datasets = await _wait_read(gi, history_id, wanted)
             if wanted is None:
                 wanted = [d["id"] for d in datasets if _wait_pending(d["state"])]
-            summary = _wait_summary(datasets, wanted, waited)
-        if datasets is None or summary["done"] or now + _WAIT_POLL_SECONDS > deadline:
-            return GalaxyResult(
-                data=summary,
-                success=True,
-                message=_wait_message(summary, everything=dataset_ids is None),
-            )
-        time.sleep(_WAIT_POLL_SECONDS)
+            elapsed = time.monotonic() - started
+            summary = _wait_summary(datasets, wanted, math.floor(elapsed + 0.5))
+            if summary["done"] or elapsed + _WAIT_POLL_SECONDS > timeout_seconds:
+                break
+            await anyio.sleep(_WAIT_POLL_SECONDS)
+    if summary is None:
+        raise ValueError(
+            f"Galaxy did not answer for every dataset within {timeout_seconds}s. "
+            f"{_WAIT_UNCONFIRMED}"
+        )
+    if waiting.cancelled_caught:
+        summary["waited_seconds"] = timeout_seconds
+    return GalaxyResult(
+        data=summary,
+        success=True,
+        message=_wait_message(summary, everything=dataset_ids is None),
+    )
 
 
 @mcp.tool(tags={"workflows", "read", "extended"})

@@ -32,6 +32,7 @@ Regenerate with ``uv run python -m tests.envelope_fixtures``;
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Callable
 from contextlib import ExitStack
@@ -4971,7 +4972,7 @@ def wait_for_datasets_cases(add: AddCase) -> None:
         "nothing_processing",
         "no ids named and nothing in the history is processing",
         {"history_id": WAIT_HISTORY},
-        lambda: wait_for_datasets_fn(WAIT_HISTORY),
+        lambda: asyncio.run(wait_for_datasets_fn(WAIT_HISTORY)),
         [route(contents, [wait_row("d0000002", 2, "ok"), wait_row("d0000001", 1, "ok")])],
     )
     add(
@@ -4983,9 +4984,11 @@ def wait_for_datasets_cases(add: AddCase) -> None:
             "history_id": WAIT_HISTORY,
             "dataset_ids": ["d0000001", "d0000002", "d0000003", "d0000004", "d0000009"],
         },
-        lambda: wait_for_datasets_fn(
-            WAIT_HISTORY,
-            dataset_ids=["d0000001", "d0000002", "d0000003", "d0000004", "d0000009"],
+        lambda: asyncio.run(
+            wait_for_datasets_fn(
+                WAIT_HISTORY,
+                dataset_ids=["d0000001", "d0000002", "d0000003", "d0000004", "d0000009"],
+            )
         ),
         [
             route(
@@ -5005,7 +5008,9 @@ def wait_for_datasets_cases(add: AddCase) -> None:
         "a named dataset in Galaxy's inaccessible view is not ready, even when its state is ok: "
         "it is reported with the missing ones",
         {"history_id": WAIT_HISTORY, "dataset_ids": ["d0000001", "d0000002"]},
-        lambda: wait_for_datasets_fn(WAIT_HISTORY, dataset_ids=["d0000001", "d0000002"]),
+        lambda: asyncio.run(
+            wait_for_datasets_fn(WAIT_HISTORY, dataset_ids=["d0000001", "d0000002"])
+        ),
         [
             route(
                 contents,
@@ -5023,7 +5028,7 @@ def wait_for_datasets_cases(add: AddCase) -> None:
         "fifty deferred datasets and one empty: items hold the first fifty, and the message "
         "says so",
         {"history_id": WAIT_HISTORY, "dataset_ids": many},
-        lambda: wait_for_datasets_fn(WAIT_HISTORY, dataset_ids=many),
+        lambda: asyncio.run(wait_for_datasets_fn(WAIT_HISTORY, dataset_ids=many)),
         [
             route(
                 contents,
@@ -5037,7 +5042,7 @@ def wait_for_datasets_cases(add: AddCase) -> None:
         "still_processing",
         "a one-second wait ends on its first read, with the datasets still running",
         {"history_id": WAIT_HISTORY, "timeout_seconds": 1},
-        lambda: wait_for_datasets_fn(WAIT_HISTORY, timeout_seconds=1),
+        lambda: asyncio.run(wait_for_datasets_fn(WAIT_HISTORY, timeout_seconds=1)),
         [
             route(
                 contents,

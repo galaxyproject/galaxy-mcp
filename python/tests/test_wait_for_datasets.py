@@ -1,10 +1,11 @@
 """wait_for_datasets: a bounded wait on a history's datasets, which only reads."""
 
+import asyncio
 import json
-import threading
 import time
 from urllib.parse import parse_qs, urlsplit
 
+import anyio
 import pytest
 import responses
 from bioblend.galaxy import GalaxyInstance
@@ -29,6 +30,10 @@ def connected():
     galaxy_state["gi"] = None
 
 
+def wait(*args, **kwargs):
+    return asyncio.run(wait_for_datasets_fn(*args, **kwargs))
+
+
 @pytest.fixture
 def clock(monkeypatch):
     """A clock that only moves when the tool sleeps."""
@@ -36,11 +41,11 @@ def clock(monkeypatch):
     slept = []
     monkeypatch.setattr(server.time, "monotonic", lambda: now[0])
 
-    def sleep(seconds):
+    async def sleep(seconds):
         slept.append(seconds)
         now[0] += seconds
 
-    monkeypatch.setattr(server.time, "sleep", sleep)
+    monkeypatch.setattr(server.anyio, "sleep", sleep)
     return slept
 
 
@@ -58,7 +63,7 @@ def test_waits_until_what_was_processing_is_done(clock):
     contents(dataset("d1", 1, "ok"), dataset("d2", 2, "running"), dataset("d3", 3, "queued"))
     contents(dataset("d1", 1, "ok"), dataset("d2", 2, "ok"), dataset("d3", 3, "queued"))
 
-    result = wait_for_datasets_fn(HISTORY)
+    result = wait(HISTORY)
 
     # d3 arrived after the call began, so it does not extend the wait.
     assert result.data == {
@@ -86,59 +91,69 @@ def test_keeps_one_galaxy_for_the_whole_wait(monkeypatch, clock):
     contents(dataset("d1", 1, "running"))
     contents(dataset("d1", 1, "ok"))
 
-    def sleep(seconds):
+    async def sleep(seconds):
         clock.append(seconds)
         # The session reconnects elsewhere while the wait sleeps.
         galaxy_state["gi"] = GalaxyInstance(url="https://elsewhere.example", key="other")
 
-    monkeypatch.setattr(server.time, "sleep", sleep)
-    result = wait_for_datasets_fn(HISTORY, timeout_seconds=5)
+    monkeypatch.setattr(server.anyio, "sleep", sleep)
+    result = wait(HISTORY, timeout_seconds=5)
 
     assert result.data["done"] is True
     assert all(call.request.url.startswith(BASE) for call in responses.calls)
 
 
 @responses.activate
-def test_a_first_read_that_outlasts_the_timeout_is_unconfirmed(monkeypatch):
-    now = [100.0]
-    monkeypatch.setattr(server.time, "monotonic", lambda: now[0])
-
+def test_a_first_read_that_outlasts_the_timeout_is_unconfirmed():
     def slow_page(request):
-        now[0] += 1.5
-        return 200, {}, json.dumps([dataset(f"e{k}", 2000 - k, "ok") for k in range(1000)])
+        time.sleep(1.5)
+        return 200, {}, json.dumps([dataset("d1", 1, "ok")])
 
     responses.add_callback(responses.GET, CONTENTS, callback=slow_page)
+    started = time.monotonic()
 
     with pytest.raises(ValueError, match="did not answer for every dataset within 1s"):
-        wait_for_datasets_fn(HISTORY, timeout_seconds=1)
-    # The second page is not asked for once the time is up.
-    assert len(responses.calls) == 1
+        wait(HISTORY, timeout_seconds=1)
+    assert time.monotonic() - started < 1.4
 
 
 @responses.activate
-def test_waiting_for_the_client_lock_counts_toward_the_timeout():
-    # Another call holds the client's lock for longer than this whole wait may take.
+def test_a_read_still_out_at_the_timeout_leaves_the_last_one(monkeypatch):
+    monkeypatch.setattr(server, "_WAIT_POLL_SECONDS", 0.1)
     contents(dataset("d1", 1, "running"))
-    holder = threading.Thread(
-        target=lambda: (server._gi_lock.acquire(), time.sleep(2), server._gi_lock.release())
-    )
-    holder.start()
-    time.sleep(0.1)
+
+    def slow_page(request):
+        time.sleep(1.5)
+        return 200, {}, json.dumps([dataset("d1", 1, "ok")])
+
+    responses.add_callback(responses.GET, CONTENTS, callback=slow_page)
+
+    result = wait(HISTORY, timeout_seconds=1)
+
+    assert result.data["done"] is False
+    assert result.data["waited_seconds"] == 1
+
+
+@responses.activate
+def test_a_cancelled_wait_asks_nothing_more():
+    contents(dataset("d1", 1, "running"))
+
+    async def cancelled_while_it_sleeps():
+        with anyio.move_on_after(0.2):
+            await wait_for_datasets_fn(HISTORY)
+
     started = time.monotonic()
-    try:
-        with pytest.raises(ValueError, match="did not answer for every dataset within 1s"):
-            wait_for_datasets_fn(HISTORY, timeout_seconds=1)
-        assert time.monotonic() - started < 1.5
-        assert len(responses.calls) == 0
-    finally:
-        holder.join()
+    asyncio.run(cancelled_while_it_sleeps())
+
+    assert time.monotonic() - started < 1
+    assert len(responses.calls) == 1
 
 
 @responses.activate
 def test_stops_at_the_timeout_and_says_to_call_again(clock):
     contents(dataset("d1", 1, "running"))
 
-    result = wait_for_datasets_fn(HISTORY, timeout_seconds=7)
+    result = wait(HISTORY, timeout_seconds=7)
 
     assert result.data["done"] is False
     assert result.data["waited_seconds"] == 6
@@ -151,7 +166,7 @@ def test_stops_at_the_timeout_and_says_to_call_again(clock):
 def test_named_ids_report_failed_and_missing_ones(clock):
     contents(dataset("d1", 1, "ok"), dataset("d2", 2, "error"), dataset("d3", 3, "deferred"))
 
-    result = wait_for_datasets_fn(HISTORY, dataset_ids=["d1", "d2", "d3", "d9"])
+    result = wait(HISTORY, dataset_ids=["d1", "d2", "d3", "d9"])
 
     assert result.data["ready"] == 1
     assert result.data["failed"] == 1
@@ -171,7 +186,7 @@ def test_reads_past_the_first_page_of_a_long_history(clock):
     contents(*(dataset(f"e{k}", 2000 - k, "ok") for k in range(1000)))
     contents(dataset("old", 2, "running"))
 
-    result = wait_for_datasets_fn(HISTORY, timeout_seconds=1)
+    result = wait(HISTORY, timeout_seconds=1)
 
     assert result.data["done"] is False
     assert result.data["processing"] == 1
@@ -202,7 +217,7 @@ def test_a_dataset_deleted_between_pages_moves_nothing_over_the_boundary(clock):
 
     responses.add_callback(responses.GET, CONTENTS, callback=galaxy)
 
-    result = wait_for_datasets_fn(HISTORY, timeout_seconds=1)
+    result = wait(HISTORY, timeout_seconds=1)
 
     assert result.data["processing"] == 1
     assert result.data["items"] == [{"id": "e1", "hid": 1, "name": "data 1", "state": "running"}]
@@ -214,14 +229,14 @@ def test_pages_that_cannot_be_followed_by_hid_leave_the_states_unconfirmed(clock
     contents(*(dataset(f"e{k}", 5, "ok") for k in range(1000)))
 
     with pytest.raises(ValueError, match="cannot be followed by hid.*states are unconfirmed"):
-        wait_for_datasets_fn(HISTORY)
+        wait(HISTORY)
 
 
 @responses.activate
 def test_reads_named_datasets_alone_by_id(clock):
     contents(dataset("e0", 2, "ok"), dataset("e1", 1, "ok"))
 
-    result = wait_for_datasets_fn(HISTORY, dataset_ids=["e0", "e1"])
+    result = wait(HISTORY, dataset_ids=["e0", "e1"])
 
     assert result.data["ready"] == 2
     assert len(responses.calls) == 1
@@ -238,7 +253,7 @@ def test_reads_many_named_datasets_fifty_ids_at_a_time(clock):
     ids = [f"{k:032x}" for k in range(120)]
     contents()
 
-    wait_for_datasets_fn(HISTORY, dataset_ids=ids)
+    wait(HISTORY, dataset_ids=ids)
 
     assert [len(call.request.params["qv"].split(",")) for call in responses.calls] == [50, 50, 20]
 
@@ -247,7 +262,7 @@ def test_reads_many_named_datasets_fifty_ids_at_a_time(clock):
 def test_a_discarded_dataset_is_not_ready(clock):
     contents(dataset("d1", 1, "discarded"))
 
-    result = wait_for_datasets_fn(HISTORY, dataset_ids=["d1"])
+    result = wait(HISTORY, dataset_ids=["d1"])
 
     assert result.data["done"] is True
     assert result.data["failed"] == 1
@@ -258,7 +273,7 @@ def test_a_discarded_dataset_is_not_ready(clock):
 def test_an_empty_dataset_is_finished_but_empty(clock):
     contents(dataset("d1", 1, "empty"), dataset("d2", 2, "ok"))
 
-    result = wait_for_datasets_fn(HISTORY, dataset_ids=["d1", "d2"])
+    result = wait(HISTORY, dataset_ids=["d1", "d2"])
 
     assert result.data["done"] is True
     assert (result.data["ready"], result.data["empty"], result.data["deferred"]) == (1, 1, 0)
@@ -272,7 +287,7 @@ def test_an_empty_dataset_is_finished_but_empty(clock):
 def test_says_when_items_hold_only_the_first_states(clock):
     contents(*(dataset(f"d{k}", k, "deferred") for k in range(1, 51)), dataset("e1", 51, "empty"))
 
-    result = wait_for_datasets_fn(HISTORY, dataset_ids=[*(f"d{k}" for k in range(1, 51)), "e1"])
+    result = wait(HISTORY, dataset_ids=[*(f"d{k}" for k in range(1, 51)), "e1"])
 
     assert len(result.data["items"]) == 50
     assert "Their states are in items, the first 50 of 51." in result.message
@@ -282,7 +297,7 @@ def test_says_when_items_hold_only_the_first_states(clock):
 def test_a_deferred_dataset_is_not_ready(clock):
     contents(dataset("d1", 1, "deferred"))
 
-    result = wait_for_datasets_fn(HISTORY, dataset_ids=["d1"])
+    result = wait(HISTORY, dataset_ids=["d1"])
 
     assert result.data["done"] is True
     assert (result.data["ready"], result.data["deferred"]) == (0, 1)
@@ -293,7 +308,7 @@ def test_a_deferred_dataset_is_not_ready(clock):
 def test_a_state_galaxy_adds_later_is_still_processing(clock):
     contents(dataset("d1", 1, "some_new_state"))
 
-    result = wait_for_datasets_fn(HISTORY, dataset_ids=["d1"], timeout_seconds=1)
+    result = wait(HISTORY, dataset_ids=["d1"], timeout_seconds=1)
 
     assert result.data["processing"] == 1
 
@@ -304,8 +319,7 @@ def test_all_named_ready(clock):
 
     assert (
         # One dataset, named twice and in either case.
-        wait_for_datasets_fn(HISTORY, dataset_ids=["D1", "d1"]).message
-        == "All 1 dataset(s) are ready."
+        wait(HISTORY, dataset_ids=["D1", "d1"]).message == "All 1 dataset(s) are ready."
     )
 
 
@@ -314,7 +328,7 @@ def test_a_dataset_the_caller_cannot_access_is_not_ready(clock):
     # Galaxy's inaccessible view: the state is there, the data is not the caller's to use.
     contents(dataset("d1", 1, "ok"), {**dataset("d2", 2, "ok"), "accessible": False})
 
-    result = wait_for_datasets_fn(HISTORY, dataset_ids=["d1", "d2"])
+    result = wait(HISTORY, dataset_ids=["d1", "d2"])
 
     assert result.data["ready"] == 1
     assert result.data["missing"] == ["d2"]
@@ -327,7 +341,7 @@ def test_a_dataset_the_caller_cannot_access_is_not_ready(clock):
 def test_a_dataset_the_caller_cannot_access_is_not_waited_for(clock):
     contents(dataset("d1", 1, "ok"), {**dataset("d2", 2, "running"), "accessible": False})
 
-    assert wait_for_datasets_fn(HISTORY).data["processing"] == 0
+    assert wait(HISTORY).data["processing"] == 0
 
 
 @pytest.mark.parametrize("status", [400, 404])
@@ -336,7 +350,7 @@ def test_a_history_galaxy_does_not_have(status, clock):
     contents(status=status)
 
     with pytest.raises(ValueError, match=f"Galaxy has no history with id '{HISTORY}'"):
-        wait_for_datasets_fn(HISTORY)
+        wait(HISTORY)
 
 
 @responses.activate
@@ -344,7 +358,7 @@ def test_a_400_with_named_ids_names_both_ids(clock):
     contents(status=400)
 
     with pytest.raises(ValueError, match="^Galaxy could not decode history_id .* or one of"):
-        wait_for_datasets_fn(HISTORY, dataset_ids=["d1"])
+        wait(HISTORY, dataset_ids=["d1"])
 
 
 @responses.activate
@@ -352,7 +366,7 @@ def test_a_read_that_fails_leaves_the_states_unconfirmed(clock):
     contents(status=502)
 
     with pytest.raises(ValueError, match="failed: .*502.*states are unconfirmed"):
-        wait_for_datasets_fn(HISTORY)
+        wait(HISTORY)
 
 
 @pytest.mark.parametrize(
@@ -373,7 +387,7 @@ def test_a_reply_that_is_not_datasets_leaves_the_states_unconfirmed(kwargs, repl
     responses.add(responses.GET, CONTENTS, status=200, **reply)
 
     with pytest.raises(ValueError, match=f"{message}.*states are unconfirmed; call wait_for"):
-        wait_for_datasets_fn(HISTORY, **kwargs)
+        wait(HISTORY, **kwargs)
 
 
 @pytest.mark.parametrize(
@@ -388,9 +402,9 @@ def test_a_reply_that_is_not_datasets_leaves_the_states_unconfirmed(kwargs, repl
 )
 def test_refused_before_anything_is_sent(kwargs, message):
     with pytest.raises(ValueError, match=message):
-        wait_for_datasets_fn(HISTORY, **kwargs)
+        wait(HISTORY, **kwargs)
 
 
 def test_a_history_id_that_is_not_an_id():
     with pytest.raises(ValueError, match="'my history' is not a Galaxy id"):
-        wait_for_datasets_fn("my history")
+        wait("my history")
