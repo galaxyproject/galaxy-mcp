@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import anyio
 import pytest
+import requests
 import responses
 from bioblend.galaxy import GalaxyInstance
 
@@ -499,3 +500,16 @@ def test_refused_before_anything_is_sent(kwargs, message):
 def test_a_history_id_that_is_not_an_id():
     with pytest.raises(ValueError, match="'my history' is not a Galaxy id"):
         wait("my history")
+
+
+@responses.activate
+def test_a_read_that_never_completes_is_worded_as_bioblend_words_it():
+    responses.add(responses.GET, CONTENTS, body=requests.exceptions.ConnectionError("refused"))
+
+    with pytest.raises(ValueError) as failure:
+        wait(HISTORY, timeout_seconds=1)
+
+    assert str(failure.value) == (
+        "Wait for datasets failed: refused, 0 attempts left: . Their states are unconfirmed; "
+        "call wait_for_datasets again."
+    )

@@ -4925,7 +4925,7 @@ def _wait_get(
                 allow_redirects=False,
             )
         except requests.exceptions.ConnectionError as e:
-            raise bioblend.ConnectionError(f"{e}, 0 attempts left") from e
+            raise bioblend.ConnectionError(f"{e}, 0 attempts left", body="") from e
         if r.status_code != 200:
             msg = f"GET: error {r.status_code}: {r.content!r}"
         elif not r.content:
