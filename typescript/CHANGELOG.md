@@ -38,6 +38,11 @@ call began -- reading them every 3 seconds, by id once they are known, and repor
 failed (`error`, `failed_metadata`, `paused` or `discarded`), finished but `empty`, `deferred` (not ready) or missing. While anything is still processing it
 says to call again. Held to the same golden envelopes as the Python server.
 
+### galaxy-mcp: a cancelled call stops its Galaxy requests
+
+When the client cancels a call, galaxy-mcp aborts the operation's requests to Galaxy, and
+`wait_for_datasets` and `get_run_status` send no more.
+
 ### galaxy-mcp can serve several Galaxies
 
 `buildServer` takes one Galaxy context as before, or several under names. Over several, every
