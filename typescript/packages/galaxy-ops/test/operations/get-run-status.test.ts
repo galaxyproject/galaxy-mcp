@@ -194,6 +194,26 @@ describe("get_run_status", () => {
     expect(out).toMatchObject({ state: expected, job_counts: { total: 2 } });
   });
 
+  it("stops waiting on the shared version probe when its own call is cancelled", async () => {
+    const steps = [{ subworkflow_invocation_id: "5e5e5e5e5e5e5e5e" }];
+    const { ctx } = galaxy({
+      [`/api/invocations/${INVOCATION}`]: { data: { id: INVOCATION, state: "scheduled", workflow_id: "w0001", steps } },
+      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { id: INVOCATION, populated_state: "ok", states: { ok: 2 } } },
+    });
+    let probed!: () => void;
+    const asked = new Promise<void>((resolve) => (probed = resolve));
+    // A probe that never answers.
+    const galaxyVersion = () => {
+      probed();
+      return new Promise<never>(() => {});
+    };
+    const cancel = new AbortController();
+    const call = getRunStatus({ invocationId: INVOCATION }, { ...ctx, galaxyVersion, signal: cancel.signal } as GalaxyContext);
+    await asked;
+    cancel.abort();
+    await expect(call).rejects.toThrow();
+  });
+
   it.each([
     ["cancelled", "cancelled"],
     ["cancelling", "running"],

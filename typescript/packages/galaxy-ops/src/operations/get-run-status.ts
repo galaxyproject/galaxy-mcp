@@ -347,13 +347,28 @@ async function jobsSummary(ctx: GalaxyContext, invocationId: string): Promise<Js
 }
 
 /**
+ * `pending`, unless the call's own signal aborts first. The version probe is shared by every
+ * call, so a cancelled call stops waiting on it rather than aborting it.
+ */
+function untilAborted<T>(pending: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return pending;
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    pending.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
+/**
  * Whether the jobs summary counts every job of this invocation: always without sub-workflows,
  * and from Galaxy 26.0 with them. A Galaxy that will not say its version is taken to be older.
  * server.py's _counts_subworkflow_jobs.
  */
 async function countsSubworkflowJobs(ctx: GalaxyContext, invocation: Json): Promise<boolean> {
   if (!list(invocation.steps).some((step) => record(step).subworkflow_invocation_id)) return true;
-  const version = (await ctx.galaxyVersion?.())?.version;
+  const probe = ctx.galaxyVersion?.();
+  const version = (probe && (await untilAborted(probe, ctx.signal)))?.version;
   return !!version && satisfiesRequirement(version, ">=26.0");
 }
 
