@@ -4450,7 +4450,7 @@ def _with_outcome(invocation: Any, job_states: dict[str, int] | None) -> Any:
 
 
 # What a run's jobs and steps add up to. Shared word for word with the TypeScript op
-# (run-status.ts in galaxy-ops), so both surfaces say the same thing about the same run.
+# (get-run-status.ts in galaxy-ops), so both surfaces say the same thing about the same run.
 _RUN_STATE_SENTENCES = {
     "accepted": "Galaxy accepted the run and is preparing its jobs.",
     "queued": "Waiting for jobs to start or for remaining steps to be scheduled.",
@@ -4642,8 +4642,8 @@ def _read_jobs(gi: GalaxyInstance, run: dict[str, Any], job_ids: list[str]) -> N
 
 
 _RUN_MAX_SUBINVOCATIONS = 20
-# Why a run's sub-workflow jobs were not all counted. The run card keeps checking on the
-# first, which a later check can resolve, and stops on the second, which it cannot.
+# Why a run's sub-workflow jobs were not all counted: a later check can learn the version,
+# but never reads more sub-workflows.
 _RUN_UNCOUNTED = {
     "version": (
         "Galaxy did not report the jobs of every sub-workflow in this run; check them with "
@@ -4655,7 +4655,7 @@ _RUN_UNCOUNTED = {
     ),
 }
 
-# The names runs are labelled with, read once: a card checks a run every few seconds, and a
+# The names runs are labelled with, read once: a run is checked again and again, and a
 # tool's or a workflow's name does not change under it. Kept per server and caller, since a
 # workflow is the caller's own.
 _RUN_NAMES: dict[tuple[str, str, str, str], str] = {}

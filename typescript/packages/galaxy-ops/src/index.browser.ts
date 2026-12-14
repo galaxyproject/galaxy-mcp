@@ -103,7 +103,6 @@ export { getJobDetailsOp, getJobDetails, type GetJobDetailsResult, type JobDetai
 export {
   getRunStatusOp,
   getRunStatus,
-  RUN_STATE_SENTENCES,
   type RunStatus,
   type RunState,
   type RunJobCounts,

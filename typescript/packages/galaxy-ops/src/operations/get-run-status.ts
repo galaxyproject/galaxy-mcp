@@ -53,7 +53,7 @@ export interface RunStatus {
 }
 
 /** What a run's state means, word for word as server.py's _RUN_STATE_SENTENCES. */
-export const RUN_STATE_SENTENCES: Record<RunState, string> = {
+const RUN_STATE_SENTENCES: Record<RunState, string> = {
   accepted: "Galaxy accepted the run and is preparing its jobs.",
   queued: "Waiting for jobs to start or for remaining steps to be scheduled.",
   running: "The run is in progress. Check it again later for its latest state.",
@@ -238,9 +238,8 @@ async function readJobs(ctx: GalaxyContext, run: RunStatus, asked: string[]): Pr
 }
 
 const MAX_SUBINVOCATIONS = 20;
-// Why a run's sub-workflow jobs were not all counted. The run card keeps checking on the first,
-// which a later check can resolve, and stops on the second, which it cannot. server.py's
-// _RUN_UNCOUNTED.
+// Why a run's sub-workflow jobs were not all counted: a later check can learn the version, but
+// never reads more sub-workflows. server.py's _RUN_UNCOUNTED.
 const UNCOUNTED = {
   version:
     "Galaxy did not report the jobs of every sub-workflow in this run; check them with " +
@@ -251,7 +250,7 @@ const UNCOUNTED = {
 };
 const JOB_READS = 6;
 
-// The names runs are labelled with, read once: a card checks a run every few seconds, and a
+// The names runs are labelled with, read once: a run is checked again and again, and a
 // tool's or a workflow's name does not change under it. Kept per connection, since a workflow
 // is the caller's own. server.py's _RUN_NAMES.
 const names = new WeakMap<object, Map<string, string>>();

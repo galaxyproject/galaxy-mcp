@@ -186,7 +186,6 @@ describe("get_run_status", () => {
     });
     const out = await getRunStatus({ invocationId: INVOCATION }, ctx);
     expect(out.state).toBe("unknown");
-    // The run card keeps checking on this reason's opening words (galaxy-mcp cards.ts).
     expect(out.reason).toMatch(/^Galaxy did not report the jobs of every sub-workflow/);
   });
 
