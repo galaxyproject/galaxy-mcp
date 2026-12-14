@@ -16,10 +16,15 @@
     "run_tool",
     "get_job_details",
     "get_job_logs",
+    "get_run_status",
     "list_jobs",
     "recommend_biocontainer"
   ],
   "uncovered": [
+    {
+      "tool": "get_run_status",
+      "reason": "No live scenario yet: it needs a run_tool or invoke_workflow run whose job ids and invocation id the scenario reads back, and none has been written or run against the test Galaxy. The golden envelopes pin its answer and its refusals on both servers until one is."
+    },
     {
       "tool": "get_galaxy_connections",
       "reason": "No live scenario yet: it asks Galaxy nothing, so a run would only repeat what the golden envelope and each server's own tests already pin."

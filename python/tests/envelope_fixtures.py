@@ -68,6 +68,7 @@ from .test_helpers import (
     get_job_logs_fn,
     get_page_fn,
     get_page_revision_fn,
+    get_run_status_fn,
     get_server_info_fn,
     get_tool_citations_fn,
     get_tool_details_fn,
@@ -2291,6 +2292,7 @@ def single_record_cases(add: AddCase) -> None:
     tool_input_template_cases(add)
     workflow_details_cases(add)
     job_details_cases(add)
+    run_status_cases(add)
     job_logs_cases(add)
 
 
@@ -4497,6 +4499,335 @@ NO_STEP_ID = (
 NO_SUCH_TOOL = '{"err_msg": "Could not find tool with id \'nope\'.", "err_code": 404001}'
 
 
+RUN_JOB_A = "0a0a0a0a0a0a0a0a"
+RUN_JOB_B = "0b0b0b0b0b0b0b0b"
+RUN_INVOCATION = "1c1c1c1c1c1c1c1c"
+
+
+def run_job(job_id: str, state: str, **extra: Any) -> dict[str, Any]:
+    """GET /api/jobs/{id} without full: the job's record, as get_run_status reads it."""
+    return {
+        "model_class": "Job",
+        "id": job_id,
+        "state": state,
+        "tool_id": "cat1",
+        "history_id": "h0001",
+        "exit_code": 0 if state == "ok" else None,
+        "create_time": "2026-01-02T03:04:05.000000",
+        "update_time": "2026-01-02T03:14:05.000000",
+        **extra,
+    }
+
+
+def run_invocation(state: str, **extra: Any) -> dict[str, Any]:
+    """GET /api/invocations/{id}: what get_run_status reads of a workflow run."""
+    return {
+        "model_class": "WorkflowInvocation",
+        "id": RUN_INVOCATION,
+        "state": state,
+        "history_id": "h0001",
+        "workflow_id": "w0000001",
+        "create_time": "2026-01-02T03:04:05.000000",
+        "update_time": "2026-01-02T03:14:05.000000",
+        "messages": [],
+        **extra,
+    }
+
+
+def run_status_cases(add: AddCase) -> None:
+    """One read of a run: its jobs or its invocation, added up to one state.
+
+    The tool's and the workflow's names are labels only, read after the state, and a name
+    that does not come back leaves the state as read -- which is what the second case
+    shows, with the tool's record refused.
+    """
+    tool_route = route("/api/tools/cat1", {"id": "cat1", "name": "Concatenate datasets"})
+    add(
+        "get_run_status",
+        "tool_run_by_jobs",
+        "run_tool's two mapped jobs, one done and one running: each its own dataset, and "
+        "the collection they share listed once",
+        {"job_ids": [RUN_JOB_A, RUN_JOB_B]},
+        lambda: get_run_status_fn(job_ids=[RUN_JOB_A, RUN_JOB_B]),
+        [
+            route(
+                f"/api/jobs/{RUN_JOB_A}",
+                run_job(
+                    RUN_JOB_A,
+                    "ok",
+                    outputs={"out_file1": {"id": "d0000001", "src": "hda"}},
+                    output_collections={"out_file1": {"id": "c0000001", "src": "hdca"}},
+                ),
+            ),
+            route(
+                f"/api/jobs/{RUN_JOB_B}",
+                run_job(
+                    RUN_JOB_B,
+                    "running",
+                    outputs={"out_file1": {"id": "d0000002", "src": "hda"}},
+                    output_collections={"out_file1": {"id": "c0000001", "src": "hdca"}},
+                ),
+            ),
+            tool_route,
+        ],
+    )
+    add(
+        "get_run_status",
+        "failed_job_with_its_reason",
+        "a failed job says why from its own record, and a tool that will not give its name "
+        "leaves the run under its plain label",
+        {"job_ids": [RUN_JOB_A]},
+        lambda: get_run_status_fn(job_ids=[RUN_JOB_A]),
+        [
+            route(
+                f"/api/jobs/{RUN_JOB_A}",
+                run_job(RUN_JOB_A, "error", exit_code=1),
+            ),
+            fail("/api/tools/cat1", 500, '{"err_msg": "Uncaught exception", "err_code": 0}'),
+        ],
+    )
+    add(
+        "get_run_status",
+        "tool_run_paused",
+        "a job done and one Galaxy paused: paused, not running, since it will not move until "
+        "someone resumes it",
+        {"job_ids": [RUN_JOB_A, RUN_JOB_B]},
+        lambda: get_run_status_fn(job_ids=[RUN_JOB_A, RUN_JOB_B]),
+        [
+            route(f"/api/jobs/{RUN_JOB_A}", run_job(RUN_JOB_A, "ok")),
+            route(f"/api/jobs/{RUN_JOB_B}", run_job(RUN_JOB_B, "paused")),
+            tool_route,
+        ],
+    )
+    add(
+        "get_run_status",
+        "workflow_completed",
+        "an invocation whose every step is scheduled and whose jobs all finished",
+        {"invocation_id": RUN_INVOCATION},
+        lambda: get_run_status_fn(invocation_id=RUN_INVOCATION),
+        [
+            route(
+                f"/api/invocations/{RUN_INVOCATION}",
+                run_invocation(
+                    "scheduled",
+                    outputs={"Counts table": {"id": "d0000005", "src": "hda"}},
+                    output_collections={"Trimmed reads": {"id": "c0000002", "src": "hdca"}},
+                ),
+            ),
+            route("/api/workflows/w0000001", {"id": "w0000001", "name": "RNA-seq QC"}),
+            route(
+                f"/api/invocations/{RUN_INVOCATION}/jobs_summary",
+                {
+                    "id": RUN_INVOCATION,
+                    "model": "WorkflowInvocation",
+                    "populated_state": "ok",
+                    "states": {"ok": 3},
+                },
+            ),
+        ],
+    )
+    add(
+        "get_run_status",
+        "workflow_failed",
+        "a failed invocation carries Galaxy's reason, not its warnings, and counts its jobs",
+        {"invocation_id": RUN_INVOCATION},
+        lambda: get_run_status_fn(invocation_id=RUN_INVOCATION),
+        [
+            route(
+                f"/api/invocations/{RUN_INVOCATION}",
+                run_invocation(
+                    "failed",
+                    # modules.py, evaluate_value_from_expressions: a "when" that is not a bool.
+                    messages=[
+                        {
+                            "reason": "workflow_output_not_found",
+                            "workflow_step_id": 1,
+                            "output_name": "report",
+                        },
+                        {
+                            "reason": "when_not_boolean",
+                            "workflow_step_index_path": None,
+                            "workflow_step_id": 2,
+                            "details": "Type is: str",
+                        },
+                    ],
+                ),
+            ),
+            route("/api/workflows/w0000001", {"id": "w0000001", "name": "RNA-seq QC"}),
+            route(
+                f"/api/invocations/{RUN_INVOCATION}/jobs_summary",
+                {
+                    "id": RUN_INVOCATION,
+                    "model": "WorkflowInvocation",
+                    "populated_state": "failed",
+                    "states": {"ok": 1},
+                },
+            ),
+        ],
+    )
+    add(
+        "get_run_status",
+        "workflow_failing",
+        "a step failed to schedule while another step's job still runs: failing, not failed; "
+        "outputs in the step order both servers agree on, a numeric label first",
+        {"invocation_id": RUN_INVOCATION},
+        lambda: get_run_status_fn(invocation_id=RUN_INVOCATION),
+        [
+            route(
+                f"/api/invocations/{RUN_INVOCATION}",
+                run_invocation(
+                    "failed",
+                    outputs={
+                        "Counts table": {"id": "d0000005", "src": "hda"},
+                        "2": {"id": "d0000006", "src": "hda"},
+                    },
+                    messages=[
+                        {
+                            "reason": "when_not_boolean",
+                            "workflow_step_index_path": None,
+                            "workflow_step_id": 2,
+                            "details": "Type is: str",
+                        }
+                    ],
+                ),
+            ),
+            route("/api/workflows/w0000001", {"id": "w0000001", "name": "RNA-seq QC"}),
+            route(
+                f"/api/invocations/{RUN_INVOCATION}/jobs_summary",
+                {
+                    "id": RUN_INVOCATION,
+                    "model": "WorkflowInvocation",
+                    "populated_state": "failed",
+                    "states": {"running": 1},
+                },
+            ),
+        ],
+    )
+
+    sub = "5e5e5e5e5e5e5e5e"
+    with_sub = run_invocation(
+        "scheduled", steps=[{"id": "s0000002", "subworkflow_invocation_id": sub}]
+    )
+
+    def summary(invocation_id: str, states: dict[str, int]) -> dict[str, Any]:
+        return {
+            "id": invocation_id,
+            "model": "WorkflowInvocation",
+            "populated_state": "ok",
+            "states": states,
+        }
+
+    add(
+        "get_run_status",
+        "workflow_completed_with_skipped_jobs",
+        "a conditional step skipped: completed, and the message says how many jobs did not run",
+        {"invocation_id": RUN_INVOCATION},
+        lambda: get_run_status_fn(invocation_id=RUN_INVOCATION),
+        [
+            route(f"/api/invocations/{RUN_INVOCATION}", run_invocation("scheduled")),
+            route("/api/workflows/w0000001", {"id": "w0000001", "name": "RNA-seq QC"}),
+            route(
+                f"/api/invocations/{RUN_INVOCATION}/jobs_summary",
+                summary(RUN_INVOCATION, {"ok": 1, "skipped": 3}),
+            ),
+        ],
+    )
+    add(
+        "get_run_status",
+        "workflow_subworkflow_before_26_0",
+        "Galaxy 25.0 leaves a sub-workflow's jobs out of the jobs summary, so they are read "
+        "and added: running, not completed",
+        {"invocation_id": RUN_INVOCATION},
+        lambda: get_run_status_fn(invocation_id=RUN_INVOCATION),
+        [
+            route("/api/version", {"version_major": "25.0", "version_minor": "1"}),
+            route(f"/api/invocations/{RUN_INVOCATION}", with_sub),
+            route("/api/workflows/w0000001", {"id": "w0000001", "name": "RNA-seq QC"}),
+            route(
+                f"/api/invocations/{RUN_INVOCATION}/jobs_summary",
+                summary(RUN_INVOCATION, {"ok": 1}),
+            ),
+            route(f"/api/invocations/{sub}", {**run_invocation("scheduled"), "id": sub}),
+            route(f"/api/invocations/{sub}/jobs_summary", summary(sub, {"running": 1})),
+        ],
+    )
+    add(
+        "get_run_status",
+        "workflow_subworkflow_from_26_0",
+        "from Galaxy 26.0 the jobs summary counts a sub-workflow's jobs itself, so nothing is "
+        "added twice",
+        {"invocation_id": RUN_INVOCATION},
+        lambda: get_run_status_fn(invocation_id=RUN_INVOCATION),
+        [
+            VERSION_ROUTE,
+            route(f"/api/invocations/{RUN_INVOCATION}", with_sub),
+            route("/api/workflows/w0000001", {"id": "w0000001", "name": "RNA-seq QC"}),
+            route(
+                f"/api/invocations/{RUN_INVOCATION}/jobs_summary",
+                summary(RUN_INVOCATION, {"ok": 2}),
+            ),
+        ],
+    )
+
+
+NO_SUCH_RUN = '{"err_msg": "Object not found", "err_code": 404001}'
+
+
+def run_status_failure_cases(add: AddFailure) -> None:
+    """get_run_status's refusals: before anything is sent, and when Galaxy has no such run."""
+    add(
+        "get_run_status",
+        "names_no_invocation",
+        "no invocation answers to the id; the sentence says where the right one comes from",
+        {"invocation_id": RUN_INVOCATION},
+        [fail(f"/api/invocations/{RUN_INVOCATION}", 404, NO_SUCH_RUN)],
+    )
+    add(
+        "get_run_status",
+        "job_not_found",
+        "a job id Galaxy has no job under",
+        {"job_ids": [RUN_JOB_A]},
+        [fail(f"/api/jobs/{RUN_JOB_A}", 404, NO_SUCH_RUN)],
+    )
+    add(
+        "get_run_status",
+        "unconfirmed",
+        "Galaxy answered something other than the record or its absence: the run is not "
+        "reported missing, and not to be submitted again",
+        {"invocation_id": RUN_INVOCATION},
+        [fail(f"/api/invocations/{RUN_INVOCATION}", 503, '{"err_msg": "busy"}')],
+    )
+    add(
+        "get_run_status",
+        "summary_unread",
+        "the invocation was read but its jobs were not: unconfirmed, not missing",
+        {"invocation_id": RUN_INVOCATION},
+        [
+            route(f"/api/invocations/{RUN_INVOCATION}", run_invocation("scheduled")),
+            route("/api/workflows/w0000001", {"id": "w0000001", "name": "RNA-seq QC"}),
+            fail(
+                f"/api/invocations/{RUN_INVOCATION}/jobs_summary",
+                502,
+                '{"err_msg": "Uncaught exception", "err_code": 0}',
+            ),
+        ],
+    )
+    add(
+        "get_run_status",
+        "hid_refused",
+        "a history item number where a run belongs, refused before anything is sent",
+        {"invocation_id": "5"},
+        [],
+    )
+    add(
+        "get_run_status",
+        "neither_given",
+        "no invocation_id and no job_ids",
+        {},
+        [],
+    )
+
+
 def fail(
     path: str,
     status: int,
@@ -4518,6 +4849,7 @@ def failure_cases(add: AddFailure) -> None:
     run_failure_cases(add)
     iwc_failure_cases(add)
     refusal_cases(add)
+    run_status_failure_cases(add)
     argument_refusal_cases(add)
     order_of_refusal_cases(add)
 
@@ -5589,6 +5921,7 @@ def _reset_caches() -> None:
     server.get_manifest_json.cache_clear()
     server._TOOL_SCHEMA_CACHE.clear()
     server._DATATYPES_MAPPING_CACHE.clear()
+    server._RUN_NAMES.clear()
     clear_version_cache()
     _clear_recommendation_cache()
 

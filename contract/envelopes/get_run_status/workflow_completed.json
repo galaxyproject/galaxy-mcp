@@ -1,0 +1,35 @@
+{
+  "data": {
+    "kind": "workflow",
+    "id": "1c1c1c1c1c1c1c1c",
+    "name": "RNA-seq QC",
+    "state": "completed",
+    "history_id": "h0001",
+    "job_counts": {
+      "completed": 3,
+      "failed": 0,
+      "running": 0,
+      "queued": 0,
+      "other": 0,
+      "total": 3
+    },
+    "job_ids": null,
+    "outputs": [
+      {
+        "name": "Counts table",
+        "id": "d0000005",
+        "src": "hda"
+      },
+      {
+        "name": "Trimmed reads",
+        "id": "c0000002",
+        "src": "hdca"
+      }
+    ],
+    "reason": null
+  },
+  "success": true,
+  "message": "Every job completed successfully. Read the outputs to review the results.",
+  "count": null,
+  "pagination": null
+}

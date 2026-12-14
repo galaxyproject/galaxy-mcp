@@ -1,0 +1,43 @@
+{
+  "data": {
+    "kind": "tool",
+    "id": null,
+    "name": "Concatenate datasets",
+    "state": "running",
+    "history_id": "h0001",
+    "job_counts": {
+      "completed": 1,
+      "failed": 0,
+      "running": 1,
+      "queued": 0,
+      "other": 0,
+      "total": 2
+    },
+    "job_ids": [
+      "0a0a0a0a0a0a0a0a",
+      "0b0b0b0b0b0b0b0b"
+    ],
+    "outputs": [
+      {
+        "name": "out_file1",
+        "id": "d0000001",
+        "src": "hda"
+      },
+      {
+        "name": "out_file1",
+        "id": "c0000001",
+        "src": "hdca"
+      },
+      {
+        "name": "out_file1",
+        "id": "d0000002",
+        "src": "hda"
+      }
+    ],
+    "reason": null
+  },
+  "success": true,
+  "message": "The run is in progress. Check it again later for its latest state.",
+  "count": null,
+  "pagination": null
+}

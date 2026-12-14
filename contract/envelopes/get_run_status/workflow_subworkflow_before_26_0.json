@@ -1,0 +1,24 @@
+{
+  "data": {
+    "kind": "workflow",
+    "id": "1c1c1c1c1c1c1c1c",
+    "name": "RNA-seq QC",
+    "state": "running",
+    "history_id": "h0001",
+    "job_counts": {
+      "completed": 1,
+      "failed": 0,
+      "running": 1,
+      "queued": 0,
+      "other": 0,
+      "total": 2
+    },
+    "job_ids": null,
+    "outputs": null,
+    "reason": null
+  },
+  "success": true,
+  "message": "The run is in progress. Check it again later for its latest state.",
+  "count": null,
+  "pagination": null
+}

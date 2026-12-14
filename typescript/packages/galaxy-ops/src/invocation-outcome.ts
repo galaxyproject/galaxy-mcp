@@ -18,6 +18,18 @@ const counted = (jobStates: JobStates, wanted: (state: string) => boolean) =>
   Object.entries(jobStates).reduce((sum, [state, n]) => (n && wanted(state) ? sum + n : sum), 0);
 
 /**
+ * How many jobs failed, are paused, and are still moving (any state that is not settled,
+ * paused aside). get_run_status adds a tool run's jobs up with the same tally.
+ */
+export function jobTally(jobStates: JobStates): { failed: number; paused: number; active: number } {
+  return {
+    failed: counted(jobStates, (s) => (JOB_FAILED_STATES as readonly string[]).includes(s)),
+    paused: counted(jobStates, (s) => s === "paused"),
+    active: counted(jobStates, (s) => s !== "paused" && !(JOB_SETTLED_STATES as readonly string[]).includes(s)),
+  };
+}
+
+/**
  * The outcome `state` amounts to: `failing` while a job (or the scheduling itself) has failed
  * and other jobs still move,
  * `failed` once everything settled with a failure, `cancelled` for a stop someone asked for,
@@ -28,12 +40,7 @@ const counted = (jobStates: JobStates, wanted: (state: string) => boolean) =>
  * leave Galaxy's own state, since the run is neither over nor going anywhere by itself.
  */
 export function invocationOutcome(state: string | undefined, jobStates: JobStates): string | undefined {
-  const failed = counted(jobStates, (s) => (JOB_FAILED_STATES as readonly string[]).includes(s));
-  const paused = counted(jobStates, (s) => s === "paused");
-  const active = counted(
-    jobStates,
-    (s) => s !== "paused" && !(JOB_SETTLED_STATES as readonly string[]).includes(s),
-  );
+  const { failed, paused, active } = jobTally(jobStates);
   if (!SCHEDULING_DONE.has(state ?? "") || active) {
     return failed || state === "failed" ? "failing" : state;
   }

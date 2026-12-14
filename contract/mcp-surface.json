@@ -1,7 +1,7 @@
 {
   "$comment": "Generated snapshot of the Galaxy MCP tool surface -- do not edit by hand. Regenerate with `uv run python -m tests.surface_manifest`.",
   "source": "python/src/galaxy_mcp/server.py",
-  "toolCount": 52,
+  "toolCount": 53,
   "tools": [
     {
       "name": "cancel_workflow_invocation",
@@ -837,6 +837,48 @@
           "page_id",
           "revision_id"
         ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_run_status",
+      "tags": [
+        "core",
+        "jobs",
+        "read"
+      ],
+      "annotations": {},
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "invocation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The workflow invocation id invoke_workflow answered with"
+          },
+          "job_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The ids of the jobs run_tool answered with, at most 100"
+          }
+        },
         "type": "object"
       }
     },

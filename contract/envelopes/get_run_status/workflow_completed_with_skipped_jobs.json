@@ -1,0 +1,24 @@
+{
+  "data": {
+    "kind": "workflow",
+    "id": "1c1c1c1c1c1c1c1c",
+    "name": "RNA-seq QC",
+    "state": "completed",
+    "history_id": "h0001",
+    "job_counts": {
+      "completed": 1,
+      "failed": 0,
+      "running": 0,
+      "queued": 0,
+      "other": 3,
+      "total": 4
+    },
+    "job_ids": null,
+    "outputs": null,
+    "reason": null
+  },
+  "success": true,
+  "message": "Every job that ran completed successfully; 3 were skipped and did not run. Read the outputs to review the results.",
+  "count": null,
+  "pagination": null
+}

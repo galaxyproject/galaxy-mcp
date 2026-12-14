@@ -100,6 +100,15 @@ export { getToolCitationsOp, getToolCitations, type ToolCitation, type ToolCitat
 export { getToolRunExamplesOp, getToolRunExamples, type ToolRunExamples } from "./operations/get-tool-run-examples";
 export { searchToolsByKeywordsOp, searchToolsByKeywords, type ToolKeywordMatch } from "./operations/search-tools-by-keywords";
 export { getJobDetailsOp, getJobDetails, type GetJobDetailsResult, type JobDetail } from "./operations/get-job-details";
+export {
+  getRunStatusOp,
+  getRunStatus,
+  RUN_STATE_SENTENCES,
+  type RunStatus,
+  type RunState,
+  type RunJobCounts,
+  type RunOutput,
+} from "./operations/get-run-status";
 export { getJobLogsOp, getJobLogs, JOB_LOG_FIELDS, type JobLogs } from "./operations/get-job-logs";
 export { logEnds } from "./operations/log-ends";
 export { listJobsOp, listJobs, type JobSummary } from "./operations/list-jobs";

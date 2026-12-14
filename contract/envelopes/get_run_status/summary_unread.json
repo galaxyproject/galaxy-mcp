@@ -1,0 +1,14 @@
+{
+  "$comment": "A failed tool call from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `result` is the CallToolResult the MCP wire carries, dumped the way the SDK dumps it (by alias, JSON mode, None-valued fields left out). `sentence` is the same text with FastMCP's own wrapper removed, which is what the tool itself said.",
+  "outcome": "failure",
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "Error calling tool 'get_run_status': Get run status failed: GET: error 502: b'{\"err_msg\": \"Uncaught exception\", \"err_code\": 0}', 0 attempts left: {\"err_msg\": \"Uncaught exception\", \"err_code\": 0}. The run's state is unconfirmed; check it again with get_run_status, and do not submit it again."
+      }
+    ],
+    "isError": true
+  },
+  "sentence": "Get run status failed: GET: error 502: b'{\"err_msg\": \"Uncaught exception\", \"err_code\": 0}', 0 attempts left: {\"err_msg\": \"Uncaught exception\", \"err_code\": 0}. The run's state is unconfirmed; check it again with get_run_status, and do not submit it again."
+}

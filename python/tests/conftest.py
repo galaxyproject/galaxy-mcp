@@ -143,6 +143,7 @@ def _reset_galaxy_state():
     from galaxy_mcp import http_security
     from galaxy_mcp.server import (
         _DATATYPES_MAPPING_CACHE,
+        _RUN_NAMES,
         _TOOL_SCHEMA_CACHE,
         _named_connections,
         _session_connections,
@@ -160,6 +161,7 @@ def _reset_galaxy_state():
     # Clear schema caches to prevent cross-test pollution
     _TOOL_SCHEMA_CACHE.clear()
     _DATATYPES_MAPPING_CACHE.clear()
+    _RUN_NAMES.clear()
     # The version cache outlives a connection on purpose, so a test that wants a
     # particular server version has to start from nothing remembered.
     clear_version_cache()

@@ -1,0 +1,26 @@
+{
+  "data": {
+    "kind": "tool",
+    "id": null,
+    "name": "Tool run",
+    "state": "failed",
+    "history_id": "h0001",
+    "job_counts": {
+      "completed": 0,
+      "failed": 1,
+      "running": 0,
+      "queued": 0,
+      "other": 0,
+      "total": 1
+    },
+    "job_ids": [
+      "0a0a0a0a0a0a0a0a"
+    ],
+    "outputs": null,
+    "reason": "A job exited with code 1."
+  },
+  "success": true,
+  "message": "Galaxy reported a failed job or step. Inspect the failed jobs with get_job_details and get_job_logs before considering a new run.",
+  "count": null,
+  "pagination": null
+}

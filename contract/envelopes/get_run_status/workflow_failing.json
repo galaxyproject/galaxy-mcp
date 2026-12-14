@@ -1,0 +1,35 @@
+{
+  "data": {
+    "kind": "workflow",
+    "id": "1c1c1c1c1c1c1c1c",
+    "name": "RNA-seq QC",
+    "state": "failing",
+    "history_id": "h0001",
+    "job_counts": {
+      "completed": 0,
+      "failed": 0,
+      "running": 1,
+      "queued": 0,
+      "other": 0,
+      "total": 1
+    },
+    "job_ids": null,
+    "outputs": [
+      {
+        "name": "2",
+        "id": "d0000006",
+        "src": "hda"
+      },
+      {
+        "name": "Counts table",
+        "id": "d0000005",
+        "src": "hda"
+      }
+    ],
+    "reason": "when not boolean: Type is: str"
+  },
+  "success": true,
+  "message": "Part of the run failed while other jobs are still running. Inspect what failed with get_job_details and get_job_logs, and check the run again for the rest.",
+  "count": null,
+  "pagination": null
+}

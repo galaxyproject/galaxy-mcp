@@ -1,0 +1,27 @@
+{
+  "data": {
+    "kind": "tool",
+    "id": null,
+    "name": "Concatenate datasets",
+    "state": "paused",
+    "history_id": "h0001",
+    "job_counts": {
+      "completed": 1,
+      "failed": 0,
+      "running": 0,
+      "queued": 0,
+      "other": 1,
+      "total": 2
+    },
+    "job_ids": [
+      "0a0a0a0a0a0a0a0a",
+      "0b0b0b0b0b0b0b0b"
+    ],
+    "outputs": null,
+    "reason": null
+  },
+  "success": true,
+  "message": "Jobs are paused, usually because an input failed. They will not run until someone resumes them in Galaxy; inspect their inputs with get_job_details.",
+  "count": null,
+  "pagination": null
+}

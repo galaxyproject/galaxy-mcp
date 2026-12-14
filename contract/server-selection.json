@@ -96,6 +96,7 @@
       "get_job_logs": "read",
       "get_page": "read",
       "get_page_revision": "read",
+      "get_run_status": "read",
       "get_server_info": "read",
       "get_tool_citations": "read",
       "get_tool_details": "read",

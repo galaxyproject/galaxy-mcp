@@ -1,0 +1,66 @@
+{
+  "$comment": "Canned Galaxy replies -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. Matched by method and path; where a route declares a query, every declared parameter must match, and the most specific matching route wins.",
+  "baseUrl": "https://galaxy.example/",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/version",
+      "query": {},
+      "status": 200,
+      "headers": {},
+      "body": {
+        "version_major": "26.1",
+        "version_minor": "1"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/invocations/1c1c1c1c1c1c1c1c",
+      "query": {},
+      "status": 200,
+      "headers": {},
+      "body": {
+        "model_class": "WorkflowInvocation",
+        "id": "1c1c1c1c1c1c1c1c",
+        "state": "scheduled",
+        "history_id": "h0001",
+        "workflow_id": "w0000001",
+        "create_time": "2026-01-02T03:04:05.000000",
+        "update_time": "2026-01-02T03:14:05.000000",
+        "messages": [],
+        "steps": [
+          {
+            "id": "s0000002",
+            "subworkflow_invocation_id": "5e5e5e5e5e5e5e5e"
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/workflows/w0000001",
+      "query": {},
+      "status": 200,
+      "headers": {},
+      "body": {
+        "id": "w0000001",
+        "name": "RNA-seq QC"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/invocations/1c1c1c1c1c1c1c1c/jobs_summary",
+      "query": {},
+      "status": 200,
+      "headers": {},
+      "body": {
+        "id": "1c1c1c1c1c1c1c1c",
+        "model": "WorkflowInvocation",
+        "populated_state": "ok",
+        "states": {
+          "ok": 2
+        }
+      }
+    }
+  ]
+}

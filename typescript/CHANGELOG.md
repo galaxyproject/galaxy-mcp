@@ -6,10 +6,25 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `get_run_status`: how a run is going, in one read
+
+A new read operation on both servers. It takes the handle `run_tool` or `invoke_workflow`
+answered with -- `jobIds` for a tool run, or `invocationId` for a workflow run -- and adds the run's jobs up to one state: accepted, queued, running, failing (a job failed while others still run), paused (jobs wait on a failed input until resumed), completed, failed,
+cancelled, empty or unknown. The answer counts the jobs by state, lists up to 50 outputs by name,
+and carries Galaxy's reason for a failure. An invocation counts as completed only once every step
+is scheduled and every job has finished, and a run with no jobs is `empty`, never `completed`. An
+id Galaxy does not know is a not-found failure (CLI exit 66) that says where the right id
+comes from. A refused key is still an auth failure (exit 77); any other failed read is a
+connection failure (exit 69) saying the state could not be confirmed and the run must not be
+submitted again. Held to the same golden envelopes as the
+Python server.
+
 ### `get_invocations`: a failed invocation with jobs still running is `failing`
 
 Given an invocation id, `outcome` is now `failing`, not `failed`, while an invocation Galaxy
-marks failed still has jobs running; it becomes `failed` once they settle.
+marks failed still has jobs running; it becomes `failed` once they settle. It counts the jobs
+in Galaxy's jobs summary, which before Galaxy 26.0 leaves out sub-workflows' jobs;
+`get_run_status` adds those, so for a nested workflow on an older Galaxy use it instead.
 
 ### galaxy-mcp can serve several Galaxies
 

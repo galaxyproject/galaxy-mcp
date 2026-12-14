@@ -61,6 +61,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hids -- and become the inputs. An encoded id where a hid belongs, or an extraction that
   names nothing, is refused before anything is sent. The workflow's input slots are in the
   order the datasets and then the collections are listed in.
+- `get_run_status` reads how a run is going, given the handle `run_tool` or
+  `invoke_workflow` answered with: `job_ids` for a tool run, or `invocation_id` for a workflow
+  run. It adds the jobs up to one state -- accepted, queued,
+  running, failing, paused, completed, failed, cancelled, empty or unknown -- counts them by state, lists up
+  to 50 outputs by name, and carries Galaxy's reason for a failure. An invocation counts as
+  completed only once every step is scheduled and every job has finished, and a run with no
+  jobs is `empty`, never `completed`. An id Galaxy does not know is refused with where
+  the right id comes from; any other failed read says the state could not be confirmed and
+  that the run must not be submitted again.
 - `connect` takes `name` to keep a second Galaxy beside the current one instead of replacing
   it. A name is the Galaxy's host (`usegalaxy.eu`) or a shorter alias. While a session holds
   several, every other tool that reaches Galaxy takes an optional `server` and a result says which
@@ -84,7 +93,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `failed`, `cancelled`, `completed`), read from its jobs summary with one more request:
   Galaxy's `state` describes scheduling and reports `completed` for a run whose jobs
   failed. An invocation that failed while some of its jobs still run is `failing` until they
-  settle. Listings are unchanged.
+  settle. It counts the jobs in Galaxy's jobs summary, which before Galaxy 26.0 leaves out
+  sub-workflows' jobs; `get_run_status` adds those. Listings are unchanged.
 - `invoke_workflow(version=...)` runs a specific stored version of the workflow instead of the
   latest. Versions are numbered from 0, oldest first, which is the `version` that
   `get_workflow_details` reports and accepts. The input preflight reads that version's slots
