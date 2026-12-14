@@ -383,15 +383,30 @@ async function readInvocation(ctx: GalaxyContext, run: RunStatus, invocationId: 
     throw new GalaxyConnectionError(`${notThatRecord("invocation", invocationId)} ${RUN_UNCONFIRMED}`);
   }
   const invocation = record(answer);
-  let state = invocation.state as string;
-  run.history_id = text(invocation.history_id);
-  run.outputs = runOutputs([invocation.outputs, "hda"], [invocation.output_collections, "hdca"]);
   const workflowId = text(invocation.workflow_id);
   if (workflowId) {
     // An invocation's workflow_id names the Workflow version, not the StoredWorkflow.
     const init = { params: { path: { workflow_id: workflowId }, query: { instance: true } } };
     run.name = (await runName(ctx, "/api/workflows/{workflow_id}", init)) ?? run.name;
   }
+  await readInvocationState(ctx, run, invocationId, invocation, true);
+}
+
+/**
+ * Fill a workflow run's state in from one read of its invocation; `readAgain` allows one more
+ * read, decided the same way, when the jobs summary cannot tell a cancel from a failure.
+ * server.py's _read_invocation_state.
+ */
+async function readInvocationState(
+  ctx: GalaxyContext,
+  run: RunStatus,
+  invocationId: string,
+  invocation: Json,
+  readAgain: boolean,
+): Promise<void> {
+  const state = invocation.state as string;
+  run.history_id = text(invocation.history_id);
+  run.outputs = runOutputs([invocation.outputs, "hda"], [invocation.output_collections, "hdca"]);
   if (state === "cancelled" || state === "failed") {
     run.state = state;
     const reasons: string[] = [];
@@ -427,15 +442,23 @@ async function readInvocation(ctx: GalaxyContext, run: RunStatus, invocationId: 
   // but the summary says 'failed' for a cancelled invocation too, and the invocation can be
   // cancelled after it was read, so not while a cancellation shows.
   const tally = jobTally(states);
-  if (populatedState === "failed" && state !== "failed" && state !== "cancelling" && !(tally.failed || tally.cancelled)) {
+  if (
+    readAgain &&
+    populatedState === "failed" &&
+    state !== "failed" &&
+    state !== "cancelling" &&
+    !(tally.failed || tally.cancelled)
+  ) {
     // Nothing shows why: a cancel at a workflow pause deletes no job, as only unfinished ones
-    // are. The invocation, read again, says which it was.
+    // are. The invocation, read again, says which it was, and is the one answered.
+    const byId = { params: { path: { invocation_id: invocationId } } };
     const again = await runRead(ctx, "/api/invocations/{invocation_id}", byId);
-    state = record(again).state as string;
-    if (state === "cancelled") {
-      run.state = "cancelled";
-      return;
+    if (!isThisRecord(again, invocationId)) {
+      throw new GalaxyConnectionError(`${notThatRecord("invocation", invocationId)} ${RUN_UNCONFIRMED}`);
     }
+    run.job_counts = null;
+    run.reason = null;
+    return readInvocationState(ctx, run, invocationId, record(again), false);
   }
   const cancelling = state === "cancelling" || tally.cancelled > 0;
   const scheduling = populatedState === "failed" && !cancelling ? "failed" : state;

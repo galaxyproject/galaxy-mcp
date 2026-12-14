@@ -4725,17 +4725,31 @@ def _read_invocation(connection: dict[str, Any], run: dict[str, Any], invocation
     invocation = _run_read(lambda: gi.invocations.show_invocation(invocation_id), not_found)
     if not _is_this_record(invocation, invocation_id):
         raise ValueError(f"{_not_that_record('invocation', invocation_id)} {_RUN_UNCONFIRMED}")
-    state = invocation.get("state")
-    run["history_id"] = _text(invocation.get("history_id"))
-    run["outputs"] = _run_outputs(
-        (invocation.get("outputs"), "hda"), (invocation.get("output_collections"), "hdca")
-    )
     workflow_id = _text(invocation.get("workflow_id"))
     if workflow_id:
         # An invocation's workflow_id names the Workflow version, not the StoredWorkflow.
         run["name"] = (
             _run_name(lambda: gi.workflows.show_workflow(workflow_id, instance=True)) or run["name"]
         )
+    _read_invocation_state(connection, run, invocation_id, invocation, read_again=True)
+
+
+def _read_invocation_state(
+    connection: dict[str, Any],
+    run: dict[str, Any],
+    invocation_id: str,
+    invocation: dict[str, Any],
+    read_again: bool,
+) -> None:
+    """Fill a workflow run's state in from one read of its invocation; `read_again` allows
+    one more read, decided the same way, when the jobs summary cannot tell a cancel from a
+    failure."""
+    gi: GalaxyInstance = connection["gi"]
+    state = invocation.get("state")
+    run["history_id"] = _text(invocation.get("history_id"))
+    run["outputs"] = _run_outputs(
+        (invocation.get("outputs"), "hda"), (invocation.get("output_collections"), "hdca")
+    )
     if state in ("cancelled", "failed"):
         run["state"] = state
         messages = [_record(m) for m in _list(invocation.get("messages"))]
@@ -4769,17 +4783,19 @@ def _read_invocation(connection: dict[str, Any], run: dict[str, Any], invocation
     # can be cancelled after it was read, so not while a cancellation shows.
     failed_jobs, _, _, cancelled_jobs = _job_tally(states)
     if (
-        populated_state == "failed"
+        read_again
+        and populated_state == "failed"
         and state not in ("failed", "cancelling")
         and not (failed_jobs or cancelled_jobs)
     ):
         # Nothing shows why: a cancel at a workflow pause deletes no job, as only unfinished
-        # ones are. The invocation, read again, says which it was.
+        # ones are. The invocation, read again, says which it was, and is the one answered.
         again = _run_read(lambda: gi.invocations.show_invocation(invocation_id))
-        state = _record(again).get("state")
-        if state == "cancelled":
-            run["state"] = "cancelled"
-            return
+        if not _is_this_record(again, invocation_id):
+            raise ValueError(f"{_not_that_record('invocation', invocation_id)} {_RUN_UNCONFIRMED}")
+        run["job_counts"] = run["reason"] = None
+        _read_invocation_state(connection, run, invocation_id, again, read_again=False)
+        return
     cancelling = state == "cancelling" or cancelled_jobs > 0
     scheduling = "failed" if populated_state == "failed" and not cancelling else state
     outcome = _invocation_outcome(scheduling, states)

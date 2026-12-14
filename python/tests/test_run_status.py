@@ -374,16 +374,23 @@ class TestWorkflowRun:
     def test_a_summary_that_says_failed_with_nothing_to_show_why_reads_the_invocation_again(
         self, again, expected
     ):
-        # Cancelled at a workflow pause: Galaxy deletes no finished job.
-        add(f"invocations/{INVOCATION}", self.invocation("ready"))
-        add(f"invocations/{INVOCATION}", self.invocation(again))
-        add("workflows/w0001", {"name": "RNA-seq QC"})
-        add(
-            f"invocations/{INVOCATION}/jobs_summary",
-            {"id": INVOCATION, "populated_state": "failed", "states": {"ok": 1}},
-        )
+        reread = self.invocation(again, messages=[{"reason": "user_request", "details": "x"}])
+        summary = {"id": INVOCATION, "populated_state": "failed", "states": {"ok": 1}}
 
-        assert get_run_status_fn(invocation_id=INVOCATION).data["state"] == expected
+        def answer(*invocations):
+            responses.reset()
+            for invocation in invocations:
+                add(f"invocations/{INVOCATION}", invocation)
+            add("workflows/w0001", {"name": "RNA-seq QC"})
+            add(f"invocations/{INVOCATION}/jobs_summary", summary)
+            return get_run_status_fn(invocation_id=INVOCATION)
+
+        # Cancelled at a workflow pause: Galaxy deletes no finished job.
+        read_again = answer(self.invocation("ready"), reread)
+        read_once = answer(reread)
+
+        assert read_again.data["state"] == expected
+        assert (read_again.data, read_again.message) == (read_once.data, read_once.message)
 
     @pytest.mark.parametrize(
         ("populated", "job_states"),

@@ -219,16 +219,29 @@ describe("get_run_status", () => {
     ["cancelling", "running"],
     ["failed", "failed"],
   ])("reads the invocation again when the summary says failed with nothing to show why (%s): %s", async (again, expected) => {
+    const reread = {
+      id: INVOCATION,
+      state: again,
+      workflow_id: "w0001",
+      messages: [{ reason: "user_request", details: "x" }],
+    };
+    const summary = { data: { id: INVOCATION, populated_state: "failed", states: { ok: 1 } } };
     // Cancelled at a workflow pause: Galaxy deletes no finished job.
     let reads = 0;
     const { ctx } = galaxy({
       get [`/api/invocations/${INVOCATION}`]() {
-        return { data: { id: INVOCATION, state: reads++ ? again : "ready", workflow_id: "w0001" } };
+        return { data: reads++ ? reread : { ...reread, state: "ready", messages: [] } };
       },
-      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { id: INVOCATION, populated_state: "failed", states: { ok: 1 } } },
+      [`/api/invocations/${INVOCATION}/jobs_summary`]: summary,
     });
-    expect((await getRunStatus({ invocationId: INVOCATION }, ctx)).state).toBe(expected);
+    const readAgain = await getRunStatus({ invocationId: INVOCATION }, ctx);
+    const once = galaxy({
+      [`/api/invocations/${INVOCATION}`]: { data: reread },
+      [`/api/invocations/${INVOCATION}/jobs_summary`]: summary,
+    });
+    expect(readAgain.state).toBe(expected);
     expect(reads).toBe(2);
+    expect(readAgain).toEqual(await getRunStatus({ invocationId: INVOCATION }, once.ctx));
   });
 
   it.each([
