@@ -11,7 +11,7 @@ import {
 } from "../src/errors";
 
 describe("error classification", () => {
-  it("maps 401/403 -> auth, 404 -> not found, 408/429 -> connection, all other 4xx -> validation", () => {
+  it("maps 401/403 -> auth, 404 -> not found, 408/429/5xx -> connection, all other 4xx -> validation", () => {
     expect(classifyHttp(400, undefined)).toBeInstanceOf(GalaxyValidationError);
     expect(classifyHttp(401, undefined)).toBeInstanceOf(GalaxyAuthError);
     expect(classifyHttp(403, undefined)).toBeInstanceOf(GalaxyAuthError);
@@ -20,6 +20,7 @@ describe("error classification", () => {
     expect(classifyHttp(409, undefined)).toBeInstanceOf(GalaxyValidationError);
     expect(classifyHttp(422, undefined)).toBeInstanceOf(GalaxyValidationError);
     expect(classifyHttp(429, undefined)).toBeInstanceOf(GalaxyConnectionError);
+    expect(classifyHttp(502, undefined)).toBeInstanceOf(GalaxyConnectionError);
   });
   it("maps other non-2xx to a generic connection error carrying status", () => {
     const e = classifyHttp(500, { err_msg: "boom" });
