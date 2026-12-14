@@ -4490,13 +4490,22 @@ _RUN_UNCONFIRMED = (
 
 def _run_read(read: Callable[[], Any], not_found: str | None) -> Any:
     """One read get_run_status makes: its answer, `not_found` (when given) for a 400 (an id
-    Galaxy cannot decode) or a 404, and format_error's sentence for any other failure."""
+    Galaxy cannot decode) or a 404, and format_error's sentence for any other failure --
+    including a 200 that carries Galaxy's error body (see _refuse_error_body)."""
     try:
-        return read()
+        answer = read()
     except Exception as e:
         if not_found and _http_status(e) in (400, 404):
             raise ValueError(not_found) from None
         raise ValueError(f"{format_error('Get run status', e)}. {_RUN_UNCONFIRMED}") from e
+    if isinstance(answer, dict) and "err_msg" in answer:
+        said = format_error(
+            "Get run status",
+            Exception(str(answer.get("err_msg"))),
+            {"err_code": answer.get("err_code")},
+        )
+        raise ValueError(f"{said}. {_RUN_UNCONFIRMED}")
+    return answer
 
 
 def _text(value: Any) -> str | None:
@@ -4678,12 +4687,30 @@ def _run_name(gi: GalaxyInstance, kind: str, item_id: str, read: Callable[[], An
     return _RUN_NAMES[key]
 
 
+def _is_count(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _jobs_summary(gi: GalaxyInstance, invocation_id: str) -> dict[str, Any]:
+    """An invocation's jobs summary, refused unless it is that invocation's and every count
+    in it is a whole number: a state is never read off anything else."""
+    summary = _run_read(partial(gi.invocations.get_invocation_summary, invocation_id), None)
+    states = _record(summary).get("states")
+    if (
+        not _is_this_record(summary, invocation_id)
+        or not isinstance(states, dict)
+        or not all(_is_count(n) for n in states.values())
+    ):
+        raise ValueError(
+            f"Galaxy answered the read of the jobs summary of invocation '{invocation_id}' with "
+            "something that is not that summary (no matching id, or job counts that are not "
+            f"whole numbers), so no state was read from it. {_RUN_UNCONFIRMED}"
+        )
+    return cast(dict[str, Any], summary)
+
+
 def _summary_states(summary: dict[str, Any]) -> dict[str, int]:
-    return {
-        s: n
-        for s, n in _record(summary.get("states")).items()
-        if isinstance(n, int) and not isinstance(n, bool)
-    }
+    return dict(summary["states"])
 
 
 def _subinvocation_ids(invocation: dict[str, Any]) -> list[str]:
@@ -4715,9 +4742,11 @@ def _subworkflow_jobs(
         if len(seen) >= _RUN_MAX_SUBINVOCATIONS:
             return states, populated, False
         seen.add(sub_id)
-        sub = _record(_run_read(partial(gi.invocations.show_invocation, sub_id), None))
+        sub = _run_read(partial(gi.invocations.show_invocation, sub_id), None)
+        if not _is_this_record(sub, sub_id):
+            raise ValueError(f"{_not_that_record('invocation', sub_id)} {_RUN_UNCONFIRMED}")
         queue += _subinvocation_ids(sub)
-        summary = _record(_run_read(partial(gi.invocations.get_invocation_summary, sub_id), None))
+        summary = _jobs_summary(gi, sub_id)
         for sub_state, count in _summary_states(summary).items():
             states[sub_state] = states.get(sub_state, 0) + count
         sub_populated = summary.get("populated_state")
@@ -4773,10 +4802,8 @@ def _read_invocation(connection: dict[str, Any], run: dict[str, Any], invocation
         # they settle, as get_invocations has it.
         if state == "cancelled":
             return
-    summary = _record(
-        # The invocation was just read, so a failure here is no reason to call it missing.
-        _run_read(lambda: gi.invocations.get_invocation_summary(invocation_id), None)
-    )
+    # The invocation was just read, so a failure here is no reason to call it missing.
+    summary = _jobs_summary(gi, invocation_id)
     states = _summary_states(summary)
     populated_state = summary.get("populated_state")
     # Before 26.0 a jobs summary leaves sub-workflows' jobs out, so they are added here; from

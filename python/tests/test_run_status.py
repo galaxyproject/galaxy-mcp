@@ -204,7 +204,8 @@ class TestWorkflowRun:
         )
         add("workflows/w0001", {"name": "RNA-seq QC"})
         add(
-            f"invocations/{INVOCATION}/jobs_summary", {"populated_state": "ok", "states": {"ok": 3}}
+            f"invocations/{INVOCATION}/jobs_summary",
+            {"id": INVOCATION, "populated_state": "ok", "states": {"ok": 3}},
         )
 
         result = get_run_status_fn(invocation_id=INVOCATION)
@@ -243,7 +244,7 @@ class TestWorkflowRun:
         add("workflows/w0001", {"name": "RNA-seq QC"})
         add(
             f"invocations/{INVOCATION}/jobs_summary",
-            {"populated_state": populated, "states": job_states},
+            {"id": INVOCATION, "populated_state": populated, "states": job_states},
         )
 
         assert get_run_status_fn(invocation_id=INVOCATION).data["state"] == expected
@@ -255,7 +256,7 @@ class TestWorkflowRun:
         add("workflows/w0001", {"name": "RNA-seq QC"})
         add(
             f"invocations/{INVOCATION}/jobs_summary",
-            {"populated_state": "ok", "states": {"ok": 2}},
+            {"id": INVOCATION, "populated_state": "ok", "states": {"ok": 2}},
         )
         add("version", status=500)
 
@@ -271,7 +272,7 @@ class TestWorkflowRun:
         add("workflows/w0001", {"name": "RNA-seq QC"})
         add(
             f"invocations/{INVOCATION}/jobs_summary",
-            {"populated_state": "ok", "states": {"ok": 1, "error": 1}},
+            {"id": INVOCATION, "populated_state": "ok", "states": {"ok": 1, "error": 1}},
         )
         add("version", status=500)
 
@@ -318,12 +319,15 @@ class TestWorkflowRun:
         add("workflows/w0001", {"name": "RNA-seq QC"})
         add(
             f"invocations/{INVOCATION}/jobs_summary",
-            {"populated_state": "ok", "states": {"ok": 1}},
+            {"id": INVOCATION, "populated_state": "ok", "states": {"ok": 1}},
         )
         add("version", {"version_major": "25.0", "version_minor": "1"})
         for sub in subs:
             add(f"invocations/{sub}", {"id": sub, "state": "scheduled"})
-            add(f"invocations/{sub}/jobs_summary", {"populated_state": "ok", "states": {"ok": 1}})
+            add(
+                f"invocations/{sub}/jobs_summary",
+                {"id": sub, "populated_state": "ok", "states": {"ok": 1}},
+            )
 
         result = get_run_status_fn(invocation_id=INVOCATION)
 
@@ -357,7 +361,7 @@ class TestWorkflowRun:
         add("workflows/w0001", {"name": "RNA-seq QC"})
         add(
             f"invocations/{INVOCATION}/jobs_summary",
-            {"populated_state": "new", "states": {"ok": 2}},
+            {"id": INVOCATION, "populated_state": "new", "states": {"ok": 2}},
         )
 
         assert get_run_status_fn(invocation_id=INVOCATION).data["state"] == "queued"
@@ -374,7 +378,10 @@ class TestWorkflowRun:
             ),
         )
         add("workflows/w0001", {"name": "RNA-seq QC"})
-        add(f"invocations/{INVOCATION}/jobs_summary", {"populated_state": "failed", "states": {}})
+        add(
+            f"invocations/{INVOCATION}/jobs_summary",
+            {"id": INVOCATION, "populated_state": "failed", "states": {}},
+        )
 
         result = get_run_status_fn(invocation_id=INVOCATION)
 
@@ -407,7 +414,7 @@ class TestWorkflowRun:
         add("workflows/w0001", {"name": "RNA-seq QC"})
         add(
             f"invocations/{INVOCATION}/jobs_summary",
-            {"populated_state": "new", "states": {"ok": 1}},
+            {"id": INVOCATION, "populated_state": "new", "states": {"ok": 1}},
         )
 
         result = get_run_status_fn(invocation_id=INVOCATION)
@@ -449,4 +456,35 @@ class TestRefusals:
         add(f"invocations/{INVOCATION}", {"err_msg": "busy"}, status=503)
 
         with pytest.raises(ValueError, match="failed: .*503.*do not submit"):
+            get_run_status_fn(invocation_id=INVOCATION)
+
+    @pytest.mark.parametrize(
+        "summary",
+        [
+            {"err_msg": "Uncaught exception", "err_code": 0},
+            {"id": "fedcba9876543210", "populated_state": "ok", "states": {"ok": 1}},
+            {"id": INVOCATION, "populated_state": "ok", "states": {"ok": 1, "error": "2"}},
+            {"id": INVOCATION, "populated_state": "ok", "states": {"ok": True}},
+            {"id": INVOCATION, "populated_state": "ok"},
+        ],
+    )
+    @responses.activate
+    def test_a_summary_that_is_not_this_one_is_unconfirmed(self, summary):
+        add(
+            f"invocations/{INVOCATION}",
+            {"id": INVOCATION, "state": "scheduled", "workflow_id": "w0001"},
+        )
+        add("workflows/w0001", {"name": "RNA-seq QC"})
+        add(f"invocations/{INVOCATION}/jobs_summary", summary)
+
+        with pytest.raises(ValueError, match="do not submit it again"):
+            get_run_status_fn(invocation_id=INVOCATION)
+
+    @responses.activate
+    def test_a_reply_that_is_not_json_is_unconfirmed(self):
+        responses.add(
+            responses.GET, f"{BASE}/api/invocations/{INVOCATION}", body="<html>Bad gateway</html>"
+        )
+
+        with pytest.raises(ValueError, match="GET: invalid JSON .*do not submit it again"):
             get_run_status_fn(invocation_id=INVOCATION)

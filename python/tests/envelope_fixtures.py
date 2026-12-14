@@ -4879,6 +4879,55 @@ def run_status_failure_cases(add: AddFailure) -> None:
             ),
         ],
     )
+    invocation = route(f"/api/invocations/{RUN_INVOCATION}", run_invocation("scheduled"))
+    workflow = route("/api/workflows/w0000001", {"id": "w0000001", "name": "RNA-seq QC"})
+    summary_path = f"/api/invocations/{RUN_INVOCATION}/jobs_summary"
+    add(
+        "get_run_status",
+        "summary_error_body",
+        "the jobs summary answered 200 with Galaxy's error body: unconfirmed, in Galaxy's words",
+        {"invocation_id": RUN_INVOCATION},
+        [
+            invocation,
+            workflow,
+            fail(summary_path, 200, '{"err_msg": "Uncaught exception", "err_code": 0}'),
+        ],
+    )
+    add(
+        "get_run_status",
+        "summary_of_another_invocation",
+        "a jobs summary that names another invocation is not read",
+        {"invocation_id": RUN_INVOCATION},
+        [
+            invocation,
+            workflow,
+            route(
+                summary_path,
+                {"id": "2c2c2c2c2c2c2c2c", "populated_state": "ok", "states": {"ok": 1}},
+            ),
+        ],
+    )
+    add(
+        "get_run_status",
+        "summary_count_not_a_number",
+        "a jobs summary with a count that is not a whole number is not read",
+        {"invocation_id": RUN_INVOCATION},
+        [
+            invocation,
+            workflow,
+            route(
+                summary_path,
+                {"id": RUN_INVOCATION, "populated_state": "ok", "states": {"ok": 1, "error": "2"}},
+            ),
+        ],
+    )
+    add(
+        "get_run_status",
+        "not_json",
+        "a proxy's HTML page under a 200: unconfirmed, not a crash",
+        {"invocation_id": RUN_INVOCATION},
+        [fail(f"/api/invocations/{RUN_INVOCATION}", 200, "<html><body>Bad gateway</body></html>")],
+    )
     add(
         "get_run_status",
         "hid_refused",

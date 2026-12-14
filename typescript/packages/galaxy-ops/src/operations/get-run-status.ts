@@ -3,7 +3,8 @@ import type { GalaxyContext } from "../context";
 import { GalaxyConnectionError, GalaxyError, GalaxyNotFoundError, GalaxyValidationError } from "../errors";
 import { invocationOutcome, jobTally } from "../invocation-outcome";
 import { legacyGet } from "../legacy";
-import { pyFormatError } from "../python-failure";
+import { pyBytesRepr, pyFormatError } from "../python-failure";
+import { pyStr } from "../python-values";
 import { JOB_FAILED_STATES } from "../terminal-states";
 import { satisfiesRequirement } from "../version";
 import { stepsInOrder } from "../workflow-steps";
@@ -100,10 +101,41 @@ const RUN_UNCONFIRMED =
 
 type Json = Record<string, unknown>;
 
+/**
+ * A GET whose body is read as text and parsed here, so a 200 that is not JSON -- a proxy's
+ * HTML page -- fails as bioblend's GET fails it on the other server ("GET: invalid JSON"),
+ * worded for `action` and followed by `unconfirmed`, and a 200 that carries Galaxy's error
+ * body (server.py's _refuse_error_body) fails the same way, with Galaxy's message.
+ */
+export async function getJson(
+  ctx: GalaxyContext,
+  path: string,
+  init: object,
+  action: string,
+  unconfirmed: string,
+): Promise<unknown> {
+  const raw = await legacyGet<unknown>(ctx, path, { ...init, parseAs: "text" });
+  let answer = raw;
+  if (typeof raw === "string") {
+    try {
+      answer = JSON.parse(raw);
+    } catch {
+      const said = raw ? `GET: invalid JSON : ${pyBytesRepr(raw)}` : "GET: empty response";
+      throw new GalaxyConnectionError(`${pyFormatError(action, `${said}, 0 attempts left: ${raw}`, 200)}. ${unconfirmed}`);
+    }
+  }
+  if (answer && typeof answer === "object" && "err_msg" in answer) {
+    const body = answer as { err_msg: unknown; err_code?: unknown };
+    const said = pyFormatError(action, pyStr(body.err_msg), null, { err_code: body.err_code }, { statusIsKnown: false });
+    throw new GalaxyConnectionError(`${said}. ${unconfirmed}`);
+  }
+  return answer;
+}
+
 /** One read get_run_status makes: its answer, or `notFound` (when given) for a 400 (an id Galaxy cannot decode) or a 404. */
-async function runRead(ctx: GalaxyContext, path: string, init: unknown, notFound?: string): Promise<unknown> {
+async function runRead(ctx: GalaxyContext, path: string, init: object, notFound?: string): Promise<unknown> {
   try {
-    return await legacyGet<unknown>(ctx, path, init);
+    return await getJson(ctx, path, init, "Get run status", RUN_UNCONFIRMED);
   } catch (err) {
     if (!(err instanceof GalaxyError)) throw err;
     const status = err.http?.status;
@@ -295,11 +327,33 @@ async function readInOrder<T>(ids: string[], read: (id: string) => Promise<T>): 
   });
 }
 
-const summaryStates = (summary: Json): Record<string, number> =>
-  Object.fromEntries(Object.entries(record(summary.states)).filter(([, n]) => typeof n === "number")) as Record<
-    string,
-    number
-  >;
+const isCount = (value: unknown) => typeof value === "number" && Number.isInteger(value) && value >= 0;
+
+/**
+ * An invocation's jobs summary, refused unless it is that invocation's and every count in it is
+ * a whole number: a state is never read off anything else. server.py's _jobs_summary.
+ */
+async function jobsSummary(ctx: GalaxyContext, invocationId: string): Promise<Json> {
+  const byId = { params: { path: { invocation_id: invocationId } } };
+  const summary = await runRead(ctx, "/api/invocations/{invocation_id}/jobs_summary", byId);
+  const states = record(summary).states;
+  if (
+    !isThisRecord(summary, invocationId) ||
+    !states ||
+    typeof states !== "object" ||
+    Array.isArray(states) ||
+    !Object.values(states).every(isCount)
+  ) {
+    throw new GalaxyConnectionError(
+      `Galaxy answered the read of the jobs summary of invocation '${invocationId}' with ` +
+        "something that is not that summary (no matching id, or job counts that are not " +
+        `whole numbers), so no state was read from it. ${RUN_UNCONFIRMED}`,
+    );
+  }
+  return summary as Json;
+}
+
+const summaryStates = (summary: Json): Record<string, number> => ({ ...(summary.states as Record<string, number>) });
 
 const subinvocationIds = (invocation: Json): string[] =>
   list(invocation.steps).flatMap((step) => text(record(step).subworkflow_invocation_id) ?? []);
@@ -324,9 +378,10 @@ async function subworkflowJobs(
     if (seen.has(subId)) continue;
     if (seen.size >= MAX_SUBINVOCATIONS) return { states, populated, everyOne: false };
     seen.add(subId);
-    const byId = { params: { path: { invocation_id: subId } } };
-    queue.push(...subinvocationIds(record(await runRead(ctx, "/api/invocations/{invocation_id}", byId))));
-    const summary = record(await runRead(ctx, "/api/invocations/{invocation_id}/jobs_summary", byId));
+    const sub = await runRead(ctx, "/api/invocations/{invocation_id}", { params: { path: { invocation_id: subId } } });
+    if (!isThisRecord(sub, subId)) throw new GalaxyConnectionError(`${notThatRecord("invocation", subId)} ${RUN_UNCONFIRMED}`);
+    queue.push(...subinvocationIds(record(sub)));
+    const summary = await jobsSummary(ctx, subId);
     for (const [subState, count] of Object.entries(summaryStates(summary))) {
       states[subState] = (states[subState] ?? 0) + count;
     }
@@ -381,7 +436,7 @@ async function readInvocation(ctx: GalaxyContext, run: RunStatus, invocationId: 
     if (state === "cancelled") return;
   }
   // The invocation was just read, so a failure here is no reason to call it missing.
-  const summary = record(await runRead(ctx, "/api/invocations/{invocation_id}/jobs_summary", byId));
+  const summary = await jobsSummary(ctx, invocationId);
   const states = summaryStates(summary);
   let populatedState = summary.populated_state;
   // Before 26.0 a jobs summary leaves sub-workflows' jobs out, so they are added here; from

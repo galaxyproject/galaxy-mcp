@@ -149,7 +149,7 @@ describe("get_run_status", () => {
         data: { id: INVOCATION, state: "scheduled", history_id: "h0001", workflow_id: "w0001", outputs: { Counts: { id: "d5", src: "hda" } } },
       },
       "/api/workflows/w0001": { data: { name: "RNA-seq QC" } },
-      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { populated_state: "ok", states: { ok: 3 } } },
+      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { id: INVOCATION, populated_state: "ok", states: { ok: 3 } } },
     });
     const out = await getRunStatus({ invocationId: INVOCATION }, ctx);
     expect(out).toMatchObject({ kind: "workflow", name: "RNA-seq QC", state: "completed", outputs: [{ name: "Counts", id: "d5", src: "hda" }] });
@@ -173,7 +173,7 @@ describe("get_run_status", () => {
   ])("an invocation %s (populated %s) with jobs %j is %s, as get_invocations has it", async (state, populated, states, expected) => {
     const { ctx } = galaxy({
       [`/api/invocations/${INVOCATION}`]: { data: { id: INVOCATION, state, workflow_id: "w0001" } },
-      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { populated_state: populated, states } },
+      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { id: INVOCATION, populated_state: populated, states } },
     });
     expect((await getRunStatus({ invocationId: INVOCATION }, ctx)).state).toBe(expected);
   });
@@ -182,7 +182,7 @@ describe("get_run_status", () => {
     const steps = [{ subworkflow_invocation_id: "5e5e5e5e5e5e5e5e" }];
     const { ctx } = galaxy({
       [`/api/invocations/${INVOCATION}`]: { data: { id: INVOCATION, state: "scheduled", workflow_id: "w0001", steps } },
-      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { populated_state: "ok", states: { ok: 2 } } },
+      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { id: INVOCATION, populated_state: "ok", states: { ok: 2 } } },
     });
     const out = await getRunStatus({ invocationId: INVOCATION }, ctx);
     expect(out.state).toBe("unknown");
@@ -193,7 +193,7 @@ describe("get_run_status", () => {
     const steps = [{ subworkflow_invocation_id: "5e5e5e5e5e5e5e5e" }];
     const { ctx } = galaxy({
       [`/api/invocations/${INVOCATION}`]: { data: { id: INVOCATION, state: "scheduled", workflow_id: "w0001", steps } },
-      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { populated_state: "ok", states: { ok: 1, error: 1 } } },
+      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { id: INVOCATION, populated_state: "ok", states: { ok: 1, error: 1 } } },
     });
     expect((await getRunStatus({ invocationId: INVOCATION }, ctx)).state).toBe("failing");
   });
@@ -203,11 +203,11 @@ describe("get_run_status", () => {
     const steps = subs.map((sub) => ({ subworkflow_invocation_id: sub }));
     const { ctx } = galaxy({
       [`/api/invocations/${INVOCATION}`]: { data: { id: INVOCATION, state: "scheduled", workflow_id: "w0001", steps } },
-      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { populated_state: "ok", states: { ok: 1 } } },
+      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { id: INVOCATION, populated_state: "ok", states: { ok: 1 } } },
       ...Object.fromEntries(
         subs.flatMap((sub) => [
           [`/api/invocations/${sub}`, { data: { id: sub, state: "scheduled" } }],
-          [`/api/invocations/${sub}/jobs_summary`, { data: { populated_state: "ok", states: { ok: 1 } } }],
+          [`/api/invocations/${sub}/jobs_summary`, { data: { id: sub, populated_state: "ok", states: { ok: 1 } } }],
         ]),
       ),
     });
@@ -241,7 +241,7 @@ describe("get_run_status", () => {
   it("does not call a scheduling invocation completed", async () => {
     const { ctx } = galaxy({
       [`/api/invocations/${INVOCATION}`]: { data: { id: INVOCATION, state: "ready", workflow_id: "w0001" } },
-      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { populated_state: "new", states: { ok: 2 } } },
+      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { id: INVOCATION, populated_state: "new", states: { ok: 2 } } },
     });
     expect((await getRunStatus({ invocationId: INVOCATION }, ctx)).state).toBe("queued");
   });
@@ -278,6 +278,29 @@ describe("get_run_status", () => {
     const err = await getRunStatus({ invocationId: INVOCATION }, ctx).catch((e) => e);
     expect(err).toBeInstanceOf(GalaxyConnectionError);
     expect(err.http?.status).toBe(503);
+  });
+
+  it.each([
+    [{ err_msg: "Uncaught exception", err_code: 0 }],
+    [{ id: "fedcba9876543210", populated_state: "ok", states: { ok: 1 } }],
+    [{ id: INVOCATION, populated_state: "ok", states: { ok: 1, error: "2" } }],
+    [{ id: INVOCATION, populated_state: "ok", states: { ok: true } }],
+    [{ id: INVOCATION, populated_state: "ok" }],
+  ])("leaves a run unconfirmed when its summary is not this one: %j", async (summary) => {
+    const { ctx } = galaxy({
+      [`/api/invocations/${INVOCATION}`]: { data: { id: INVOCATION, state: "scheduled", workflow_id: "w0001" } },
+      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: summary },
+    });
+    const err = await getRunStatus({ invocationId: INVOCATION }, ctx).catch((e) => e);
+    expect(err).toBeInstanceOf(GalaxyConnectionError);
+    expect(err.message).toMatch(/do not submit it again/);
+  });
+
+  it("leaves a run unconfirmed when Galaxy answers with something that is not JSON", async () => {
+    const { ctx } = galaxy({ [`/api/invocations/${INVOCATION}`]: { data: "<html>Bad gateway</html>" } });
+    const err = await getRunStatus({ invocationId: INVOCATION }, ctx).catch((e) => e);
+    expect(err).toBeInstanceOf(GalaxyConnectionError);
+    expect(err.message).toMatch(/GET: invalid JSON .*do not submit it again/);
   });
 
   it.each([
