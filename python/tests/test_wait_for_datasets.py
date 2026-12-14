@@ -49,6 +49,13 @@ def clock(monkeypatch):
     return slept
 
 
+def finish_the_read_left_behind():
+    """Wait out a read the wait left behind, which holds the client lock, so it is not
+    counted in the next test's calls."""
+    with server._gi_lock:
+        pass
+
+
 def dataset(dataset_id, hid, state):
     return {"id": dataset_id, "hid": hid, "name": f"data {hid}", "state": state, "accessible": True}
 
@@ -115,6 +122,7 @@ def test_a_first_read_that_outlasts_the_timeout_is_unconfirmed():
     with pytest.raises(ValueError, match="did not answer for every dataset within 1s"):
         wait(HISTORY, timeout_seconds=1)
     assert time.monotonic() - started < 1.4
+    finish_the_read_left_behind()
 
 
 @responses.activate
@@ -132,6 +140,7 @@ def test_a_read_still_out_at_the_timeout_leaves_the_last_one(monkeypatch):
 
     assert result.data["done"] is False
     assert result.data["waited_seconds"] == 1
+    finish_the_read_left_behind()
 
 
 @responses.activate
@@ -147,6 +156,46 @@ def test_a_cancelled_wait_asks_nothing_more():
 
     assert time.monotonic() - started < 1
     assert len(responses.calls) == 1
+
+
+@responses.activate
+def test_reads_through_the_client_lock_wrapper():
+    galaxy_state["gi"] = server._make_thread_safe(GalaxyInstance(url=BASE, key="test_key"))
+    contents(dataset("d1", 1, "ok"))
+
+    assert wait(HISTORY, timeout_seconds=5).data["done"] is True
+    # The request times out with the wait.
+    assert 0 < responses.calls[0].request.req_kwargs["timeout"] <= 5
+
+
+@responses.activate
+def test_a_wait_gives_up_on_a_client_lock_held_past_its_timeout():
+    galaxy_state["gi"] = server._make_thread_safe(GalaxyInstance(url=BASE, key="test_key"))
+    contents(dataset("d1", 1, "ok"))
+    started = time.monotonic()
+
+    with server._gi_lock, pytest.raises(ValueError, match="did not answer"):
+        wait(HISTORY, timeout_seconds=1)
+    assert time.monotonic() - started < 1.4
+    # Nor does the read send once the lock is free.
+    time.sleep(0.3)
+    assert len(responses.calls) == 0
+
+
+@responses.activate
+def test_a_wait_cancelled_while_it_waits_for_the_client_lock_sends_nothing():
+    galaxy_state["gi"] = server._make_thread_safe(GalaxyInstance(url=BASE, key="test_key"))
+    contents(dataset("d1", 1, "ok"))
+
+    async def cancelled_while_it_waits():
+        with anyio.move_on_after(0.2):
+            await wait_for_datasets_fn(HISTORY)
+
+    with server._gi_lock:
+        asyncio.run(cancelled_while_it_waits())
+    # The read left behind now gets the lock, and must not send.
+    time.sleep(0.3)
+    assert len(responses.calls) == 0
 
 
 @responses.activate
