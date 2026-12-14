@@ -14,7 +14,7 @@ import { basename } from "node:path";
 import { z } from "zod";
 import type { GalaxyContext } from "../context";
 import { DetailedError } from "tus-js-client";
-import { GalaxyAuthError, GalaxyConnectionError, GalaxyError } from "../errors";
+import { GalaxyAuthError, GalaxyConnectionError, GalaxyError, GalaxyValidationError, httpError } from "../errors";
 import { legacyPost } from "../legacy";
 import { tusUploadFile } from "../tus-upload";
 import { register, runOperation } from "./registry";
@@ -28,10 +28,37 @@ export interface UploadFileResult {
 
 const input = {
   path: z.string().describe("Local file path to upload"),
-  historyId: z.string().optional().describe("Target history id; omit to use Galaxy's default"),
+  historyId: z.string().optional().describe("Target history id; omit to use the most recently used history"),
 };
 
 type In = { path: string; historyId?: string };
+
+/**
+ * The history an upload goes to: the one named, or else the user's most recently used, as the
+ * Python server picks. Asked before any bytes are sent, since Galaxy's fetch API needs one.
+ * Galaxy answers 404 when the account has none, and can return an archived one, which takes no
+ * new datasets.
+ */
+async function uploadHistory(ctx: GalaxyContext, historyId?: string): Promise<string> {
+  if (historyId !== undefined) return historyId;
+  const { data, error, response } = await ctx.client.GET("/api/histories/most_recently_used", {});
+  const none = response.status === 404;
+  if (!none && (error || response.status < 200 || response.status >= 300)) throw httpError(response, error);
+  const recent = none ? undefined : (data as { id?: unknown; name?: unknown; archived?: unknown } | null | undefined);
+  if (typeof recent?.id !== "string") {
+    throw new GalaxyValidationError(
+      "Failed to upload file: This account has no history to upload into. Create one with create_history, " +
+        "or pass history_id. Nothing was uploaded.",
+    );
+  }
+  if (recent.archived === true) {
+    throw new GalaxyValidationError(
+      `Failed to upload file: The most recently used history, '${String(recent.name)}', is archived and takes ` +
+        "no new datasets. Pass history_id, or create one with create_history. Nothing was uploaded.",
+    );
+  }
+  return recent.id;
+}
 
 async function run(i: In, ctx: GalaxyContext): Promise<UploadFileResult> {
   if (!existsSync(i.path)) {
@@ -43,6 +70,7 @@ async function run(i: In, ctx: GalaxyContext): Promise<UploadFileResult> {
   }
 
   const file = basename(i.path);
+  const historyId = await uploadHistory(ctx, i.historyId);
   const baseUrl = ctx.baseUrl;
   const apiKey = ctx.apiKey;
 
@@ -82,10 +110,8 @@ async function run(i: In, ctx: GalaxyContext): Promise<UploadFileResult> {
     ],
     "files_0|file_data": { session_id: sessionId, name: file },
     auto_decompress: false,
+    history_id: historyId,
   };
-  if (i.historyId) {
-    payload["history_id"] = i.historyId;
-  }
 
   return legacyPost<UploadFileResult>(ctx, "/api/tools/fetch", { body: payload });
 }

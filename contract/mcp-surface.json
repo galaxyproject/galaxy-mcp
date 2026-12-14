@@ -2013,7 +2013,7 @@
               }
             ],
             "default": null,
-            "description": "Target history ID. If None, uses the most recent history.\n        Recommend always specifying for clarity."
+            "description": "Target history ID. If None, the most recently used history, picked\n        before the file is sent. Recommend always specifying for clarity."
           }
         },
         "required": [

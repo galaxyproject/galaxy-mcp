@@ -375,7 +375,7 @@ describe("tus upload: the key only goes to the configured Galaxy", () => {
     const galaxy = await tusGalaxy(() => `${target.base}/api/histories/steal`);
     const ctx = createGalaxyContext({ baseUrl: galaxy.base, apiKey: KEY, serverVersion: "26.0" });
     const started = Date.now();
-    const env = await runWithEnvelope(uploadFileOp, { path: file() } as never, ctx);
+    const env = await runWithEnvelope(uploadFileOp, { path: file(), historyId: "h1" } as never, ctx);
     expect(Date.now() - started).toBeLessThan(900); // the first tus retry waits 1s
     expect(env).toMatchObject({ success: false, errorKind: "connection" });
     expect(env.message).toBe(
@@ -401,7 +401,7 @@ describe("tus upload: the key only goes to the configured Galaxy", () => {
   const uploadEnvelope = async (g: Running) => {
     const ctx = createGalaxyContext({ baseUrl: g.base, apiKey: KEY, serverVersion: "26.0" });
     const started = Date.now();
-    const env = await runWithEnvelope(uploadFileOp, { path: file() } as never, ctx);
+    const env = await runWithEnvelope(uploadFileOp, { path: file(), historyId: "h1" } as never, ctx);
     expect(Date.now() - started).toBeLessThan(900); // the first tus retry would wait 1s
     return env;
   };
