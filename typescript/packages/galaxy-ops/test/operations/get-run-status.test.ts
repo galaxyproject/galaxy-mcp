@@ -165,6 +165,9 @@ describe("get_run_status", () => {
     ["completed", "ok", { stopped: 1 }, "running"],
     ["scheduled", "ok", { ok: 1, deleted: 1 }, "cancelled"],
     ["ready", "new", { deleted: 1 }, "queued"],
+    // Cancelled between the invocation read and the summary read, which says failed.
+    ["scheduled", "failed", { deleting: 1 }, "cancelled"],
+    ["scheduled", "failed", { ok: 1 }, "failed"],
   ])("an invocation %s (populated %s) with jobs %j is %s, as get_invocations has it", async (state, populated, states, expected) => {
     const { ctx } = galaxy({
       [`/api/invocations/${INVOCATION}`]: { data: { id: INVOCATION, state, workflow_id: "w0001" } },
@@ -189,12 +192,14 @@ describe("get_run_status", () => {
   });
 
   it.each([
-    [{ ok: 1 }, "running"],
-    [{ error: 1, running: 1 }, "failing"],
-  ])("calls a cancelling invocation with jobs %j %s", async (states, expected) => {
+    ["ok", { ok: 1 }, "running"],
+    ["ok", { error: 1, running: 1 }, "failing"],
+    // Cancelled before the summary read, which then says failed.
+    ["failed", { error: 1 }, "failing"],
+  ])("calls a cancelling invocation (populated %s) with jobs %j %s", async (populated, states, expected) => {
     const { ctx } = galaxy({
       [`/api/invocations/${INVOCATION}`]: { data: { id: INVOCATION, state: "cancelling", workflow_id: "w0001" } },
-      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { id: INVOCATION, populated_state: "ok", states } },
+      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { id: INVOCATION, populated_state: populated, states } },
     });
     expect((await getRunStatus({ invocationId: INVOCATION }, ctx)).state).toBe(expected);
   });

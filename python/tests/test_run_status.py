@@ -230,6 +230,9 @@ class TestWorkflowRun:
             ("completed", "ok", {"stopped": 1}, "running"),
             ("scheduled", "ok", {"ok": 1, "deleted": 1}, "cancelled"),
             ("ready", "new", {"deleted": 1}, "queued"),
+            # Cancelled between the invocation read and the summary read, which says failed.
+            ("scheduled", "failed", {"deleting": 1}, "cancelled"),
+            ("scheduled", "failed", {"ok": 1}, "failed"),
         ],
     )
     @responses.activate
@@ -356,13 +359,21 @@ class TestWorkflowRun:
         assert result.data["state"] == "running"
         assert "Cancellation was requested" in result.data["reason"]
 
+    @pytest.mark.parametrize(
+        ("populated", "job_states"),
+        [
+            ("ok", {"error": 1, "running": 1}),
+            # Cancelled before the summary read, which then says failed.
+            ("failed", {"error": 1}),
+        ],
+    )
     @responses.activate
-    def test_cancelling_keeps_a_failure_already_seen(self):
+    def test_cancelling_keeps_a_failure_already_seen(self, populated, job_states):
         add(f"invocations/{INVOCATION}", self.invocation("cancelling"))
         add("workflows/w0001", {"name": "RNA-seq QC"})
         add(
             f"invocations/{INVOCATION}/jobs_summary",
-            {"id": INVOCATION, "populated_state": "ok", "states": {"error": 1, "running": 1}},
+            {"id": INVOCATION, "populated_state": populated, "states": job_states},
         )
 
         assert get_run_status_fn(invocation_id=INVOCATION).data["state"] == "failing"

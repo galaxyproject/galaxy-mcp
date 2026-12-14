@@ -4757,12 +4757,17 @@ def _read_invocation(connection: dict[str, Any], run: dict[str, Any], invocation
         run["state"] = "unknown"
         return
     # 'scheduled' and a populated_state of 'ok' say every step was expanded into jobs, not
-    # that those jobs succeeded.
-    populated = state in ("scheduled", "completed") and populated_state == "ok"
+    # that those jobs succeeded. A populated_state of 'failed' says no more will be.
+    populated = (
+        state in ("scheduled", "completed") and populated_state == "ok"
+    ) or populated_state == "failed"
     # A failure is the one get_invocations reports for the same invocation, failing while
     # other jobs still move; anything else is read off the jobs, since that outcome can pass
-    # on Galaxy's own "completed". A step that failed to expand into jobs fails it the same way.
-    scheduling = "failed" if populated_state == "failed" else state
+    # on Galaxy's own "completed". A step that failed to expand into jobs fails it the same
+    # way -- but the summary says 'failed' for a cancelled invocation too, and the invocation
+    # can be cancelled after it was read, so not while a cancellation shows.
+    cancelling = state == "cancelling" or _job_tally(states)[3] > 0
+    scheduling = "failed" if populated_state == "failed" and not cancelling else state
     outcome = _invocation_outcome(scheduling, states)
     if outcome in ("failing", "failed"):
         run["state"] = outcome

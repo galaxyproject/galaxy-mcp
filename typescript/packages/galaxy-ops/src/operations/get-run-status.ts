@@ -402,12 +402,16 @@ async function readInvocation(ctx: GalaxyContext, run: RunStatus, invocationId: 
     return;
   }
   // 'scheduled' and a populated_state of 'ok' say every step was expanded into jobs, not that
-  // those jobs succeeded.
-  const populated = (state === "scheduled" || state === "completed") && populatedState === "ok";
+  // those jobs succeeded. A populated_state of 'failed' says no more will be.
+  const populated =
+    ((state === "scheduled" || state === "completed") && populatedState === "ok") || populatedState === "failed";
   // A failure is the one get_invocations reports for the same invocation, failing while other
   // jobs still move; anything else is read off the jobs, since that outcome can pass on
-  // Galaxy's own "completed". A step that failed to expand into jobs fails it the same way.
-  const scheduling = populatedState === "failed" ? "failed" : state;
+  // Galaxy's own "completed". A step that failed to expand into jobs fails it the same way --
+  // but the summary says 'failed' for a cancelled invocation too, and the invocation can be
+  // cancelled after it was read, so not while a cancellation shows.
+  const cancelling = state === "cancelling" || jobTally(states).cancelled > 0;
+  const scheduling = populatedState === "failed" && !cancelling ? "failed" : state;
   const outcome = invocationOutcome(scheduling, states);
   if (outcome === "failing" || outcome === "failed") run.state = outcome;
   else run.state = jobsState(states, run.job_counts, populated);
