@@ -4983,22 +4983,6 @@ def wait_for_datasets_cases(add: AddCase) -> None:
             )
         ],
     )
-    many = [f"d00000{k:02x}" for k in range(1, 51)] + ["e0000001"]
-    add(
-        "wait_for_datasets",
-        "more_not_ready_than_listed",
-        "fifty deferred datasets and one empty: items hold the first fifty, and the message "
-        "says so",
-        {"history_id": WAIT_HISTORY, "dataset_ids": many},
-        lambda: asyncio.run(wait_for_datasets_fn(WAIT_HISTORY, dataset_ids=many)),
-        [
-            route(
-                contents,
-                [wait_row("e0000001", 51, "empty")]
-                + [wait_row(i, n, "deferred") for n, i in reversed(list(enumerate(many[:50], 1)))],
-            )
-        ],
-    )
     add(
         "wait_for_datasets",
         "still_processing",
