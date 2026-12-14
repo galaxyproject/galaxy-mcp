@@ -3139,6 +3139,28 @@ def history_mutation_cases(add: AddCase) -> None:
         lambda: create_history_fn("RNA-seq Sample A"),
         [route("/api/histories", created, method="POST")],
     )
+    history_note = "AI assistant: Find genes that respond to heat in sample A"
+    add(
+        "create_history",
+        "with_purpose",
+        "the purpose written as the annotation straight after the history is made",
+        {
+            "history_name": "RNA-seq Sample A",
+            "purpose": "Find genes that respond to heat in sample A",
+        },
+        lambda: create_history_fn(
+            "RNA-seq Sample A", purpose="Find genes that respond to heat in sample A"
+        ),
+        [
+            route("/api/histories", created, method="POST"),
+            route(
+                "/api/histories/h0000new",
+                {**created, "annotation": history_note},
+                method="PUT",
+                json_body={"annotation": history_note},
+            ),
+        ],
+    )
     add(
         "update_history",
         "name_only",
@@ -3733,6 +3755,78 @@ def run_tool_cases(add: AddCase) -> None:
             }
         ],
     }
+    run_note = "AI assistant: Check read quality before trimming"
+    mapped_input = {"input_file": {"batch": True, "values": [{"src": "hdca", "id": "c0000010"}]}}
+    mapped = {
+        **submission,
+        "outputs": [
+            {**submission["outputs"][0], "name": "FastQC on data 2: Webpage"},
+            {
+                **submission["outputs"][0],
+                "id": "d0000021",
+                "hid": 6,
+                "name": "FastQC on data 2: RawData",
+                "output_name": "text_file",
+                "file_ext": "txt",
+            },
+        ],
+        "implicit_collections": [
+            {
+                "id": "c0000021",
+                "name": "FastQC on collection 1: Webpage",
+                "output_name": "html_file",
+            },
+            {
+                "id": "c0000022",
+                "name": "FastQC on collection 1: RawData",
+                "output_name": "text_file",
+            },
+        ],
+    }
+    add(
+        "run_tool",
+        "with_purpose",
+        "a run mapped over a collection: its datasets take the purpose in one batch update; "
+        "Galaxy before 27.0 drops the collections' annotation, so only the datasets count",
+        {
+            "history_id": "h0000",
+            "tool_id": "fastqc",
+            "inputs": mapped_input,
+            "purpose": "Check read quality before trimming",
+        },
+        lambda: run_tool_fn(
+            "h0000", "fastqc", mapped_input, purpose="Check read quality before trimming"
+        ),
+        [
+            route("/api/tools/fastqc", fastqc_schema),
+            route("/api/tools", mapped, method="POST"),
+            route(
+                "/api/histories/h0000/contents",
+                [
+                    {"id": dataset_id, "annotation": run_note}
+                    for dataset_id in ("d0000020", "d0000021")
+                ],
+                method="PUT",
+                query={"keys": "id,annotation"},
+                json_body={
+                    "items": [
+                        {"history_content_type": "dataset", "id": dataset_id}
+                        for dataset_id in ("d0000020", "d0000021")
+                    ],
+                    "annotation": run_note,
+                },
+            ),
+            *[
+                route(
+                    f"/api/histories/h0000/contents/dataset_collections/{collection_id}",
+                    {},
+                    method="PUT",
+                    json_body={"annotation": run_note},
+                )
+                for collection_id in ("c0000021", "c0000022")
+            ],
+        ],
+    )
     add(
         "run_tool",
         "dataset_input_checked_first",
@@ -5430,6 +5524,13 @@ def refusal_cases(add: AddFailure) -> None:
                 {"id": "c0001", "name": "My collection", "collection_type": "list"},
             ),
         ],
+    )
+    add(
+        "run_tool",
+        "purpose_over_300_characters",
+        "a run purpose longer than a note on an output should be",
+        {"history_id": "h0001", "tool_id": "fastqc", "inputs": {}, "purpose": "x" * 301},
+        [],
     )
 
 

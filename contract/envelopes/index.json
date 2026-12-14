@@ -1,8 +1,8 @@
 {
   "$comment": "Generated golden envelopes from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `input` is spelled in the server's own parameter names, which is what the MCP wire takes. A case whose `outcome` is \"failure\" pins the tool result a failed call answers with instead of an envelope.",
   "source": "python/src/galaxy_mcp/server.py",
-  "caseCount": 306,
-  "failureCaseCount": 107,
+  "caseCount": 309,
+  "failureCaseCount": 108,
   "cases": [
     {
       "tool": "search_tools_by_name",
@@ -1740,6 +1740,18 @@
       "replies": "create_history/named.galaxy.json"
     },
     {
+      "tool": "create_history",
+      "case": "with_purpose",
+      "note": "the purpose written as the annotation straight after the history is made",
+      "outcome": "success",
+      "input": {
+        "history_name": "RNA-seq Sample A",
+        "purpose": "Find genes that respond to heat in sample A"
+      },
+      "envelope": "create_history/with_purpose.json",
+      "replies": "create_history/with_purpose.galaxy.json"
+    },
+    {
       "tool": "update_history",
       "case": "name_only",
       "note": "one field changed, which the message has to name and the record has to show",
@@ -1796,6 +1808,30 @@
       },
       "envelope": "run_tool/scalar_inputs.json",
       "replies": "run_tool/scalar_inputs.galaxy.json"
+    },
+    {
+      "tool": "run_tool",
+      "case": "with_purpose",
+      "note": "a run mapped over a collection: its datasets take the purpose in one batch update; Galaxy before 27.0 drops the collections' annotation, so only the datasets count",
+      "outcome": "success",
+      "input": {
+        "history_id": "h0000",
+        "tool_id": "fastqc",
+        "inputs": {
+          "input_file": {
+            "batch": true,
+            "values": [
+              {
+                "src": "hdca",
+                "id": "c0000010"
+              }
+            ]
+          }
+        },
+        "purpose": "Check read quality before trimming"
+      },
+      "envelope": "run_tool/with_purpose.json",
+      "replies": "run_tool/with_purpose.galaxy.json"
     },
     {
       "tool": "run_tool",
@@ -3621,6 +3657,20 @@
       },
       "envelope": "get_dataset_details/is_a_collection.json",
       "replies": "get_dataset_details/is_a_collection.galaxy.json"
+    },
+    {
+      "tool": "run_tool",
+      "case": "purpose_over_300_characters",
+      "note": "a run purpose longer than a note on an output should be",
+      "outcome": "failure",
+      "input": {
+        "history_id": "h0001",
+        "tool_id": "fastqc",
+        "inputs": {},
+        "purpose": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "envelope": "run_tool/purpose_over_300_characters.json",
+      "replies": "get_invocations/malformed_id.galaxy.json"
     },
     {
       "tool": "import_workflow",
