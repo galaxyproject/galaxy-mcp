@@ -13,8 +13,8 @@ answered with -- `jobIds` for a tool run, or `invocationId` for a workflow run -
 cancelled, empty or unknown. The answer counts the jobs by state, lists up to 50 outputs by name,
 and carries Galaxy's reason for a failure. An invocation counts as completed only once every step
 is scheduled and every job has finished, and a run with no jobs is `empty`, never `completed`.
-Before Galaxy 26.0 a run with sub-workflows is `unknown`, since Galaxy's job counts leave their
-jobs out, or `failing` once a job is seen to fail. An
+Before Galaxy 26.0, or when the version cannot be read, a run with sub-workflows is `unknown`,
+since Galaxy's job counts leave their jobs out, or `failing` once a job is seen to fail. An
 id Galaxy does not know is a not-found failure (CLI exit 66) that says where the right id
 comes from. A refused key is still an auth failure (exit 77); any other failed read is a
 connection failure (exit 69) saying the state could not be confirmed and the run must not be

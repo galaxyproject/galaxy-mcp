@@ -79,8 +79,9 @@ const RUN_STATE_SENTENCES: Record<RunState, string> = {
   // Only a run with sub-workflows, and no failure seen, on a Galaxy whose jobs summary leaves
   // their jobs out: from 26.0 on it counts them (invocation_job_source_iter).
   unknown:
-    "Galaxy before 26.0 leaves sub-workflow jobs out of a run's job counts, so this run's " +
-    "state is unknown; check each sub-workflow's invocation with get_invocations.",
+    "Galaxy before 26.0 leaves sub-workflow jobs out of a run's job counts, and this Galaxy " +
+    "is older or its version could not be read, so this run's state is unknown; check each " +
+    "sub-workflow's invocation with get_invocations.",
 };
 
 const MAX_OUTPUTS = 50;

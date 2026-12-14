@@ -18,7 +18,7 @@
     "reason": null
   },
   "success": true,
-  "message": "Galaxy before 26.0 leaves sub-workflow jobs out of a run's job counts, so this run's state is unknown; check each sub-workflow's invocation with get_invocations.",
+  "message": "Galaxy before 26.0 leaves sub-workflow jobs out of a run's job counts, and this Galaxy is older or its version could not be read, so this run's state is unknown; check each sub-workflow's invocation with get_invocations.",
   "count": null,
   "pagination": null
 }
