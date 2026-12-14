@@ -4479,8 +4479,8 @@ _RUN_STATE_SENTENCES = {
     ),
     "cancelled": "The run was cancelled, or its jobs were deleted.",
     "empty": "No jobs ran. This is not evidence of a successful analysis.",
-    # Only a run with sub-workflows on a Galaxy whose jobs summary leaves their jobs out: from
-    # 26.0 on it counts them (invocation_job_source_iter).
+    # Only a run with sub-workflows, and no failure seen, on a Galaxy whose jobs summary leaves
+    # their jobs out: from 26.0 on it counts them (invocation_job_source_iter).
     "unknown": (
         "Galaxy before 26.0 leaves sub-workflow jobs out of a run's job counts, so this run's "
         "state is unknown; check each sub-workflow's invocation with get_invocations."
@@ -4753,9 +4753,6 @@ def _read_invocation(connection: dict[str, Any], run: dict[str, Any], invocation
     states: dict[str, int] = summary["states"]
     populated_state = summary.get("populated_state")
     run["job_counts"] = _count_jobs(states)
-    if not _counts_subworkflow_jobs(connection, invocation):
-        run["state"] = "unknown"
-        return
     # 'scheduled' and a populated_state of 'ok' say every step was expanded into jobs, not
     # that those jobs succeeded. A populated_state of 'failed' says no more will be.
     populated = (
@@ -4769,6 +4766,10 @@ def _read_invocation(connection: dict[str, Any], run: dict[str, Any], invocation
     cancelling = state == "cancelling" or _job_tally(states)[3] > 0
     scheduling = "failed" if populated_state == "failed" and not cancelling else state
     outcome = _invocation_outcome(scheduling, states)
+    if not _counts_subworkflow_jobs(connection, invocation):
+        # A failure seen stands; with sub-workflow jobs uncounted, some may still run.
+        run["state"] = "failing" if outcome in ("failing", "failed") else "unknown"
+        return
     if outcome in ("failing", "failed"):
         run["state"] = outcome
     else:

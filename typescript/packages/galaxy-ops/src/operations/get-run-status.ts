@@ -76,8 +76,8 @@ const RUN_STATE_SENTENCES: Record<RunState, string> = {
     "get_job_logs before considering a new run.",
   cancelled: "The run was cancelled, or its jobs were deleted.",
   empty: "No jobs ran. This is not evidence of a successful analysis.",
-  // Only a run with sub-workflows on a Galaxy whose jobs summary leaves their jobs out: from
-  // 26.0 on it counts them (invocation_job_source_iter).
+  // Only a run with sub-workflows, and no failure seen, on a Galaxy whose jobs summary leaves
+  // their jobs out: from 26.0 on it counts them (invocation_job_source_iter).
   unknown:
     "Galaxy before 26.0 leaves sub-workflow jobs out of a run's job counts, so this run's " +
     "state is unknown; check each sub-workflow's invocation with get_invocations.",
@@ -397,10 +397,6 @@ async function readInvocation(ctx: GalaxyContext, run: RunStatus, invocationId: 
   const states = summary.states as Record<string, number>;
   const populatedState = summary.populated_state;
   run.job_counts = countJobs(states);
-  if (!(await countsSubworkflowJobs(ctx, invocation))) {
-    run.state = "unknown";
-    return;
-  }
   // 'scheduled' and a populated_state of 'ok' say every step was expanded into jobs, not that
   // those jobs succeeded. A populated_state of 'failed' says no more will be.
   const populated =
@@ -413,6 +409,11 @@ async function readInvocation(ctx: GalaxyContext, run: RunStatus, invocationId: 
   const cancelling = state === "cancelling" || jobTally(states).cancelled > 0;
   const scheduling = populatedState === "failed" && !cancelling ? "failed" : state;
   const outcome = invocationOutcome(scheduling, states);
+  if (!(await countsSubworkflowJobs(ctx, invocation))) {
+    // A failure seen stands; with sub-workflow jobs uncounted, some may still run.
+    run.state = outcome === "failing" || outcome === "failed" ? "failing" : "unknown";
+    return;
+  }
   if (outcome === "failing" || outcome === "failed") run.state = outcome;
   else run.state = jobsState(states, run.job_counts, populated);
   // A failure already seen stands while the cancellation goes through.

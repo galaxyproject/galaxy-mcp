@@ -250,22 +250,29 @@ class TestWorkflowRun:
         "version",
         [{"json": {"version_major": "25.0", "version_minor": "1"}}, {"status": 500}],
     )
+    @pytest.mark.parametrize(
+        ("job_states", "expected"),
+        [({"ok": 2}, "unknown"), ({"ok": 1, "error": 1}, "failing")],
+    )
     @responses.activate
-    def test_sub_workflows_before_26_0_leave_the_state_unknown(self, version):
+    def test_sub_workflows_before_26_0_leave_the_state_unknown_unless_a_job_failed(
+        self, version, job_states, expected
+    ):
         steps = [{"subworkflow_invocation_id": "5e5e5e5e5e5e5e5e"}]
         add(f"invocations/{INVOCATION}", self.invocation("scheduled", steps=steps))
         add("workflows/w0001", {"name": "RNA-seq QC"})
         add(
             f"invocations/{INVOCATION}/jobs_summary",
-            {"id": INVOCATION, "populated_state": "ok", "states": {"ok": 1, "error": 1}},
+            {"id": INVOCATION, "populated_state": "ok", "states": job_states},
         )
         responses.add(responses.GET, f"{BASE}/api/version", **version)
 
         result = get_run_status_fn(invocation_id=INVOCATION)
 
-        assert result.data["state"] == "unknown"
-        assert result.message.startswith("Galaxy before 26.0 leaves sub-workflow jobs out")
+        assert result.data["state"] == expected
         assert result.data["job_counts"]["total"] == 2
+        if expected == "unknown":
+            assert result.message.startswith("Galaxy before 26.0 leaves sub-workflow jobs out")
 
     @responses.activate
     def test_reads_the_version_of_the_galaxy_it_started_on(self, monkeypatch):

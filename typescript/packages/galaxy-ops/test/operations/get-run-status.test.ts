@@ -177,14 +177,17 @@ describe("get_run_status", () => {
   });
 
   it.each([
-    ["25.0", { raw: "25.0", major: 25, minor: 0 }, "unknown"],
-    ["of unknown version", undefined, "unknown"],
-    ["26.0", { raw: "26.0", major: 26, minor: 0 }, "completed"],
-  ])("calls a run with sub-workflows on a Galaxy %s %s", async (_, version, expected) => {
+    ["25.0", { raw: "25.0", major: 25, minor: 0 }, { ok: 2 }, "unknown"],
+    ["of unknown version", undefined, { ok: 2 }, "unknown"],
+    ["26.0", { raw: "26.0", major: 26, minor: 0 }, { ok: 2 }, "completed"],
+    // A failure seen stands: some sub-workflow jobs may still run.
+    ["25.0", { raw: "25.0", major: 25, minor: 0 }, { ok: 1, error: 1 }, "failing"],
+    ["of unknown version", undefined, { ok: 1, error: 1 }, "failing"],
+  ])("calls a run with sub-workflows on a Galaxy %s %s with jobs %j %s", async (_, version, states, expected) => {
     const steps = [{ subworkflow_invocation_id: "5e5e5e5e5e5e5e5e" }];
     const { ctx } = galaxy({
       [`/api/invocations/${INVOCATION}`]: { data: { id: INVOCATION, state: "scheduled", workflow_id: "w0001", steps } },
-      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { id: INVOCATION, populated_state: "ok", states: { ok: 2 } } },
+      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { id: INVOCATION, populated_state: "ok", states } },
     });
     const galaxyVersion = async () => ({ version, source: "server" }) as const;
     const out = await getRunStatus({ invocationId: INVOCATION }, { ...ctx, galaxyVersion } as GalaxyContext);

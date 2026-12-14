@@ -68,7 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to 50 outputs by name, and carries Galaxy's reason for a failure. An invocation counts as
   completed only once every step is scheduled and every job has finished, and a run with no
   jobs is `empty`, never `completed`. Before Galaxy 26.0 a run with sub-workflows is `unknown`,
-  since Galaxy's job counts leave their jobs out. An id Galaxy does not know is refused with where
+  since Galaxy's job counts leave their jobs out, or `failing` once a job is seen to fail. An id Galaxy does not know is refused with where
   the right id comes from; any other failed read says the state could not be confirmed and
   that the run must not be submitted again.
 - `wait_for_datasets` waits up to about 45 seconds (`timeout_seconds`, default 30) for a
