@@ -10,15 +10,14 @@ const HISTORY = "0123456789abcdef";
 const dataset = (id: string, hid: number, state: string) => ({ id, hid, name: `data ${hid}`, state });
 
 /** A history whose contents answer with each reply in turn, the last one for good. */
-function history(...replies: ({ status: number } | ReturnType<typeof dataset>[])[]) {
+function history(...replies: ({ status: number } | { data: unknown } | ReturnType<typeof dataset>[])[]) {
   const asked: { path: string; query: unknown }[] = [];
   const client = mockClient({
     GET: (path, init) => {
       asked.push({ path, query: init?.params?.query });
       const reply = replies[Math.min(asked.length - 1, replies.length - 1)]!;
-      return Array.isArray(reply)
-        ? { data: reply, response: { status: 200 } }
-        : { error: "{}", response: { status: reply.status } };
+      if (Array.isArray(reply)) return { data: reply, response: { status: 200 } };
+      return "data" in reply ? { data: reply.data, response: { status: 200 } } : { error: "{}", response: { status: reply.status } };
     },
   });
   return { ctx: { client, poll: DEFAULT_POLL } as GalaxyContext, asked };
@@ -157,6 +156,19 @@ describe("wait_for_datasets", () => {
     const err = await settle(waitForDatasets({ historyId: HISTORY }, ctx)).catch((e) => e);
     expect(err).toBeInstanceOf(GalaxyConnectionError);
     expect(err.http?.status).toBe(502);
+  });
+
+  it.each([
+    [{}, { err_msg: "Uncaught exception", err_code: 0 }, "Wait for datasets failed: Uncaught exception"],
+    [{ datasetIds: ["d1"] }, { err_msg: "Uncaught exception", err_code: 0 }, "Wait for datasets failed: Uncaught exception"],
+    [{}, { d1: "ok" }, "is not a list of them"],
+    [{}, "<html>Bad gateway</html>", "GET: invalid JSON"],
+  ])("leaves the states unconfirmed when %j is answered with %j", async (input, data, message) => {
+    const { ctx } = history({ data });
+    const err = await settle(waitForDatasets({ historyId: HISTORY, ...input }, ctx)).catch((e) => e);
+    expect(err).toBeInstanceOf(GalaxyConnectionError);
+    expect(err.message).toContain(message);
+    expect(err.message).toMatch(/states are unconfirmed; call wait_for_datasets again\.$/);
   });
 
   it.each([

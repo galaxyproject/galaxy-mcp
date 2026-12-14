@@ -1,8 +1,8 @@
 {
   "$comment": "Generated golden envelopes from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `input` is spelled in the server's own parameter names, which is what the MCP wire takes. A case whose `outcome` is \"failure\" pins the tool result a failed call answers with instead of an envelope.",
   "source": "python/src/galaxy_mcp/server.py",
-  "caseCount": 337,
-  "failureCaseCount": 123,
+  "caseCount": 341,
+  "failureCaseCount": 127,
   "cases": [
     {
       "tool": "search_tools_by_name",
@@ -4015,6 +4015,53 @@
       },
       "envelope": "wait_for_datasets/unconfirmed.json",
       "replies": "wait_for_datasets/unconfirmed.galaxy.json"
+    },
+    {
+      "tool": "wait_for_datasets",
+      "case": "error_body",
+      "note": "the history's contents answered 200 with Galaxy's error body: unconfirmed, in Galaxy's words",
+      "outcome": "failure",
+      "input": {
+        "history_id": "2d2d2d2d2d2d2d2d"
+      },
+      "envelope": "wait_for_datasets/error_body.json",
+      "replies": "wait_for_datasets/error_body.galaxy.json"
+    },
+    {
+      "tool": "wait_for_datasets",
+      "case": "named_error_body",
+      "note": "the read of named datasets answered 200 with Galaxy's error body: unconfirmed, not missing",
+      "outcome": "failure",
+      "input": {
+        "history_id": "2d2d2d2d2d2d2d2d",
+        "dataset_ids": [
+          "d0000001"
+        ]
+      },
+      "envelope": "wait_for_datasets/named_error_body.json",
+      "replies": "wait_for_datasets/error_body.galaxy.json"
+    },
+    {
+      "tool": "wait_for_datasets",
+      "case": "not_a_list",
+      "note": "the history's contents answered with something that is not a list of datasets",
+      "outcome": "failure",
+      "input": {
+        "history_id": "2d2d2d2d2d2d2d2d"
+      },
+      "envelope": "wait_for_datasets/not_a_list.json",
+      "replies": "wait_for_datasets/not_a_list.galaxy.json"
+    },
+    {
+      "tool": "wait_for_datasets",
+      "case": "not_json",
+      "note": "a proxy's HTML page under a 200: unconfirmed, not a crash",
+      "outcome": "failure",
+      "input": {
+        "history_id": "2d2d2d2d2d2d2d2d"
+      },
+      "envelope": "wait_for_datasets/not_json.json",
+      "replies": "wait_for_datasets/not_json.galaxy.json"
     },
     {
       "tool": "wait_for_datasets",

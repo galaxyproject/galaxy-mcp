@@ -4954,9 +4954,35 @@ _WAIT_KEYS = ("id", "hid", "name", "state", "deleted")
 _IDS_PER_READ = 50
 
 
+_WAIT_UNCONFIRMED = "Their states are unconfirmed; call wait_for_datasets again."
+
+
+class _WaitUnconfirmedError(ValueError):
+    """A reply that is not the datasets asked for: said as it is, not as a failed request."""
+
+
+def _wait_rows(history_id: str, answer: Any) -> list[Any]:
+    """A contents reply's rows, or a refusal of one that is not a list of them -- Galaxy's
+    error body under a 200 among them (see _refuse_error_body) -- so a state is never read
+    off anything else."""
+    if isinstance(answer, dict) and "err_msg" in answer:
+        said = format_error(
+            "Wait for datasets",
+            Exception(str(answer.get("err_msg"))),
+            {"err_code": answer.get("err_code")},
+        )
+        raise _WaitUnconfirmedError(f"{said}. {_WAIT_UNCONFIRMED}")
+    if not isinstance(answer, list):
+        raise _WaitUnconfirmedError(
+            f"Galaxy answered the read of the datasets of history '{history_id}' with something "
+            f"that is not a list of them, so no state was read from it. {_WAIT_UNCONFIRMED}"
+        )
+    return answer
+
+
 def _get_until(gi: GalaxyInstance, url: str, params: dict[str, Any], deadline: float) -> Any:
-    """bioblend's GET of `url` (one attempt, failing in its words), given only the time left
-    until `deadline`. None when the deadline passes first."""
+    """bioblend's GET of `url` (one attempt, failing in its words -- a reply that is not JSON
+    too), given only the time left until `deadline`. None when the deadline passes first."""
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         return None
@@ -4972,7 +4998,16 @@ def _get_until(gi: GalaxyInstance, url: str, params: dict[str, Any], deadline: f
             body=reply.text,
             status_code=reply.status_code,
         )
-    return reply.json()
+    if not reply.content:
+        said = "GET: empty response"
+    else:
+        try:
+            return reply.json()
+        except ValueError:
+            said = f"GET: invalid JSON : {reply.content!r}"
+    raise bioblend.ConnectionError(
+        f"{said}, 0 attempts left", body=reply.text, status_code=reply.status_code
+    )
 
 
 def _read_history_datasets(
@@ -4981,7 +5016,7 @@ def _read_history_datasets(
     """A history's datasets with these ids, with these keys, whatever the history's size, in
     one request per _IDS_PER_READ ids; None when `deadline` passes first. An id that is not in
     the history does not come back; one Galaxy cannot decode fails the read with a 400.
-    selected-datasets.ts's readHistoryDatasets is the same read."""
+    wait-for-datasets.ts's readNamed is the same read."""
     url = f"{gi.url}/histories/{history_id}/contents"
     rows: list[Any] = []
     for start in range(0, len(ids), _IDS_PER_READ):
@@ -4995,7 +5030,7 @@ def _read_history_datasets(
         answer = _get_until(gi, url, params, deadline)
         if answer is None:
             return None
-        rows += _list(answer)
+        rows += _wait_rows(history_id, answer)
     return rows
 
 
@@ -5030,8 +5065,7 @@ def _wait_read_history(gi: GalaxyInstance, history_id: str, deadline: float) -> 
         page = _get_until(gi, url, params, deadline)
         if page is None:
             return None
-        if not isinstance(page, list):
-            return rows
+        page = _wait_rows(history_id, page)
         rows += page
         if len(page) < _WAIT_PAGE:
             return rows
@@ -5048,6 +5082,8 @@ def _wait_read(
             rows = _wait_read_history(gi, history_id, deadline)
         else:
             rows = _read_history_datasets(gi, history_id, ids, _WAIT_KEYS, deadline)
+    except _WaitUnconfirmedError:
+        raise
     except Exception as e:
         status = _http_status(e)
         if status == 400 and ids is not None:
@@ -5060,10 +5096,7 @@ def _wait_read(
             raise ValueError(
                 f"Galaxy has no history with id '{history_id}'. Take the id from get_histories."
             ) from None
-        raise ValueError(
-            f"{format_error('Wait for datasets', e)}. Their states are unconfirmed; call "
-            "wait_for_datasets again."
-        ) from e
+        raise ValueError(f"{format_error('Wait for datasets', e)}. {_WAIT_UNCONFIRMED}") from e
     if rows is None:
         return None
     datasets = []

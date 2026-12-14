@@ -274,6 +274,27 @@ def test_a_read_that_fails_leaves_the_states_unconfirmed(clock):
 
 
 @pytest.mark.parametrize(
+    ("kwargs", "reply", "message"),
+    [
+        ({}, {"json": {"err_msg": "Uncaught exception", "err_code": 0}}, "failed: Uncaught exc"),
+        (
+            {"dataset_ids": ["d1"]},
+            {"json": {"err_msg": "Uncaught exception", "err_code": 0}},
+            "failed: Uncaught exc",
+        ),
+        ({}, {"json": {"d1": "ok"}}, "is not a list of them"),
+        ({}, {"body": "<html>Bad gateway</html>"}, "GET: invalid JSON"),
+    ],
+)
+@responses.activate
+def test_a_reply_that_is_not_datasets_leaves_the_states_unconfirmed(kwargs, reply, message, clock):
+    responses.add(responses.GET, CONTENTS, status=200, **reply)
+
+    with pytest.raises(ValueError, match=f"{message}.*states are unconfirmed; call wait_for"):
+        wait_for_datasets_fn(HISTORY, **kwargs)
+
+
+@pytest.mark.parametrize(
     ("kwargs", "message"),
     [
         ({"timeout_seconds": 0}, "timeout_seconds must be 1 to 45; 0 was given"),

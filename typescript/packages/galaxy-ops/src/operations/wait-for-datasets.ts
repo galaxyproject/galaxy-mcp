@@ -1,12 +1,10 @@
 import { z } from "zod";
 import type { GalaxyContext } from "../context";
 import { GalaxyConnectionError, GalaxyError, GalaxyNotFoundError, GalaxyValidationError } from "../errors";
-import { legacyGet } from "../legacy";
 import { pyFormatError } from "../python-failure";
-import { readHistoryDatasets } from "../selected-datasets";
 import { DATASET_TERMINAL_STATES } from "../terminal-states";
 import { isEncodedId } from "./encoded-id";
-import { LOOKS_LIKE_HID } from "./get-run-status";
+import { getJson, LOOKS_LIKE_HID } from "./get-run-status";
 import { register, runOperation } from "./registry";
 import type { AnyOperation, Operation } from "./types";
 
@@ -21,6 +19,11 @@ const PAGE = 1000;
 const KEYS = ["id", "hid", "name", "state", "deleted"];
 const LISTED = 50;
 const MAX_IDS = 200;
+/**
+ * Ids per contents request: 50 ids of 32 hex digits keep the request line well under the 8 kB a
+ * proxy commonly allows (usegalaxy.eu answers 414 beyond it).
+ */
+const IDS_PER_READ = 50;
 
 export interface WaitItem {
   id: string;
@@ -65,7 +68,7 @@ async function readDatasets(
     rows =
       ids === null
         ? await readHistory(ctx, historyId, time.signal)
-        : await readHistoryDatasets(ctx, historyId, ids, KEYS, time.signal);
+        : await readNamed(ctx, historyId, ids, time.signal);
   } catch (err) {
     if (time.signal.aborted) return null;
     const status = err instanceof GalaxyError ? err.http?.status : undefined;
@@ -115,26 +118,60 @@ function checkDatasetId(value: string): void {
   }
 }
 
+/**
+ * One read of a history's contents: its rows, or a refusal of a reply that is not a list of
+ * them (server.py's _wait_rows), so a state is never read off anything else.
+ */
+async function readRows(
+  ctx: GalaxyContext,
+  historyId: string,
+  query: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<unknown[]> {
+  signal.throwIfAborted();
+  const path = "/api/histories/{history_id}/contents";
+  const init = { signal, params: { path: { history_id: historyId }, query: { v: "dev", ...query } } };
+  const rows = await getJson(ctx, path, init, "Wait for datasets", UNCONFIRMED);
+  if (!Array.isArray(rows)) {
+    throw new GalaxyConnectionError(
+      `Galaxy answered the read of the datasets of history '${historyId}' with something that ` +
+        `is not a list of them, so no state was read from it. ${UNCONFIRMED}`,
+    );
+  }
+  return rows;
+}
+
+/**
+ * The datasets with these ids, whatever the history's size, in one request per IDS_PER_READ
+ * ids. An id that is not in the history does not come back; one Galaxy cannot decode fails
+ * the read with a 400. server.py's _read_history_datasets.
+ */
+async function readNamed(ctx: GalaxyContext, historyId: string, ids: string[], signal: AbortSignal) {
+  const rows: unknown[] = [];
+  for (let start = 0; start < ids.length; start += IDS_PER_READ) {
+    const batch = ids.slice(start, start + IDS_PER_READ);
+    const qv = batch.map((id) => `dataset-${id}`).join(",");
+    rows.push(...(await readRows(ctx, historyId, { q: ["type_id-in"], qv: [qv], keys: KEYS.join(",") }, signal)));
+  }
+  return rows;
+}
+
 async function readHistory(ctx: GalaxyContext, historyId: string, signal: AbortSignal): Promise<unknown[]> {
   const rows: unknown[] = [];
   for (;;) {
-    signal.throwIfAborted();
-    const page = await legacyGet<unknown>(ctx, "/api/histories/{history_id}/contents", {
-      signal,
-      params: {
-        path: { history_id: historyId },
-        query: {
-          v: "dev",
-          order: "hid-dsc",
-          limit: PAGE,
-          offset: rows.length,
-          keys: KEYS.join(","),
-          q: ["deleted", "history_content_type"],
-          qv: ["false", "dataset"],
-        },
+    const page = await readRows(
+      ctx,
+      historyId,
+      {
+        order: "hid-dsc",
+        limit: PAGE,
+        offset: rows.length,
+        keys: KEYS.join(","),
+        q: ["deleted", "history_content_type"],
+        qv: ["false", "dataset"],
       },
-    });
-    if (!Array.isArray(page)) return rows;
+      signal,
+    );
     rows.push(...page);
     if (page.length < PAGE) return rows;
   }

@@ -5066,6 +5066,36 @@ def wait_for_datasets_failure_cases(add: AddFailure) -> None:
     )
     add(
         "wait_for_datasets",
+        "error_body",
+        "the history's contents answered 200 with Galaxy's error body: unconfirmed, in "
+        "Galaxy's words",
+        {"history_id": WAIT_HISTORY},
+        [fail(contents, 200, '{"err_msg": "Uncaught exception", "err_code": 0}')],
+    )
+    add(
+        "wait_for_datasets",
+        "named_error_body",
+        "the read of named datasets answered 200 with Galaxy's error body: unconfirmed, not "
+        "missing",
+        {"history_id": WAIT_HISTORY, "dataset_ids": ["d0000001"]},
+        [fail(contents, 200, '{"err_msg": "Uncaught exception", "err_code": 0}')],
+    )
+    add(
+        "wait_for_datasets",
+        "not_a_list",
+        "the history's contents answered with something that is not a list of datasets",
+        {"history_id": WAIT_HISTORY},
+        [route(contents, {"d0000001": "ok"})],
+    )
+    add(
+        "wait_for_datasets",
+        "not_json",
+        "a proxy's HTML page under a 200: unconfirmed, not a crash",
+        {"history_id": WAIT_HISTORY},
+        [fail(contents, 200, "<html><body>Bad gateway</body></html>")],
+    )
+    add(
+        "wait_for_datasets",
         "timeout_out_of_range",
         "a wait longer than one call may take, refused before anything is sent",
         {"history_id": WAIT_HISTORY, "timeout_seconds": 60},
