@@ -139,8 +139,8 @@ export function extractWorkflowPayload(i: In): ExtractWorkflowPayload {
 
 async function run(i: In, ctx: GalaxyContext): Promise<ExtractWorkflowResult> {
   const body = extractWorkflowPayload(i);
-  // A 400 -- a hid that is not a collection, a job that is not in this history, an id
-  // Galaxy cannot decode -- already arrives as `validation`, from classifyHttp.
+  // A 400 http status -- a hid that is not a collection, a job that is not in this history, 
+  // an id Galaxy cannot decode.
   const record = await legacyPost<ExtractedWorkflowRecord>(ctx, "/api/workflows", { body });
   const workflowId = String(record.id);
   return {

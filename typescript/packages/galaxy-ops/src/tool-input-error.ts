@@ -253,13 +253,7 @@ export async function enrichedRunFailure(
 }
 
 /**
- * A failure carrying a sentence that is already whole, in the class its status gave it.
- *
- * A 400 from /api/tools is Galaxy refusing the tool form, and both of the sentences above
- * then tell the caller what to change -- the inputs, or the credentials configured for the
- * tool. `classifyHttp` already made it a `validation` failure, so it keeps its class like
- * any other: a 500 whose text happens to mention credentials is still a server that fell
- * over, and a 403 is still a permission failure, whatever advice is appended to it.
+ * Give a failure its finished sentence, keeping the error kind it already has.
  *
  * Dropping the request facts is what tells the boundary the sentence is finished -- there is
  * nothing left for an op's failure contract to word.

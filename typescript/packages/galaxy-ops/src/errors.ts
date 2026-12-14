@@ -43,10 +43,7 @@ export class GalaxyNotFoundError extends GalaxyError {
  */
 export class GalaxyValidationError extends GalaxyError {
   readonly kind = "validation" as const;
-  /**
-   * The HTTP status, when Galaxy refused the request (a 4xx); absent for a refusal of our own.
-   * Set by `classifyHttp`, so it survives where the reply's facts in `http` are not attached.
-   */
+  // The HTTP status, when Galaxy refused the request (a 4xx)
   status?: number;
 }
 
