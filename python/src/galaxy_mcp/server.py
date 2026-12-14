@@ -4657,32 +4657,15 @@ def _read_jobs(gi: GalaxyInstance, run: dict[str, Any], job_ids: list[str]) -> N
     tool_id = _text(first.get("tool_id"))
     if tool_id:
         # Only the label: a tool that will not give its name leaves the state as read.
-        run["name"] = (
-            _run_name(gi, "tool", tool_id, lambda: gi.tools.show_tool(tool_id)) or run["name"]
-        )
+        run["name"] = _run_name(lambda: gi.tools.show_tool(tool_id)) or run["name"]
 
 
-# The names runs are labelled with, read once: a run is checked again and again, and a
-# tool's or a workflow's name does not change under it. Kept per server and caller, since a
-# workflow is the caller's own.
-_RUN_NAMES: dict[tuple[str, str, str, str], str] = {}
-_RUN_NAMES_MAX = 512
-
-
-def _run_name(gi: GalaxyInstance, kind: str, item_id: str, read: Callable[[], Any]) -> str | None:
+def _run_name(read: Callable[[], Any]) -> str | None:
     """A run's label, or None when Galaxy will not give it: the name only labels the run."""
-    key = (str(getattr(gi, "base_url", "")), str(getattr(gi, "key", "")), kind, item_id)
-    if key not in _RUN_NAMES:
-        try:
-            name = _text(_record(read()).get("name"))
-        except Exception:
-            return None
-        if not name:
-            return None
-        if len(_RUN_NAMES) >= _RUN_NAMES_MAX:
-            _RUN_NAMES.clear()
-        _RUN_NAMES[key] = name
-    return _RUN_NAMES[key]
+    try:
+        return _text(_record(read()).get("name"))
+    except Exception:
+        return None
 
 
 def _is_count(value: Any) -> bool:
@@ -4740,13 +4723,7 @@ def _read_invocation(connection: dict[str, Any], run: dict[str, Any], invocation
     if workflow_id:
         # An invocation's workflow_id names the Workflow version, not the StoredWorkflow.
         run["name"] = (
-            _run_name(
-                gi,
-                "workflow",
-                workflow_id,
-                lambda: gi.workflows.show_workflow(workflow_id, instance=True),
-            )
-            or run["name"]
+            _run_name(lambda: gi.workflows.show_workflow(workflow_id, instance=True)) or run["name"]
         )
     if state in ("cancelled", "failed"):
         run["state"] = state

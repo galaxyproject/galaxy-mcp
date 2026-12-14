@@ -93,16 +93,6 @@ class TestToolRunByJobs:
         assert outputs == [{"name": "out", "id": "l1", "src": "ldda"}]
 
     @responses.activate
-    def test_reads_the_tool_name_once(self):
-        add(f"jobs/{JOB_A}", job(JOB_A, "running"))
-        add("tools/cat1", {"name": "Concatenate datasets"})
-
-        for _ in range(3):
-            assert get_run_status_fn(job_ids=[JOB_A]).data["name"] == "Concatenate datasets"
-
-        assert sum("/api/tools/" in call.request.url for call in responses.calls) == 1
-
-    @responses.activate
     def test_answers_with_every_job_so_a_second_check_reads_them_all(self):
         ids = [f"{n:016x}" for n in range(1, 22)]
         for job_id in ids:

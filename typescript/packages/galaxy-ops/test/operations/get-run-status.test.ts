@@ -74,17 +74,6 @@ describe("get_run_status", () => {
     expect((await getRunStatus({ jobIds: [JOB_A] }, ctx)).outputs).toEqual([{ name: "out", id: "l1", src: "ldda" }]);
   });
 
-  it("reads the tool's name once per connection", async () => {
-    const { ctx, asked } = galaxy({
-      [`/api/jobs/${JOB_A}`]: { data: job(JOB_A, "running") },
-      "/api/tools/cat1": { data: { name: "Concatenate datasets" } },
-    });
-    for (let n = 0; n < 3; n++) {
-      expect((await getRunStatus({ jobIds: [JOB_A] }, ctx)).name).toBe("Concatenate datasets");
-    }
-    expect(asked.filter((path) => path.startsWith("/api/tools/"))).toHaveLength(1);
-  });
-
   it("answers with every job, so a second check reads them all", async () => {
     const ids = Array.from({ length: 21 }, (_, n) => (n + 1).toString(16).padStart(16, "0"));
     const { ctx } = galaxy(Object.fromEntries(ids.map((id) => [`/api/jobs/${id}`, { data: job(id, "ok") }])));

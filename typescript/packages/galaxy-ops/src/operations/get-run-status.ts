@@ -276,35 +276,19 @@ async function readJobs(ctx: GalaxyContext, run: RunStatus, asked: string[]): Pr
   const toolId = text(first.tool_id);
   if (toolId) {
     const read = () => legacyGet(ctx, "/api/tools/{tool_id}", { params: { path: { tool_id: toolId } } });
-    run.name = (await runName(ctx, "tool", toolId, read)) ?? run.name;
+    run.name = (await runName(read)) ?? run.name;
   }
 }
 
 const JOB_READS = 6;
 
-// The names runs are labelled with, read once: a run is checked again and again, and a
-// tool's or a workflow's name does not change under it. Kept per connection, since a workflow
-// is the caller's own. server.py's _RUN_NAMES.
-const names = new WeakMap<object, Map<string, string>>();
-const MAX_NAMES = 512;
-
 /** A run's label, or null when Galaxy will not give it: the name only labels the run. */
-async function runName(ctx: GalaxyContext, kind: string, id: string, read: () => Promise<unknown>) {
-  let known = names.get(ctx.client);
-  if (!known) names.set(ctx.client, (known = new Map()));
-  const key = `${kind}:${id}`;
-  if (!known.has(key)) {
-    let name: string | null;
-    try {
-      name = text(record(await read()).name);
-    } catch {
-      return null;
-    }
-    if (!name) return null;
-    if (known.size >= MAX_NAMES) known.clear();
-    known.set(key, name);
+async function runName(read: () => Promise<unknown>): Promise<string | null> {
+  try {
+    return text(record(await read()).name);
+  } catch {
+    return null;
   }
-  return known.get(key)!;
 }
 
 /** Each item read, a few at a time, answered in order; a failure is the first in that order. */
@@ -385,7 +369,7 @@ async function readInvocation(ctx: GalaxyContext, run: RunStatus, invocationId: 
       legacyGet(ctx, "/api/workflows/{workflow_id}", {
         params: { path: { workflow_id: workflowId }, query: { instance: true } },
       });
-    run.name = (await runName(ctx, "workflow", workflowId, read)) ?? run.name;
+    run.name = (await runName(read)) ?? run.name;
   }
   if (state === "cancelled" || state === "failed") {
     run.state = state;

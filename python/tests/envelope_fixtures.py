@@ -6189,7 +6189,6 @@ def _reset_caches() -> None:
     server.get_manifest_json.cache_clear()
     server._TOOL_SCHEMA_CACHE.clear()
     server._DATATYPES_MAPPING_CACHE.clear()
-    server._RUN_NAMES.clear()
     clear_version_cache()
     _clear_recommendation_cache()
 
