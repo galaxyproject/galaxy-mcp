@@ -144,10 +144,14 @@ export async function getJson(
   return answer;
 }
 
-/** One read get_run_status makes: its answer, or `notFound` (when given) for a 400 (an id Galaxy cannot decode) or a 404. */
+/**
+ * One read get_run_status makes: its answer, or `notFound` (when given) for a 400 (an id Galaxy
+ * cannot decode) or a 404. Nothing is sent once the call is cancelled, and a cancel aborts it.
+ */
 async function runRead(ctx: GalaxyContext, path: string, init: object, notFound?: string): Promise<unknown> {
+  ctx.signal?.throwIfAborted();
   try {
-    return await getJson(ctx, path, init, "Get run status", RUN_UNCONFIRMED);
+    return await getJson(ctx, path, { ...init, signal: ctx.signal }, "Get run status", RUN_UNCONFIRMED);
   } catch (err) {
     if (!(err instanceof GalaxyError)) throw err;
     const status = err.http?.status;
@@ -277,17 +281,20 @@ async function readJobs(ctx: GalaxyContext, run: RunStatus, asked: string[]): Pr
   run.history_id = text(first.history_id);
   const toolId = text(first.tool_id);
   if (toolId) {
-    const read = () => legacyGet(ctx, "/api/tools/{tool_id}", { params: { path: { tool_id: toolId } } });
-    run.name = (await runName(read)) ?? run.name;
+    run.name = (await runName(ctx, "/api/tools/{tool_id}", { params: { path: { tool_id: toolId } } })) ?? run.name;
   }
 }
 
 const JOB_READS = 6;
 
-/** A run's label, or null when Galaxy will not give it: the name only labels the run. */
-async function runName(read: () => Promise<unknown>): Promise<string | null> {
+/**
+ * A run's label, or null when Galaxy will not give it or the call is cancelled: the name only
+ * labels the run.
+ */
+async function runName(ctx: GalaxyContext, path: string, init: object): Promise<string | null> {
+  if (ctx.signal?.aborted) return null;
   try {
-    return text(record(await read()).name);
+    return text(record(await legacyGet(ctx, path, { ...init, signal: ctx.signal })).name);
   } catch {
     return null;
   }
@@ -367,11 +374,8 @@ async function readInvocation(ctx: GalaxyContext, run: RunStatus, invocationId: 
   const workflowId = text(invocation.workflow_id);
   if (workflowId) {
     // An invocation's workflow_id names the Workflow version, not the StoredWorkflow.
-    const read = () =>
-      legacyGet(ctx, "/api/workflows/{workflow_id}", {
-        params: { path: { workflow_id: workflowId }, query: { instance: true } },
-      });
-    run.name = (await runName(read)) ?? run.name;
+    const init = { params: { path: { workflow_id: workflowId }, query: { instance: true } } };
+    run.name = (await runName(ctx, "/api/workflows/{workflow_id}", init)) ?? run.name;
   }
   if (state === "cancelled" || state === "failed") {
     run.state = state;

@@ -335,4 +335,34 @@ describe("a call the client cancels", () => {
       vi.useRealTimers();
     }
   });
+
+  it("aborts get_run_status's reads and sends no more", async () => {
+    const seen: Request[] = [];
+    const context = createGalaxyContext({
+      baseUrl: "https://us.example",
+      apiKey: "key-us",
+      serverVersion: "26.1",
+      // Each job read stays out until it is aborted.
+      fetchImpl: (input) => {
+        const request = input as Request;
+        seen.push(request);
+        return new Promise((_, reject) => request.signal.addEventListener("abort", () => reject(request.signal.reason)));
+      },
+    });
+    const client = await connect(context);
+    const cancel = new AbortController();
+    const jobIds = Array.from({ length: 10 }, (_, k) => `${k}`.repeat(16));
+    const call = client.callTool({ name: "get_run_status", arguments: { job_ids: jobIds } }, undefined, {
+      signal: cancel.signal,
+    });
+    // A few reads at a time: the first ones are out.
+    await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
+    const out = seen.length;
+    cancel.abort();
+    await expect(call).rejects.toThrow();
+    await vi.waitFor(() => expect(seen.every((request) => request.signal.aborted)).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(seen).toHaveLength(out);
+    expect(out).toBeLessThan(jobIds.length);
+  });
 });
