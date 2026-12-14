@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { getRunStatus } from "../../src/operations/get-run-status";
+import { getRunStatus, getRunStatusOp } from "../../src/operations/get-run-status";
+import { runWithEnvelope } from "../../src/operations/registry";
+import { createGalaxyContext } from "../../src/context";
 import { mockClient } from "../util/mock-client";
 import { DEFAULT_POLL } from "../../src/context";
 import type { GalaxyContext } from "../../src/context";
@@ -315,6 +317,23 @@ describe("get_run_status", () => {
     const err = await getRunStatus({ invocationId: INVOCATION }, ctx).catch((e) => e);
     expect(err).toBeInstanceOf(GalaxyConnectionError);
     expect(err.message).toMatch(/GET: invalid JSON .*do not submit it again/);
+  });
+
+  it("leaves a run unconfirmed when Galaxy's reply breaks off", async () => {
+    const brokenOff = new ReadableStream({
+      start(body) {
+        body.enqueue(new TextEncoder().encode("{"));
+        body.error(new TypeError("terminated"));
+      },
+    });
+    const ctx = createGalaxyContext({
+      baseUrl: "https://galaxy.example",
+      apiKey: "key",
+      serverVersion: "26.1",
+      fetchImpl: async () => new Response(brokenOff, { status: 200 }),
+    });
+    const out = await runWithEnvelope(getRunStatusOp, { invocationId: INVOCATION }, ctx);
+    expect(out).toMatchObject({ success: false, message: expect.stringMatching(/terminated.*do not submit it again/) });
   });
 
   it.each([

@@ -1,6 +1,12 @@
 import { z } from "zod";
 import type { GalaxyContext } from "../context";
-import { GalaxyConnectionError, GalaxyError, GalaxyNotFoundError, GalaxyValidationError } from "../errors";
+import {
+  GalaxyConnectionError,
+  GalaxyError,
+  GalaxyNotFoundError,
+  GalaxyValidationError,
+  transportFailure,
+} from "../errors";
 import { invocationOutcome, jobTally } from "../invocation-outcome";
 import { legacyGet } from "../legacy";
 import { pyBytesRepr, pyFormatError } from "../python-failure";
@@ -114,7 +120,10 @@ export async function getJson(
   action: string,
   unconfirmed: string,
 ): Promise<unknown> {
-  const raw = await legacyGet<unknown>(ctx, path, { ...init, parseAs: "text" });
+  const raw = await legacyGet<unknown>(ctx, path, { ...init, parseAs: "text" }).catch((err: unknown) => {
+    // A body that breaks off while it is read fails as a request that never completed.
+    throw err instanceof GalaxyError ? err : transportFailure({ method: "GET", url: path }, err);
+  });
   let answer = raw;
   if (typeof raw === "string") {
     try {
