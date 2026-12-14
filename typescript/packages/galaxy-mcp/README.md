@@ -150,6 +150,11 @@ With the cards on, so does hiding a tool a shown card calls, such as `get_histor
 `show_history`: hide the card too, or leave the tool shown. Without the cards any tool can be
 hidden. An embedder can call `checkToolFilter` to make the same check before serving.
 
+For a leaner catalog, set only `GALAXY_MCP_EXCLUDE_TAGS=pages` and
+`GALAXY_MCP_EXCLUDE_TOOLS=get_tool_panel,list_history_ids,get_iwc_workflows`. This hides Galaxy
+Pages, tool-panel browsing, and two listings already covered: `get_histories` returns history ids,
+and `search_iwc_workflows` finds IWC workflows.
+
 ## Tool arguments
 
 Parameters are spelled the way the [Python MCP server](https://github.com/galaxyproject/galaxy-mcp/tree/main/python)
