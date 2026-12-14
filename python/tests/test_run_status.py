@@ -426,6 +426,17 @@ class TestWorkflowRun:
         assert "Cancellation was requested" in result.data["reason"]
 
     @responses.activate
+    def test_cancelling_keeps_a_failure_already_seen(self):
+        add(f"invocations/{INVOCATION}", self.invocation("cancelling"))
+        add("workflows/w0001", {"name": "RNA-seq QC"})
+        add(
+            f"invocations/{INVOCATION}/jobs_summary",
+            {"id": INVOCATION, "populated_state": "ok", "states": {"error": 1, "running": 1}},
+        )
+
+        assert get_run_status_fn(invocation_id=INVOCATION).data["state"] == "failing"
+
+    @responses.activate
     def test_an_id_that_names_no_invocation_is_named(self):
         add(
             f"invocations/{INVOCATION}",

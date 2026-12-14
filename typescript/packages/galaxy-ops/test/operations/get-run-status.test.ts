@@ -241,6 +241,17 @@ describe("get_run_status", () => {
     expect(out.state).toBe("failing");
   });
 
+  it.each([
+    [{ ok: 1 }, "running"],
+    [{ error: 1, running: 1 }, "failing"],
+  ])("calls a cancelling invocation with jobs %j %s", async (states, expected) => {
+    const { ctx } = galaxy({
+      [`/api/invocations/${INVOCATION}`]: { data: { id: INVOCATION, state: "cancelling", workflow_id: "w0001" } },
+      [`/api/invocations/${INVOCATION}/jobs_summary`]: { data: { id: INVOCATION, populated_state: "ok", states } },
+    });
+    expect((await getRunStatus({ invocationId: INVOCATION }, ctx)).state).toBe(expected);
+  });
+
   it("does not call a scheduling invocation completed", async () => {
     const { ctx } = galaxy({
       [`/api/invocations/${INVOCATION}`]: { data: { id: INVOCATION, state: "ready", workflow_id: "w0001" } },

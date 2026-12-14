@@ -4852,7 +4852,8 @@ def _read_invocation(connection: dict[str, Any], run: dict[str, Any], invocation
     if uncounted and run["state"] in ("completed", "empty"):
         run["state"] = "unknown"
         run["reason"] = _RUN_UNCOUNTED[uncounted]
-    if state == "cancelling":
+    # A failure already seen stands while the cancellation goes through.
+    if state == "cancelling" and run["state"] != "failing":
         run["state"] = "running"
         run["reason"] = (
             "Cancellation was requested; Galaxy has not yet confirmed that the run stopped."
