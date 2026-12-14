@@ -26,8 +26,10 @@ Python server.
 Given an invocation id, `outcome` is now `failing`, not `failed`, while an invocation Galaxy
 marks failed still has jobs running; it becomes `failed` once they settle. Jobs someone deleted
 make it `cancelled`, not `failed`. A stopped job counts as still running, since Galaxy still
-collects its outputs and it ends ok or in error. Breaking for the library: `waitForJob` waits for
-a stopped job to settle instead of ending on it. It counts the jobs in Galaxy's jobs summary,
+collects its outputs and it ends ok or in error: an invocation Galaxy marks completed while one
+runs is `scheduled`. A behavior change of the galaxy-ops exports `waitForJob` and
+`executeToolRequest`, which no operation calls: they wait for a stopped job to settle instead of
+ending on it. It counts the jobs in Galaxy's jobs summary,
 which before Galaxy 26.0 leaves out sub-workflows' jobs.
 
 ### `wait_for_datasets`: a bounded wait on a history's datasets
@@ -40,8 +42,8 @@ says to call again. Held to the same golden envelopes as the Python server.
 
 ### galaxy-mcp: a cancelled call stops its Galaxy requests
 
-When the client cancels a call, galaxy-mcp aborts the operation's requests to Galaxy, and
-`wait_for_datasets` and `get_run_status` send no more.
+When the client cancels a call, galaxy-mcp aborts the call's signal. `wait_for_datasets` and
+`get_run_status` stop their Galaxy requests on it.
 
 ### galaxy-mcp can serve several Galaxies
 
