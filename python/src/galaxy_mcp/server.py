@@ -4764,7 +4764,8 @@ def _read_invocation(connection: dict[str, Any], run: dict[str, Any], invocation
     # on Galaxy's own "completed". A step that failed to expand into jobs fails it the same
     # way -- but the summary says 'failed' for a cancelled invocation too, and the invocation
     # can be cancelled after it was read, so not while a cancellation shows.
-    cancelling = state == "cancelling" or _job_tally(states)[3] > 0
+    _, _, _, cancelled_jobs = _job_tally(states)
+    cancelling = state == "cancelling" or cancelled_jobs > 0
     scheduling = "failed" if populated_state == "failed" and not cancelling else state
     outcome = _invocation_outcome(scheduling, states)
     if not _counts_subworkflow_jobs(connection, invocation):
