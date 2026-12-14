@@ -1,0 +1,38 @@
+{
+  "data": {
+    "done": true,
+    "ready": 1,
+    "processing": 0,
+    "failed": 1,
+    "empty": 1,
+    "deferred": 1,
+    "missing": [
+      "d0000009"
+    ],
+    "waited_seconds": 0,
+    "items": [
+      {
+        "id": "d0000002",
+        "hid": 2,
+        "name": "reads_2.fastq",
+        "state": "error"
+      },
+      {
+        "id": "d0000003",
+        "hid": 3,
+        "name": "reads_3.fastq",
+        "state": "deferred"
+      },
+      {
+        "id": "d0000004",
+        "hid": 4,
+        "name": "reads_4.fastq",
+        "state": "empty"
+      }
+    ]
+  },
+  "success": true,
+  "message": "Nothing is still processing, but 1 dataset(s) failed, are paused or were discarded. 1 dataset(s) finished but are empty. 1 dataset(s) are deferred and not ready. Their states are in items. 1 requested id(s) were not found in this history. Inspect them with get_job_details before continuing.",
+  "count": null,
+  "pagination": null
+}

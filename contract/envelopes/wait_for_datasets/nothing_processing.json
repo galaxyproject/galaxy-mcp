@@ -1,0 +1,17 @@
+{
+  "data": {
+    "done": true,
+    "ready": 0,
+    "processing": 0,
+    "failed": 0,
+    "empty": 0,
+    "deferred": 0,
+    "missing": [],
+    "waited_seconds": 0,
+    "items": []
+  },
+  "success": true,
+  "message": "Nothing that was processing when this call began is still processing.",
+  "count": null,
+  "pagination": null
+}

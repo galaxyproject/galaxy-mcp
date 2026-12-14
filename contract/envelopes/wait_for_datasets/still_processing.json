@@ -1,0 +1,30 @@
+{
+  "data": {
+    "done": false,
+    "ready": 0,
+    "processing": 2,
+    "failed": 0,
+    "empty": 0,
+    "deferred": 0,
+    "missing": [],
+    "waited_seconds": 0,
+    "items": [
+      {
+        "id": "d0000003",
+        "hid": 3,
+        "name": "reads_3.fastq",
+        "state": "queued"
+      },
+      {
+        "id": "d0000002",
+        "hid": 2,
+        "name": "reads_2.fastq",
+        "state": "running"
+      }
+    ]
+  },
+  "success": true,
+  "message": "2 dataset(s) still processing after 0s. Call wait_for_datasets again to keep waiting, and continue the user's request when they are ready; do not ask the user to watch them.",
+  "count": null,
+  "pagination": null
+}

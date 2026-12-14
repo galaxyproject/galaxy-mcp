@@ -22,6 +22,7 @@ import "./search-tools-by-keywords";
 import "./get-job-details";
 import "./get-job-logs";
 import "./get-run-status";
+import "./wait-for-datasets";
 import "./list-jobs";
 import "./update-history";
 import "./cancel-workflow-invocation";

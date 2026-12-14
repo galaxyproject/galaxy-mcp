@@ -109,6 +109,12 @@ export {
   type RunJobCounts,
   type RunOutput,
 } from "./operations/get-run-status";
+export {
+  waitForDatasetsOp,
+  waitForDatasets,
+  type WaitSummary,
+  type WaitItem,
+} from "./operations/wait-for-datasets";
 export { getJobLogsOp, getJobLogs, JOB_LOG_FIELDS, type JobLogs } from "./operations/get-job-logs";
 export { logEnds } from "./operations/log-ends";
 export { listJobsOp, listJobs, type JobSummary } from "./operations/list-jobs";

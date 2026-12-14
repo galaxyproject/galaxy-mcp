@@ -26,6 +26,14 @@ marks failed still has jobs running; it becomes `failed` once they settle. It co
 in Galaxy's jobs summary, which before Galaxy 26.0 leaves out sub-workflows' jobs;
 `get_run_status` adds those, so for a nested workflow on an older Galaxy use it instead.
 
+### `wait_for_datasets`: a bounded wait on a history's datasets
+
+A new read operation on both servers. It waits up to about 45 seconds (`timeoutSeconds`, default 30) for
+a history's datasets to finish -- those named in `datasetIds`, or those still processing when the
+call began -- reading them every 3 seconds, by id once they are known, and reports which are ready, still processing,
+failed (`error`, `failed_metadata`, `paused` or `discarded`), finished but `empty`, `deferred` (not ready) or missing. While anything is still processing it
+says to call again. Held to the same golden envelopes as the Python server.
+
 ### galaxy-mcp can serve several Galaxies
 
 `buildServer` takes one Galaxy context as before, or several under names. Over several, every

@@ -11,9 +11,15 @@
     "upload_file",
     "upload_file_from_url",
     "download_dataset",
-    "get_dataset_details"
+    "get_dataset_details",
+    "wait_for_datasets"
   ],
-  "uncovered": [],
+  "uncovered": [
+    {
+      "tool": "wait_for_datasets",
+      "reason": "No live scenario yet: it needs an upload or a job whose datasets are still processing when the scenario reads them, and none has been written or run against the test Galaxy. The golden envelopes pin its answer and its refusals on both servers until one is."
+    }
+  ],
   "scenarios": [
     {
       "id": "histories.create.named",

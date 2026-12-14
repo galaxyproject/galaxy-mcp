@@ -98,6 +98,7 @@ from .test_helpers import (
     search_tools_fn,
     update_history_fn,
     update_page_fn,
+    wait_for_datasets_fn,
 )
 
 FIXTURE_ROOT = Path(__file__).resolve().parents[2] / "contract" / "envelopes"
@@ -2293,6 +2294,7 @@ def single_record_cases(add: AddCase) -> None:
     workflow_details_cases(add)
     job_details_cases(add)
     run_status_cases(add)
+    wait_for_datasets_cases(add)
     job_logs_cases(add)
 
 
@@ -4828,6 +4830,142 @@ def run_status_failure_cases(add: AddFailure) -> None:
     )
 
 
+WAIT_HISTORY = "2d2d2d2d2d2d2d2d"
+
+
+def wait_row(dataset_id: str, hid: int, state: str) -> dict[str, Any]:
+    """A row of GET /api/histories/{id}/contents?v=dev&keys=id,hid,name,state,deleted."""
+    return {
+        "id": dataset_id,
+        "hid": hid,
+        "name": f"reads_{hid}.fastq",
+        "state": state,
+        "deleted": False,
+    }
+
+
+def wait_for_datasets_cases(add: AddCase) -> None:
+    """A bounded wait that ends on its first read, so no case sleeps.
+
+    Either nothing that was asked about is processing, or timeout_seconds is 1 -- shorter
+    than one poll -- so the first read is also the last. waited_seconds is 0 in each.
+    """
+    contents = f"/api/histories/{WAIT_HISTORY}/contents"
+    add(
+        "wait_for_datasets",
+        "nothing_processing",
+        "no ids named and nothing in the history is processing",
+        {"history_id": WAIT_HISTORY},
+        lambda: wait_for_datasets_fn(WAIT_HISTORY),
+        [route(contents, [wait_row("d0000002", 2, "ok"), wait_row("d0000001", 1, "ok")])],
+    )
+    add(
+        "wait_for_datasets",
+        "named_with_failed_and_missing",
+        "named ids, read by id: one ready, one failed, one deferred (not ready), one finished "
+        "but empty, and one not in the history",
+        {
+            "history_id": WAIT_HISTORY,
+            "dataset_ids": ["d0000001", "d0000002", "d0000003", "d0000004", "d0000009"],
+        },
+        lambda: wait_for_datasets_fn(
+            WAIT_HISTORY,
+            dataset_ids=["d0000001", "d0000002", "d0000003", "d0000004", "d0000009"],
+        ),
+        [
+            route(
+                contents,
+                [
+                    wait_row("d0000004", 4, "empty"),
+                    wait_row("d0000003", 3, "deferred"),
+                    wait_row("d0000002", 2, "error"),
+                    wait_row("d0000001", 1, "ok"),
+                ],
+            )
+        ],
+    )
+    many = [f"d00000{k:02x}" for k in range(1, 51)] + ["e0000001"]
+    add(
+        "wait_for_datasets",
+        "more_not_ready_than_listed",
+        "fifty deferred datasets and one empty: items hold the first fifty, and the message "
+        "says so",
+        {"history_id": WAIT_HISTORY, "dataset_ids": many},
+        lambda: wait_for_datasets_fn(WAIT_HISTORY, dataset_ids=many),
+        [
+            route(
+                contents,
+                [wait_row("e0000001", 51, "empty")]
+                + [wait_row(i, n, "deferred") for n, i in reversed(list(enumerate(many[:50], 1)))],
+            )
+        ],
+    )
+    add(
+        "wait_for_datasets",
+        "still_processing",
+        "a one-second wait ends on its first read, with the datasets still running",
+        {"history_id": WAIT_HISTORY, "timeout_seconds": 1},
+        lambda: wait_for_datasets_fn(WAIT_HISTORY, timeout_seconds=1),
+        [
+            route(
+                contents,
+                [
+                    wait_row("d0000003", 3, "queued"),
+                    wait_row("d0000002", 2, "running"),
+                    wait_row("d0000001", 1, "ok"),
+                ],
+            )
+        ],
+    )
+
+
+def wait_for_datasets_failure_cases(add: AddFailure) -> None:
+    contents = f"/api/histories/{WAIT_HISTORY}/contents"
+    add(
+        "wait_for_datasets",
+        "no_such_history",
+        "Galaxy has no history under the id",
+        {"history_id": WAIT_HISTORY},
+        [fail(contents, 404, NO_SUCH_RUN)],
+    )
+    add(
+        "wait_for_datasets",
+        "id_not_decodable",
+        "Galaxy cannot decode the history's id or a named one: both are named, not a missing "
+        "history",
+        {"history_id": WAIT_HISTORY, "dataset_ids": ["d0000001"]},
+        [fail(contents, 400, '{"err_msg": "Malformed id", "err_code": 400009}')],
+    )
+    add(
+        "wait_for_datasets",
+        "dataset_id_a_hid",
+        "a history item number where a dataset id belongs, refused before anything is sent",
+        {"history_id": WAIT_HISTORY, "dataset_ids": ["3"]},
+        [],
+    )
+    add(
+        "wait_for_datasets",
+        "unconfirmed",
+        "the read failed some other way: the states are unconfirmed, not missing",
+        {"history_id": WAIT_HISTORY},
+        [fail(contents, 500, '{"err_msg": "Uncaught exception", "err_code": 0}')],
+    )
+    add(
+        "wait_for_datasets",
+        "timeout_out_of_range",
+        "a wait longer than one call may take, refused before anything is sent",
+        {"history_id": WAIT_HISTORY, "timeout_seconds": 60},
+        [],
+    )
+    add(
+        "wait_for_datasets",
+        "history_id_not_an_id",
+        "a history's name where its id belongs, refused before anything is sent",
+        {"history_id": "RNA-seq"},
+        [],
+    )
+
+
 def fail(
     path: str,
     status: int,
@@ -4850,6 +4988,7 @@ def failure_cases(add: AddFailure) -> None:
     iwc_failure_cases(add)
     refusal_cases(add)
     run_status_failure_cases(add)
+    wait_for_datasets_failure_cases(add)
     argument_refusal_cases(add)
     order_of_refusal_cases(add)
 

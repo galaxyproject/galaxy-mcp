@@ -1,7 +1,7 @@
 {
   "$comment": "Generated snapshot of the Galaxy MCP tool surface -- do not edit by hand. Regenerate with `uv run python -m tests.surface_manifest`.",
   "source": "python/src/galaxy_mcp/server.py",
-  "toolCount": 53,
+  "toolCount": 54,
   "tools": [
     {
       "name": "cancel_workflow_invocation",
@@ -2116,6 +2116,48 @@
         },
         "required": [
           "url"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "wait_for_datasets",
+      "tags": [
+        "core",
+        "datasets",
+        "read"
+      ],
+      "annotations": {},
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "history_id": {
+            "type": "string",
+            "description": "Encoded id of the history that holds the datasets"
+          },
+          "dataset_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Encoded dataset (hda) ids to wait for, at most 200; not collection\nids -- for a collection, call get_run_status for the run that writes it. Omit\nto wait for every dataset in the history that is still\nprocessing."
+          },
+          "timeout_seconds": {
+            "default": 30,
+            "type": "integer",
+            "description": "About how long to wait in this call, 1-45 seconds; default 30"
+          }
+        },
+        "required": [
+          "history_id"
         ],
         "type": "object"
       }

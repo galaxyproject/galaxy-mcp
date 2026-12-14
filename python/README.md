@@ -282,6 +282,7 @@ editable markdown, which is what it is for.
 - `get_job_logs`: A job's stdout and stderr by `job_id`, each cut to `log_bytes` (default 4096) on line boundaries with a line saying how much was omitted; `0` returns them uncut
 - `list_jobs`: A page of jobs, filtered by history, state and update time, newest first (an unknown history is an empty page, not a 404)
 - `get_run_status`: How a run you started is going, by the `job_ids` `run_tool` answered with or the `invocation_id` `invoke_workflow` answered with: one state for all its jobs (an invocation counts as done only once every step is scheduled and every job finished), job counts, its outputs, and Galaxy's reason when it failed
+- `wait_for_datasets`: Wait up to about 45 seconds (`timeout_seconds`, default 30) for a history's datasets to finish, the `dataset_ids` named or those still processing when the call began, then report which are ready, still processing, failed or missing
 - `upload_file`: Upload a local file into a history
 - `upload_file_from_url`: Have Galaxy fetch a file from a URL into a history
 - `download_dataset`: Download a dataset to a `file_path` on disk

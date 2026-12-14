@@ -379,6 +379,7 @@ exit code comes from (see [Output and exit codes](#output-and-exit-codes)). A Ty
 | `get_job_logs` | A job's stdout and stderr by `<jobId>`, each cut to `--log-bytes` (default 4096) on line boundaries with a line saying how much was omitted; `--log-bytes 0` returns them uncut |
 | `list_jobs` | A page of jobs from Galaxy's job index, filtered by history, state and update time, newest first; no total, so a short page is the last one. An unknown history is an empty page, not a 404 |
 | `get_run_status` | How a run is going, by `--job-ids` (what `run_tool` answered with) or `--invocation-id` (what `invoke_workflow` answered with): one state for all its jobs, job counts, its outputs, and Galaxy's reason when it failed |
+| `wait_for_datasets` | Wait up to about 45 seconds (`--timeout-seconds`, default 30) for the datasets of `<historyId>` to finish, the `--dataset-ids` named or those still processing when the call began, then report which are ready, still processing, failed or missing |
 | `download_dataset` *(write)* | Download a dataset's content; with `--file-path` it writes the bytes to that local path, overwriting what is there -- the caller's disk, not the server, which is why the write marker is here while Python's tag says read. Without `--file-path` you get the metadata and the byte count and no content, so `--file-path` is the only way to the bytes |
 | `upload_file` *(write)* | Upload a local file via the tus resumable-upload protocol |
 | `upload_file_from_url` *(write)* | Upload a file from a URL via the classic upload tool |

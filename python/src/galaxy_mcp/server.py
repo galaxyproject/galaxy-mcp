@@ -5,6 +5,7 @@ import importlib.util
 import inspect
 import json
 import logging
+import math
 import os
 import re
 import stat
@@ -4849,8 +4850,10 @@ def get_run_status(
     job failed while others still run), paused (jobs wait on a failed input until resumed),
     completed, failed, cancelled, empty (no jobs ran, which is not a success) or unknown. It counts
     the jobs by state and lists the outputs by name: a tool run's datasets (hda) and
-    collections (hdca), or a workflow's labelled outputs. A failed run carries Galaxy's
-    reason when its records give one; get_job_logs has the logs.
+    collections (hdca), or a workflow's labelled outputs. Pass dataset (hda) ids to
+    wait_for_datasets; for a collection, call get_run_status again for the same run until
+    it settles. A failed run carries Galaxy's reason when its records give one;
+    get_job_logs has the logs.
 
     Args:
         invocation_id: The workflow invocation id invoke_workflow answered with
@@ -4890,6 +4893,304 @@ def get_run_status(
         success=True,
         message=_run_message(run),
     )
+
+
+# Dataset states that are still on their way to an answer, and those that will not get there
+# without somebody acting. Shared word for word with wait-for-datasets.ts.
+# Dataset.terminal_states in Galaxy's model, as terminal-states.ts has them.
+_DATASET_TERMINAL_STATES = frozenset(
+    {"ok", "empty", "error", "deferred", "discarded", "failed_metadata"}
+)
+_WAIT_FAILED = frozenset({"error", "failed_metadata", "paused", "discarded"})
+
+
+def _wait_pending(state: str) -> bool:
+    """A dataset is still on its way to an answer until it reaches a terminal state, or is
+    paused -- which it stays until somebody acts, as do the failed ones."""
+    return state != "paused" and state not in _DATASET_TERMINAL_STATES
+
+
+_WAIT_POLL_SECONDS = 3
+_WAIT_PAGE = 1000
+_WAIT_LISTED = 50
+_WAIT_MAX_IDS = 200
+
+
+_WAIT_KEYS = ("id", "hid", "name", "state", "deleted")
+
+
+# Ids per contents request: 50 ids of 32 hex digits keep the request line well under the
+# 8 kB a proxy commonly allows (usegalaxy.eu answers 414 beyond it).
+_IDS_PER_READ = 50
+
+
+def _get_until(gi: GalaxyInstance, url: str, params: dict[str, Any], deadline: float) -> Any:
+    """bioblend's GET of `url` (one attempt, failing in its words), given only the time left
+    until `deadline`. None when the deadline passes first."""
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return None
+    try:
+        reply = gi.make_get_request(url, params=params, timeout=remaining)
+    except requests.exceptions.Timeout:
+        return None
+    except requests.exceptions.ConnectionError as e:
+        raise bioblend.ConnectionError(f"{e}, 0 attempts left", body="", status_code=None) from e
+    if reply.status_code != 200:
+        raise bioblend.ConnectionError(
+            f"GET: error {reply.status_code}: {reply.content!r}, 0 attempts left",
+            body=reply.text,
+            status_code=reply.status_code,
+        )
+    return reply.json()
+
+
+def _read_history_datasets(
+    gi: GalaxyInstance, history_id: str, ids: list[str], keys: Sequence[str], deadline: float
+) -> list[Any] | None:
+    """A history's datasets with these ids, with these keys, whatever the history's size, in
+    one request per _IDS_PER_READ ids; None when `deadline` passes first. An id that is not in
+    the history does not come back; one Galaxy cannot decode fails the read with a 400.
+    selected-datasets.ts's readHistoryDatasets is the same read."""
+    url = f"{gi.url}/histories/{history_id}/contents"
+    rows: list[Any] = []
+    for start in range(0, len(ids), _IDS_PER_READ):
+        batch = ids[start : start + _IDS_PER_READ]
+        params = {
+            "v": "dev",
+            "q": ["type_id-in"],
+            "qv": [",".join(f"dataset-{dataset_id}" for dataset_id in batch)],
+            "keys": ",".join(keys),
+        }
+        answer = _get_until(gi, url, params, deadline)
+        if answer is None:
+            return None
+        rows += _list(answer)
+    return rows
+
+
+def _check_dataset_id(value: str) -> None:
+    """Refuse, before anything is sent, a value that cannot name a dataset."""
+    if _LOOKS_LIKE_HID.fullmatch(value.strip()):
+        raise ValueError(
+            f"'{value}' looks like a history item number (hid), not a dataset id. Pass each "
+            "dataset's id as get_history_contents reports it. Nothing was sent to Galaxy."
+        )
+    if not _is_encoded_id(value):
+        raise ValueError(
+            f"'{value}' is not a Galaxy id: Galaxy's ids are hex strings, as "
+            "get_history_contents reports them. Nothing was sent to Galaxy."
+        )
+
+
+def _wait_read_history(gi: GalaxyInstance, history_id: str, deadline: float) -> list[Any] | None:
+    """Every page of the history's datasets; None when `deadline` passes before the last."""
+    url = f"{gi.url}/histories/{history_id}/contents"
+    rows: list[Any] = []
+    while True:
+        params = {
+            "v": "dev",
+            "order": "hid-dsc",
+            "limit": _WAIT_PAGE,
+            "offset": len(rows),
+            "keys": ",".join(_WAIT_KEYS),
+            "q": ["deleted", "history_content_type"],
+            "qv": ["false", "dataset"],
+        }
+        page = _get_until(gi, url, params, deadline)
+        if page is None:
+            return None
+        if not isinstance(page, list):
+            return rows
+        rows += page
+        if len(page) < _WAIT_PAGE:
+            return rows
+
+
+def _wait_read(
+    gi: GalaxyInstance, history_id: str, ids: list[str] | None, deadline: float
+) -> list[dict[str, Any]] | None:
+    """Without ids, the history's non-deleted datasets, newest first, page by page: the one
+    read that has to find what is processing. With ids, those datasets alone. Each as
+    {id, hid?, name?, state}; None when `deadline` passes before every answer is in."""
+    try:
+        if ids is None:
+            rows = _wait_read_history(gi, history_id, deadline)
+        else:
+            rows = _read_history_datasets(gi, history_id, ids, _WAIT_KEYS, deadline)
+    except Exception as e:
+        status = _http_status(e)
+        if status == 400 and ids is not None:
+            raise ValueError(
+                f"Galaxy could not decode history_id '{history_id}' or one of dataset_ids. Take "
+                "the history's id from get_histories and each dataset's id from "
+                "get_history_contents."
+            ) from None
+        if status in (400, 404):
+            raise ValueError(
+                f"Galaxy has no history with id '{history_id}'. Take the id from get_histories."
+            ) from None
+        raise ValueError(
+            f"{format_error('Wait for datasets', e)}. Their states are unconfirmed; call "
+            "wait_for_datasets again."
+        ) from e
+    if rows is None:
+        return None
+    datasets = []
+    for value in rows:
+        value = _record(value)
+        if not isinstance(value.get("id"), str) or value.get("deleted") is True:
+            continue
+        item: dict[str, Any] = {"id": value["id"]}
+        hid = value.get("hid")
+        if isinstance(hid, int) and not isinstance(hid, bool):
+            item["hid"] = hid
+        if isinstance(value.get("name"), str):
+            item["name"] = value["name"]
+        item["state"] = value["state"] if isinstance(value.get("state"), str) else "unknown"
+        datasets.append(item)
+    return datasets
+
+
+def _wait_summary(datasets: list[dict[str, Any]], wanted: list[str], waited: int) -> dict[str, Any]:
+    by_id = {dataset["id"]: dataset for dataset in datasets}
+    chosen = [by_id[dataset_id] for dataset_id in wanted if dataset_id in by_id]
+    processing = [d for d in chosen if _wait_pending(d["state"])]
+    failed = [d for d in chosen if d["state"] in _WAIT_FAILED]
+    # Galaxy counts an empty dataset as finished; a deferred one has no data yet.
+    empty = [d for d in chosen if d["state"] == "empty"]
+    deferred = [d for d in chosen if d["state"] == "deferred"]
+    return {
+        "done": not processing,
+        "ready": sum(1 for d in chosen if d["state"] == "ok"),
+        "processing": len(processing),
+        "failed": len(failed),
+        "empty": len(empty),
+        "deferred": len(deferred),
+        "missing": [dataset_id for dataset_id in wanted if dataset_id not in by_id],
+        "waited_seconds": waited,
+        "items": (failed + processing + deferred + empty)[:_WAIT_LISTED],
+    }
+
+
+def _wait_message(summary: dict[str, Any], everything: bool) -> str:
+    missing = ""
+    if summary["missing"]:
+        missing = f" {len(summary['missing'])} requested id(s) were not found in this history."
+    if not summary["done"]:
+        return (
+            f"{summary['processing']} dataset(s) still processing after "
+            f"{summary['waited_seconds']}s.{missing} Call wait_for_datasets again to keep "
+            "waiting, and continue the user's request when they are ready; do not ask the user "
+            "to watch them."
+        )
+    notes = ""
+    if summary["empty"]:
+        notes += f" {summary['empty']} dataset(s) finished but are empty."
+    if summary["deferred"]:
+        notes += f" {summary['deferred']} dataset(s) are deferred and not ready."
+    if notes:
+        listed = len(summary["items"])
+        shown = summary["failed"] + summary["processing"] + summary["deferred"] + summary["empty"]
+        notes += (
+            " Their states are in items."
+            if listed == shown
+            else f" Their states are in items, the first {listed} of {shown}."
+        )
+    if summary["failed"]:
+        return (
+            f"Nothing is still processing, but {summary['failed']} dataset(s) failed, are paused "
+            f"or were discarded.{notes}{missing} Inspect them with get_job_details before "
+            "continuing."
+        )
+    if notes:
+        return f"Nothing is still processing.{notes}{missing}"
+    if everything:
+        return f"Nothing that was processing when this call began is still processing.{missing}"
+    if missing:
+        return f"{summary['ready']} dataset(s) are ready.{missing}"
+    return f"All {summary['ready']} dataset(s) are ready."
+
+
+@mcp.tool(tags={"datasets", "read", "core"})
+def wait_for_datasets(
+    history_id: str,
+    dataset_ids: list[str] | None = None,
+    timeout_seconds: int = 30,
+) -> GalaxyResult:
+    """
+    Wait up to about timeout_seconds (at most 45) for a history's uploads or job outputs to
+    finish. It then reports their states. Use it after starting uploads or jobs: call it
+    again while data.done is false, and continue with the next step as soon as the inputs
+    are ready, instead of asking the user to watch. Reads only; never changes Galaxy.
+
+    Without dataset_ids it waits for the datasets that were still processing when the call
+    began, so datasets added meanwhile do not extend the wait.
+
+    Args:
+        history_id: Encoded id of the history that holds the datasets
+        dataset_ids: Encoded dataset (hda) ids to wait for, at most 200; not collection
+            ids -- for a collection, call get_run_status for the run that writes it. Omit
+            to wait for every dataset in the history that is still
+            processing.
+        timeout_seconds: About how long to wait in this call, 1-45 seconds; default 30
+
+    Returns:
+        GalaxyResult with data.done (nothing is still processing), ready, processing, failed
+        (datasets in error, failed_metadata, paused or discarded), empty (finished with no
+        data), deferred (not ready: no data fetched yet), missing (requested ids not among the
+        history's non-deleted datasets), waited_seconds and items (the datasets that are not
+        ready, at most 50, as id, hid, name and state)
+    """
+    if isinstance(timeout_seconds, bool) or not 1 <= timeout_seconds <= 45:
+        raise ValueError(
+            f"timeout_seconds must be 1 to 45; {timeout_seconds} was given. Nothing was sent to "
+            "Galaxy."
+        )
+    if dataset_ids is not None and not 1 <= len(dataset_ids) <= _WAIT_MAX_IDS:
+        raise ValueError(
+            f"dataset_ids takes 1 to {_WAIT_MAX_IDS} ids; {len(dataset_ids)} were given. Omit it "
+            "to wait for every dataset still processing. Nothing was sent to Galaxy."
+        )
+    if not _is_encoded_id(history_id):
+        raise ValueError(
+            f"'{history_id}' is not a Galaxy id: Galaxy's ids are hex strings, as get_histories "
+            "reports them. Nothing was sent to Galaxy."
+        )
+    for dataset_id in dataset_ids or []:
+        _check_dataset_id(dataset_id)
+    # One Galaxy for the whole wait, even if the session reconnects while it sleeps.
+    gi: GalaxyInstance = ensure_connected()["gi"]
+
+    started = time.monotonic()
+    deadline = started + timeout_seconds
+    # Galaxy decodes an id in either case and answers in lowercase: each id once, as answered.
+    wanted = None if dataset_ids is None else list(dict.fromkeys(i.lower() for i in dataset_ids))
+    summary = None
+    while True:
+        # Every request is given only the time left, so the wait ends by its timeout.
+        datasets = _wait_read(gi, history_id, wanted, deadline)
+        now = time.monotonic()
+        waited = math.floor(now - started + 0.5)
+        if datasets is None:
+            if summary is None:
+                raise ValueError(
+                    f"Galaxy did not answer for every dataset within {timeout_seconds}s. Their "
+                    "states are unconfirmed; call wait_for_datasets again."
+                )
+            # A later read ran out: the last complete one stands.
+            summary["waited_seconds"] = waited
+        else:
+            if wanted is None:
+                wanted = [d["id"] for d in datasets if _wait_pending(d["state"])]
+            summary = _wait_summary(datasets, wanted, waited)
+        if datasets is None or summary["done"] or now + _WAIT_POLL_SECONDS > deadline:
+            return GalaxyResult(
+                data=summary,
+                success=True,
+                message=_wait_message(summary, everything=dataset_ids is None),
+            )
+        time.sleep(_WAIT_POLL_SECONDS)
 
 
 @mcp.tool(tags={"workflows", "read", "extended"})
