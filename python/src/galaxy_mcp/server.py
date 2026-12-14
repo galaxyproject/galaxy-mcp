@@ -4500,24 +4500,31 @@ _RUN_UNCONFIRMED = (
 )
 
 
-def _run_read(read: Callable[[], Any], not_found: str | None) -> Any:
-    """One read get_run_status makes: its answer, `not_found` (when given) for a 400 (an id
-    Galaxy cannot decode) or a 404, and format_error's sentence for any other failure --
-    including a 200 that carries Galaxy's error body (see _refuse_error_body)."""
+def _state_read(
+    read: Callable[[], Any], action: str, unconfirmed: str, refusals: dict[int, str]
+) -> Any:
+    """One read a run's or a wait's state is taken from: its answer, the refusal `refusals`
+    gives a failure's status (an id Galaxy cannot decode or does not have), or format_error's
+    sentence and `unconfirmed` for any other failure -- a 200 that carries Galaxy's error body
+    among them (see _refuse_error_body)."""
     try:
         answer = read()
     except Exception as e:
-        if not_found and _http_status(e) in (400, 404):
-            raise ValueError(not_found) from None
-        raise ValueError(f"{format_error('Get run status', e)}. {_RUN_UNCONFIRMED}") from e
-    if isinstance(answer, dict) and "err_msg" in answer:
-        said = format_error(
-            "Get run status",
-            Exception(str(answer.get("err_msg"))),
-            {"err_code": answer.get("err_code")},
-        )
-        raise ValueError(f"{said}. {_RUN_UNCONFIRMED}")
+        refusal = refusals.get(_http_status(e))
+        if refusal:
+            raise ValueError(refusal) from None
+        raise ValueError(f"{format_error(action, e)}. {unconfirmed}") from e
+    try:
+        _refuse_error_body(action, answer)
+    except ValueError as e:
+        raise ValueError(f"{e}. {unconfirmed}") from None
     return answer
+
+
+def _run_read(read: Callable[[], Any], not_found: str | None = None) -> Any:
+    """One read get_run_status makes; `not_found` refuses a 400 or a 404."""
+    refusals = {400: not_found, 404: not_found} if not_found else {}
+    return _state_read(read, "Get run status", _RUN_UNCONFIRMED, refusals)
 
 
 def _text(value: Any) -> str | None:
@@ -4675,7 +4682,7 @@ def _is_count(value: Any) -> bool:
 def _jobs_summary(gi: GalaxyInstance, invocation_id: str) -> dict[str, Any]:
     """An invocation's jobs summary, refused unless it is that invocation's and every count
     in it is a whole number: a state is never read off anything else."""
-    summary = _run_read(partial(gi.invocations.get_invocation_summary, invocation_id), None)
+    summary = _run_read(partial(gi.invocations.get_invocation_summary, invocation_id))
     states = _record(summary).get("states")
     if (
         not _is_this_record(summary, invocation_id)
@@ -4769,18 +4776,18 @@ def _read_invocation(connection: dict[str, Any], run: dict[str, Any], invocation
         )
 
 
-def _check_run_handle(value: str) -> None:
-    """Refuse, before anything is sent, a value that cannot name a run or a job."""
-    if _LOOKS_LIKE_HID.fullmatch(value.strip()):
+def _check_id(value: str, reported_by: str, hid_hint: str | None = None) -> None:
+    """Refuse, before anything is sent, a value that cannot be a Galaxy id: a history item
+    number (hid), when `hid_hint` says what to pass instead, or anything but hex."""
+    if hid_hint and _LOOKS_LIKE_HID.fullmatch(value.strip()):
         raise ValueError(
-            f"'{value}' looks like a history item number (hid), not a run. Pass the invocation "
-            "id invoke_workflow answered with, or the ids of the jobs run_tool answered with as "
-            "job_ids. Nothing was sent to Galaxy."
+            f"'{value}' looks like a history item number (hid), {hid_hint} Nothing was sent to "
+            "Galaxy."
         )
     if not _is_encoded_id(value):
         raise ValueError(
-            f"'{value}' is not a Galaxy id: Galaxy's ids are hex strings, as invoke_workflow and "
-            "run_tool report them. Nothing was sent to Galaxy."
+            f"'{value}' is not a Galaxy id: Galaxy's ids are hex strings, as {reported_by}. "
+            "Nothing was sent to Galaxy."
         )
 
 
@@ -4830,7 +4837,12 @@ def get_run_status(
         )
     handles = job_ids if job_ids is not None else [cast(str, invocation_id)]
     for handle in handles:
-        _check_run_handle(handle)
+        _check_id(
+            handle,
+            "invoke_workflow and run_tool report them",
+            "not a run. Pass the invocation id invoke_workflow answered with, or the ids of the "
+            "jobs run_tool answered with as job_ids.",
+        )
     connection = ensure_connected()
 
     run = _new_run("tool" if job_ids is not None else "workflow", invocation_id)
@@ -4864,54 +4876,38 @@ _WAIT_POLL_SECONDS = 3
 _WAIT_PAGE = 1000
 _WAIT_LISTED = 50
 _WAIT_MAX_IDS = 200
-
-
 _WAIT_KEYS = ("id", "hid", "name", "state", "deleted", "accessible")
-
-
 # Ids per contents request: 50 ids of 32 hex digits keep the request line well under the
 # 8 kB a proxy commonly allows (usegalaxy.eu answers 414 beyond it).
 _IDS_PER_READ = 50
-
-
 _WAIT_UNCONFIRMED = "Their states are unconfirmed; call wait_for_datasets again."
 
 
-class _WaitUnconfirmedError(ValueError):
-    """A reply that is not the datasets asked for: said as it is, not as a failed request."""
-
-
-async def _wait_rows(gi: GalaxyInstance, history_id: str, params: dict[str, Any]) -> list[Any]:
-    """One read of a history's contents, made in a worker thread: its rows, or a refusal of a
-    reply that is not a list of them -- Galaxy's error body under a 200 among them (see
-    _refuse_error_body) -- so a state is never read off anything else. A wait cancelled while
-    the read is out leaves it behind, unread."""
-    answer = await anyio.to_thread.run_sync(
-        partial(gi.histories._get, id=history_id, contents=True, params=params),
+async def _wait_rows(
+    gi: GalaxyInstance, history_id: str, params: dict[str, Any], refusals: dict[int, str]
+) -> list[Any]:
+    """One read of a history's contents (see _state_read), made in a worker thread: its rows,
+    refused unless they are a list. A wait cancelled while the read is out leaves it behind,
+    unread."""
+    read = partial(gi.histories._get, id=history_id, contents=True, params=params)
+    rows = await anyio.to_thread.run_sync(
+        partial(_state_read, read, "Wait for datasets", _WAIT_UNCONFIRMED, refusals),
         abandon_on_cancel=True,
     )
-    if isinstance(answer, dict) and "err_msg" in answer:
-        said = format_error(
-            "Wait for datasets",
-            Exception(str(answer.get("err_msg"))),
-            {"err_code": answer.get("err_code")},
-        )
-        raise _WaitUnconfirmedError(f"{said}. {_WAIT_UNCONFIRMED}")
-    if not isinstance(answer, list):
-        raise _WaitUnconfirmedError(
+    if not isinstance(rows, list):
+        raise ValueError(
             f"Galaxy answered the read of the datasets of history '{history_id}' with something "
             f"that is not a list of them, so no state was read from it. {_WAIT_UNCONFIRMED}"
         )
-    return answer
+    return rows
 
 
 async def _read_history_datasets(
-    gi: GalaxyInstance, history_id: str, ids: list[str], keys: Sequence[str]
+    gi: GalaxyInstance, history_id: str, ids: list[str], refusals: dict[int, str]
 ) -> list[Any]:
-    """A history's datasets with these ids, with these keys, whatever the history's size, in
-    one request per _IDS_PER_READ ids. An id that is not in the history does not come back;
-    one Galaxy cannot decode fails the read with a 400. wait-for-datasets.ts's readNamed is
-    the same read."""
+    """A history's datasets with these ids, whatever the history's size, in one request per
+    _IDS_PER_READ ids. An id that is not in the history does not come back; one Galaxy cannot
+    decode fails the read with a 400. wait-for-datasets.ts's readNamed is the same read."""
     rows: list[Any] = []
     for start in range(0, len(ids), _IDS_PER_READ):
         batch = ids[start : start + _IDS_PER_READ]
@@ -4919,24 +4915,10 @@ async def _read_history_datasets(
             "v": "dev",
             "q": ["type_id-in"],
             "qv": [",".join(f"dataset-{dataset_id}" for dataset_id in batch)],
-            "keys": ",".join(keys),
+            "keys": ",".join(_WAIT_KEYS),
         }
-        rows += await _wait_rows(gi, history_id, params)
+        rows += await _wait_rows(gi, history_id, params, refusals)
     return rows
-
-
-def _check_dataset_id(value: str) -> None:
-    """Refuse, before anything is sent, a value that cannot name a dataset."""
-    if _LOOKS_LIKE_HID.fullmatch(value.strip()):
-        raise ValueError(
-            f"'{value}' looks like a history item number (hid), not a dataset id. Pass each "
-            "dataset's id as get_history_contents reports it. Nothing was sent to Galaxy."
-        )
-    if not _is_encoded_id(value):
-        raise ValueError(
-            f"'{value}' is not a Galaxy id: Galaxy's ids are hex strings, as "
-            "get_history_contents reports them. Nothing was sent to Galaxy."
-        )
 
 
 def _lowest_hid(page: list[Any]) -> int | None:
@@ -4949,7 +4931,9 @@ def _lowest_hid(page: list[Any]) -> int | None:
     )
 
 
-async def _wait_read_history(gi: GalaxyInstance, history_id: str) -> list[Any]:
+async def _wait_read_history(
+    gi: GalaxyInstance, history_id: str, refusals: dict[int, str]
+) -> list[Any]:
     """Every page of the history's datasets, newest first.
 
     Paged by hid, not by offset: each page after the first asks for the hids at or below the
@@ -4972,7 +4956,7 @@ async def _wait_read_history(gi: GalaxyInstance, history_id: str) -> list[Any]:
             "q": q,
             "qv": qv,
         }
-        page = await _wait_rows(gi, history_id, params)
+        page = await _wait_rows(gi, history_id, params, refusals)
         for row in page:
             row_id = _record(row).get("id")
             if isinstance(row_id, str):
@@ -4986,7 +4970,7 @@ async def _wait_read_history(gi: GalaxyInstance, history_id: str) -> list[Any]:
         # A full page with no hid to go on, or all at the hid it started from, cannot be
         # followed: the rest of the history would be skipped or read forever.
         if lowest is None or lowest == below:
-            raise _WaitUnconfirmedError(
+            raise ValueError(
                 f"Galaxy answered the datasets of history '{history_id}' in pages that cannot "
                 f"be followed by hid, so no state was read from them. {_WAIT_UNCONFIRMED}"
             )
@@ -5003,26 +4987,17 @@ async def _wait_read(
     A dataset the caller cannot access is left out, as a deleted one is: Galaxy's
     inaccessible view still gives its state, but nobody can use what it holds. Only an
     explicit `accessible: true` counts as access, as show_datasets has it."""
-    try:
-        if ids is None:
-            rows = await _wait_read_history(gi, history_id)
-        else:
-            rows = await _read_history_datasets(gi, history_id, ids, _WAIT_KEYS)
-    except _WaitUnconfirmedError:
-        raise
-    except Exception as e:
-        status = _http_status(e)
-        if status == 400 and ids is not None:
-            raise ValueError(
-                f"Galaxy could not decode history_id '{history_id}' or one of dataset_ids. Take "
-                "the history's id from get_histories and each dataset's id from "
-                "get_history_contents."
-            ) from None
-        if status in (400, 404):
-            raise ValueError(
-                f"Galaxy has no history with id '{history_id}'. Take the id from get_histories."
-            ) from None
-        raise ValueError(f"{format_error('Wait for datasets', e)}. {_WAIT_UNCONFIRMED}") from e
+    no_history = f"Galaxy has no history with id '{history_id}'. Take the id from get_histories."
+    if ids is None:
+        rows = await _wait_read_history(gi, history_id, {400: no_history, 404: no_history})
+    else:
+        not_decodable = (
+            f"Galaxy could not decode history_id '{history_id}' or one of dataset_ids. Take the "
+            "history's id from get_histories and each dataset's id from get_history_contents."
+        )
+        rows = await _read_history_datasets(
+            gi, history_id, ids, {400: not_decodable, 404: no_history}
+        )
     datasets = []
     for value in rows:
         value = _record(value)
@@ -5146,13 +5121,13 @@ async def wait_for_datasets(
             f"dataset_ids takes 1 to {_WAIT_MAX_IDS} ids; {len(dataset_ids)} were given. Omit it "
             "to wait for every dataset still processing. Nothing was sent to Galaxy."
         )
-    if not _is_encoded_id(history_id):
-        raise ValueError(
-            f"'{history_id}' is not a Galaxy id: Galaxy's ids are hex strings, as get_histories "
-            "reports them. Nothing was sent to Galaxy."
-        )
+    _check_id(history_id, "get_histories reports them")
     for dataset_id in dataset_ids or []:
-        _check_dataset_id(dataset_id)
+        _check_id(
+            dataset_id,
+            "get_history_contents reports them",
+            "not a dataset id. Pass each dataset's id as get_history_contents reports it.",
+        )
     # One Galaxy for the whole wait, even if the session reconnects while it sleeps.
     gi: GalaxyInstance = ensure_connected()["gi"]
 

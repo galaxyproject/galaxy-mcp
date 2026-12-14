@@ -99,7 +99,7 @@ function runMessage(run: RunStatus): string {
   }
   return RUN_STATE_SENTENCES[run.state];
 }
-export const LOOKS_LIKE_HID = /^#?\d{1,6}$/;
+const LOOKS_LIKE_HID = /^#?\d{1,6}$/;
 /**
  * Said after a failed read that is not "no such run": the state is unconfirmed, and a second
  * submission would run the analysis twice. server.py's _RUN_UNCONFIRMED, word for word.
@@ -417,19 +417,19 @@ async function readInvocation(ctx: GalaxyContext, run: RunStatus, invocationId: 
   }
 }
 
-/** Refuse, before anything is sent, a value that cannot name a run or a job. */
-function checkRunHandle(value: string): void {
-  if (LOOKS_LIKE_HID.test(value.trim())) {
+/**
+ * Refuse, before anything is sent, a value that cannot be a Galaxy id: a history item number
+ * (hid), when `hidHint` says what to pass instead, or anything but hex. server.py's _check_id.
+ */
+export function checkId(value: string, reportedBy: string, hidHint?: string): void {
+  if (hidHint && LOOKS_LIKE_HID.test(value.trim())) {
     throw new GalaxyValidationError(
-      `'${value}' looks like a history item number (hid), not a run. Pass the invocation ` +
-        "id invoke_workflow answered with, or the ids of the jobs run_tool answered with as " +
-        "job_ids. Nothing was sent to Galaxy.",
+      `'${value}' looks like a history item number (hid), ${hidHint} Nothing was sent to Galaxy.`,
     );
   }
   if (!isEncodedId(value)) {
     throw new GalaxyValidationError(
-      `'${value}' is not a Galaxy id: Galaxy's ids are hex strings, as invoke_workflow and ` +
-        "run_tool report them. Nothing was sent to Galaxy.",
+      `'${value}' is not a Galaxy id: Galaxy's ids are hex strings, as ${reportedBy}. Nothing was sent to Galaxy.`,
     );
   }
 }
@@ -462,7 +462,14 @@ async function run(i: In, ctx: GalaxyContext): Promise<RunStatus> {
     );
   }
   const invocationId = i.invocationId ?? null;
-  for (const handle of jobIds ?? [invocationId as string]) checkRunHandle(handle);
+  for (const handle of jobIds ?? [invocationId as string]) {
+    checkId(
+      handle,
+      "invoke_workflow and run_tool report them",
+      "not a run. Pass the invocation id invoke_workflow answered with, or the ids of the jobs " +
+        "run_tool answered with as job_ids.",
+    );
+  }
 
   const status = newRun(jobIds !== null ? "tool" : "workflow", invocationId);
   if (jobIds !== null) await readJobs(ctx, status, jobIds);

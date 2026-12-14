@@ -3,8 +3,7 @@ import type { GalaxyContext } from "../context";
 import { GalaxyConnectionError, GalaxyError, GalaxyNotFoundError, GalaxyValidationError } from "../errors";
 import { pyFormatError } from "../python-failure";
 import { DATASET_TERMINAL_STATES } from "../terminal-states";
-import { isEncodedId } from "./encoded-id";
-import { getJson, LOOKS_LIKE_HID } from "./get-run-status";
+import { checkId, getJson } from "./get-run-status";
 import { register, runOperation } from "./registry";
 import type { AnyOperation, Operation } from "./types";
 
@@ -104,22 +103,6 @@ async function readDatasets(
       },
     ];
   });
-}
-
-/** Refuse, before anything is sent, a value that cannot name a dataset. */
-function checkDatasetId(value: string): void {
-  if (LOOKS_LIKE_HID.test(value.trim())) {
-    throw new GalaxyValidationError(
-      `'${value}' looks like a history item number (hid), not a dataset id. Pass each ` +
-        "dataset's id as get_history_contents reports it. Nothing was sent to Galaxy.",
-    );
-  }
-  if (!isEncodedId(value)) {
-    throw new GalaxyValidationError(
-      `'${value}' is not a Galaxy id: Galaxy's ids are hex strings, as get_history_contents ` +
-        "reports them. Nothing was sent to Galaxy.",
-    );
-  }
 }
 
 /**
@@ -307,14 +290,14 @@ async function run(i: In, ctx: GalaxyContext): Promise<WaitSummary> {
         "to wait for every dataset still processing. Nothing was sent to Galaxy.",
     );
   }
-  if (!isEncodedId(i.historyId)) {
-    throw new GalaxyValidationError(
-      `'${i.historyId}' is not a Galaxy id: Galaxy's ids are hex strings, as get_histories ` +
-        "reports them. Nothing was sent to Galaxy.",
+  checkId(i.historyId, "get_histories reports them");
+  for (const datasetId of datasetIds ?? []) {
+    checkId(
+      datasetId,
+      "get_history_contents reports them",
+      "not a dataset id. Pass each dataset's id as get_history_contents reports it.",
     );
   }
-
-  for (const datasetId of datasetIds ?? []) checkDatasetId(datasetId);
 
   const started = Date.now();
   const deadline = started + timeoutSeconds * 1000;
