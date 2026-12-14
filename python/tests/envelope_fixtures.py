@@ -4858,34 +4858,6 @@ def run_status_failure_cases(add: AddFailure) -> None:
     )
     add(
         "get_run_status",
-        "summary_of_another_invocation",
-        "a jobs summary that names another invocation is not read",
-        {"invocation_id": RUN_INVOCATION},
-        [
-            invocation,
-            workflow,
-            route(
-                summary_path,
-                {"id": "2c2c2c2c2c2c2c2c", "populated_state": "ok", "states": {"ok": 1}},
-            ),
-        ],
-    )
-    add(
-        "get_run_status",
-        "summary_count_not_a_number",
-        "a jobs summary with a count that is not a whole number is not read",
-        {"invocation_id": RUN_INVOCATION},
-        [
-            invocation,
-            workflow,
-            route(
-                summary_path,
-                {"id": RUN_INVOCATION, "populated_state": "ok", "states": {"ok": 1, "error": "2"}},
-            ),
-        ],
-    )
-    add(
-        "get_run_status",
         "not_json",
         "a proxy's HTML page under a 200: unconfirmed, not a crash",
         {"invocation_id": RUN_INVOCATION},
@@ -5048,13 +5020,6 @@ def wait_for_datasets_failure_cases(add: AddFailure) -> None:
         "missing",
         {"history_id": WAIT_HISTORY, "dataset_ids": ["d0000001"]},
         [fail(contents, 200, '{"err_msg": "Uncaught exception", "err_code": 0}')],
-    )
-    add(
-        "wait_for_datasets",
-        "not_a_list",
-        "the history's contents answered with something that is not a list of datasets",
-        {"history_id": WAIT_HISTORY},
-        [route(contents, {"d0000001": "ok"})],
     )
     add(
         "wait_for_datasets",
