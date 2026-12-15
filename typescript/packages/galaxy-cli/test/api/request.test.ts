@@ -5,6 +5,7 @@ import {
   ApiArgError,
   buildApiRequest,
   parseApiArgs,
+  touchesApiKey,
   type ApiArgs,
   type Readers,
 } from "../../src/api/request";
@@ -276,6 +277,39 @@ describe("apiUrl", () => {
     expect(refusal(() => apiUrl(BASE, "http://[::1")).message).toContain("is not a URL");
   });
 
+  // They print the key (into an agent's transcript), replace it or delete it. Galaxy decodes the
+  // path before routing, and a proxy may decode it again, so every spelling is refused.
+  it.each([
+    ["/api/users/current/api_key", BASE],
+    ["users/f2db41e1fa331b3e/api_key", BASE],
+    ["/api/users/current/api_key/detailed", BASE],
+    ["/api/users/current/api_key/", BASE],
+    ["/api/users/current/api_key?x=1", BASE],
+    ["/api/users/current/API_KEY", BASE],
+    ["/api/users/current/api%5Fkey", BASE],
+    ["/api/users/current/api%5fkey", BASE],
+    ["/api/users/current/%61pi_key", BASE],
+    ["/api/users/current/api%255Fkey", BASE],
+    ["/api/users/current/x%2F..%2Fapi_key", BASE],
+    ["/api/users/current/x%5C..%5Capi_key", BASE],
+    ["/api/users/current%2Fapi_key", BASE],
+    ["/api/users/current/api_key", PREFIXED],
+    [`${BASE}/api/users/current/api_key`, BASE],
+  ])("refuses %j, one of Galaxy's api_key routes, with exit 64", (target, base) => {
+    const e = refusal(() => apiUrl(base, target));
+    expect(e.exitCode).toBe(64);
+    expect(e.message).toBe(
+      "api does not call Galaxy's api_key routes, which print, replace or delete your API key, so nothing was sent. Manage keys in Galaxy's user preferences.",
+    );
+  });
+
+  it.each(["/api/users/current", "/api/users/current/api_keys", "/api/histories?q=api_key"])(
+    "still takes %j, which is not an api_key route",
+    (target) => {
+      expect(attempt(BASE, target)).toBeDefined();
+    },
+  );
+
   // Whatever is typed, the key can only go to the Galaxy's own API. This is the property every
   // case above is an instance of.
   it("never returns a URL outside the Galaxy's /api/", () => {
@@ -316,8 +350,36 @@ describe("apiUrl", () => {
         // Read as a proxy that decodes an encoded slash would read it, too.
         const decoded = new URL(`${b.origin}${url.pathname.replace(/%2f|%5c/gi, "/")}`).pathname;
         expect(decoded === root || decoded.startsWith(`${root}/`)).toBe(true);
+        expect(touchesApiKey(url.pathname)).toBe(false);
       }),
       { numRuns: 2000 },
+    );
+  });
+
+  // Whatever spelling reaches `/api/users/<id>/api_key` once decoded, it is refused.
+  it("refuses every spelling of an api_key route it is given", () => {
+    const encode = (c: string) => `%${c.charCodeAt(0).toString(16).padStart(2, "0")}`;
+    const spelling = fc
+      .array(fc.tuple(fc.boolean(), fc.boolean(), fc.boolean()), {
+        minLength: 7,
+        maxLength: 7,
+      })
+      .map((flags) =>
+        Array.from({ length: 7 }, (_, i) => "api_key".charAt(i))
+          .map((c, i) => {
+            const [enc, twice, upper] = flags[i] ?? [false, false, false];
+            const ch = upper ? c.toUpperCase() : c;
+            if (!enc) return ch;
+            const once = encode(ch);
+            return twice ? once.replace("%", "%25") : once;
+          })
+          .join(""),
+      );
+    fc.assert(
+      fc.property(spelling, fc.constantFrom("", "/", "/detailed"), (key, tail) => {
+        expect(attempt(BASE, `/api/users/current/${key}${tail}`)).toBeUndefined();
+      }),
+      { numRuns: 500 },
     );
   });
 });
@@ -422,6 +484,13 @@ describe("buildApiRequest", () => {
   it("checks the URL before reading any file", async () => {
     const r = readers({ "ids.json": "[]" });
     await refusalOf(buildApiRequest(args("../x", { fields: [["-F", "ids=@ids.json"]] }), BASE, r));
+    await refusalOf(
+      buildApiRequest(
+        args("/api/users/current/api_key", { fields: [["-F", "ids=@ids.json"]] }),
+        BASE,
+        r,
+      ),
+    );
     expect(r.reads).toEqual([]);
   });
 });

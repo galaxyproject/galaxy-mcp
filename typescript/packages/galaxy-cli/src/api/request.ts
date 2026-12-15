@@ -163,7 +163,39 @@ export function apiUrl(baseUrl: string, target: string): URL {
         : `${sanitize(target)} leads outside ${root}/, so nothing was sent.`,
     );
   }
+  if (touchesApiKey(url.pathname)) {
+    throw new ApiArgError(
+      "api does not call Galaxy's api_key routes, which print, replace or delete your API key, so nothing was sent. Manage keys in Galaxy's user preferences.",
+    );
+  }
   return url;
+}
+
+/**
+ * Whether `pathname` reaches one of Galaxy's `/api/users/<id>/api_key` routes, which print the
+ * user's key (into an agent's transcript), replace it or delete it. They are refused for every
+ * spelling: the path is percent-decoded until nothing changes (Galaxy decodes once, a proxy in
+ * front of it may again, so `api%5Fkey` and `api%255Fkey` count), then read as a URL is, so a
+ * backslash is a slash and `..` is resolved. Any segment named `api_key`, in any case, counts.
+ * Galaxy 26.1 has no other route with such a segment.
+ */
+export function touchesApiKey(pathname: string): boolean {
+  let path = pathname;
+  for (let i = 0; i < 8; i++) {
+    const next = path.replace(/%([0-9a-f]{2})/gi, (_, hex: string) =>
+      String.fromCharCode(parseInt(hex, 16)),
+    );
+    if (next === path) break;
+    path = next;
+  }
+  let resolved: string;
+  try {
+    // Put after an origin rather than given a base, so a path that decodes to `//host/...` stays a path.
+    resolved = new URL(`http://x${path}`).pathname;
+  } catch {
+    resolved = path;
+  }
+  return [path, resolved].some((p) => p.split("/").some((seg) => seg.toLowerCase() === "api_key"));
 }
 
 /** A URL as it may be shown in a message: no user, password, query or fragment. */

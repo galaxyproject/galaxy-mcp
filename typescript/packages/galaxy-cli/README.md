@@ -334,15 +334,11 @@ In Claude Code you can say so in `.claude/settings.json`:
       "Bash(gxy auth env*)",
       "Bash(gxy auth headers*)",
       "Bash(gxy auth status*--show-token*)",
-      "Bash(gxy api*api_key*)",
       "Read(~/.config/gxy/**)"
     ]
   }
 }
 ```
-
-The `api_key` rule is for [`gxy api`](#calling-the-api-directly-gxy-api): Galaxy's
-`/api/users/<id>/api_key` routes print the key, replace it or delete it.
 
 These rules match the command text; they are not a sandbox. A different spelling of the
 same command, or a script that runs it, is not caught.
@@ -391,6 +387,8 @@ gxy api /api/datasets/<id>/display > dataset.tsv   # the bytes as Galaxy sent th
   `/api/` (with `..`, `%2e%2e`, a backslash, or an encoded slash such as `..%2F` that a proxy might
   decode), or a URL for anything else, is refused with exit 64 before anything is sent. To call
   another Galaxy, choose it with `--url`.
+- **Galaxy's `api_key` routes are refused** (`/api/users/<id>/api_key` and below), however the path
+  is spelled, because they print your key. Manage keys in Galaxy's user preferences.
 - **Fields** go in the query string, in the order given and with repeats kept (Galaxy's `q` and `qv`
   filters pair up by position). `-f key=value` sends the value as text. `-F key=value` reads it as
   JSON and sends it compact, and anything that is not JSON as text. `-F key=@file` reads the value
@@ -420,7 +418,7 @@ alike:
 | Exit | When |
 | --- | --- |
 | 0 | A 2xx answer. |
-| 64 | A bad argument (`-X` with anything but GET included), a path outside `/api/`, a redirect, or no credentials at all. |
+| 64 | A bad argument (`-X` with anything but GET included), a path outside `/api/` or to `api_key`, a redirect, or no credentials at all. |
 | 66 | A 404, or a file named by `-F key=@file` that cannot be read. |
 | 69 | No answer, an answer that stopped part way, or any other status (400, 409, 422, 5xx). |
 | 77 | A 401 or 403, or an expired login. |

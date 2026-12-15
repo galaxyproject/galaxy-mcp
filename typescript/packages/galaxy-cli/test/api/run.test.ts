@@ -334,6 +334,13 @@ describe("gxy api: refused before anything is sent", () => {
     );
   });
 
+  it("refuses an api_key route for any method, sending nothing", async () => {
+    const h = apiHarness();
+    expect(await h.run("/api/users/current/api%5Fkey")).toBe(64);
+    expect(h.sent).toEqual([]);
+    expect(h.err.text).toContain("does not call Galaxy's api_key routes");
+  });
+
   it("exits with connect's code when there is no Galaxy or key, sending nothing", async () => {
     const h = apiHarness({ conn: 77 });
     expect(await h.run("/api/x")).toBe(77);

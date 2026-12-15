@@ -44,7 +44,7 @@ For an endpoint no operation covers. The Galaxy and the key are the ones an oper
 
 It only reads: every request is a GET. To change something in Galaxy, use an operation. The fields
 (-f, -F) go in the query string, in the order given. Use -f for ids and other text: -F would read
-1e5 as a number.
+1e5 as a number. Galaxy's api_key routes are refused, as they print, replace or delete your key.
 
 stdout is the body as Galaxy sent it, byte for byte (on a terminal, JSON is indented and control
 characters are removed). Errors go to stderr. Exit codes are the ones an operation has for the same

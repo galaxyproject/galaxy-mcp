@@ -13,7 +13,8 @@ Galaxy sent on stdout, for an endpoint that no operation covers, like `gh api`. 
 key an operation would, so a stored login needs no flags and the key never leaves gxy. The key goes
 only to that Galaxy's `/api/`: a path that climbs out of it, or a URL for anywhere else, is refused
 before anything is sent, and redirects are not followed. It only reads: `-X` with anything but GET is
-refused, so a change goes through an operation. `-f key=value` sends text and `-F key=value` JSON (or `@file`), in the query
+refused, so a change goes through an operation. Galaxy's `api_key` routes are refused too, however
+the path is spelled. `-f key=value` sends text and `-F key=value` JSON (or `@file`), in the query
 string. The body reaches a pipe or a file byte for byte; on a terminal JSON is indented and control
 characters are removed. On an error the body still goes to stdout, with one line on stderr quoting
 Galaxy's `err_msg`, and the exit code is the one an operation has for the same status. `GXY_DEBUG`
