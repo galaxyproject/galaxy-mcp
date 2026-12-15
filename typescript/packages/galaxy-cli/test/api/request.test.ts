@@ -79,9 +79,7 @@ describe("parseApiArgs", () => {
   it("refuses a method Galaxy does not use, with exit 64, naming the ones it does", () => {
     const e = refusal(() => args("/api/x", { method: "DELTE" }));
     expect(e.exitCode).toBe(64);
-    expect(e.message).toBe(
-      'Unknown method "DELTE". Use one of: GET, HEAD, POST, PUT, PATCH, DELETE.',
-    );
+    expect(e.message).toBe('Unknown method "DELTE". Use one of: GET, POST, PUT, PATCH, DELETE.');
   });
 
   it("does not echo control characters from a method it refuses", () => {
@@ -129,7 +127,17 @@ describe("parseApiArgs", () => {
     ]);
   });
 
-  it.each(["GET", "HEAD"])("refuses --input with %s, which cannot carry a body", (method) => {
+  // Galaxy 26.1 answers HEAD with 404 on every route, /api/version included, so it would only
+  // ever say "not found".
+  it.each(["HEAD", "head"])("refuses -X %s, saying Galaxy does not answer it", (method) => {
+    const e = refusal(() => args("/api/version", { method }));
+    expect(e.exitCode).toBe(64);
+    expect(e.message).toBe(
+      "Galaxy's API does not answer HEAD: it gives 404 for every route. Use GET.",
+    );
+  });
+
+  it.each(["GET"])("refuses --input with %s, which cannot carry a body", (method) => {
     const e = refusal(() => args("/api/x", { method, input: "body.json" }));
     expect(e.exitCode).toBe(64);
     expect(e.message).toContain(`which ${method} cannot have`);
@@ -329,14 +337,14 @@ describe("buildApiRequest", () => {
     ]);
   });
 
-  it("puts fields in HEAD's query string too", async () => {
+  it("keeps a query given in the path of a write, with the fields in the body", async () => {
     const req = await buildApiRequest(
-      args("/api/x", { method: "HEAD", fields: [["-f", "a=1"]] }),
+      args("/api/histories/1?view=summary", { method: "PUT", fields: [["-f", "name=x"]] }),
       BASE,
       readers(),
     );
-    expect(req.url.search).toBe("?a=1");
-    expect(req.body).toBeUndefined();
+    expect(req.url.search).toBe("?view=summary");
+    expect(JSON.parse(String(req.body))).toEqual({ name: "x" });
   });
 
   it("makes a JSON body of the fields for POST, PUT, PATCH and DELETE", async () => {

@@ -50,7 +50,8 @@ For an endpoint no operation covers. The Galaxy and the key are the ones an oper
 /api/: a URL elsewhere is refused before anything is sent, and redirects are not followed.
 
 GET is the default, so a request changes Galaxy only when -X says so. The fields (-f, -F) go in the
-query string for GET and HEAD, and with --input; for the other methods they make a JSON object body.
+query string for GET, and with --input; for the other methods they make a JSON object body. A query
+parameter on a write goes in the path: -X PUT '/api/histories/<id>?view=summary' -f name=x.
 Use -f for ids and other text: -F would read 1e5 as a number.
 
 stdout is the body as Galaxy sent it, byte for byte (on a terminal, JSON is indented and control

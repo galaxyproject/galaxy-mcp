@@ -7,12 +7,17 @@ import { sanitize } from "../auth/sanitize";
  * come in as functions so a test can supply them.
  */
 
-/** The methods Galaxy's API uses. Anything else is refused, so `-X DELTE` never goes out as typed. */
-export const METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] as const;
+/**
+ * The methods Galaxy's API uses. Anything else is refused, so `-X DELTE` never goes out as typed.
+ *
+ * Not HEAD: Galaxy 26.1 answers it with 404 on every route, `/api/version` included (FastAPI adds
+ * no HEAD route for a GET one), so `-X HEAD` could only ever report "not found".
+ */
+export const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 export type Method = (typeof METHODS)[number];
 
-/** Methods whose fields go in the query string, and which may not carry a body. */
-const NO_BODY: readonly Method[] = ["GET", "HEAD"];
+/** The method whose fields go in the query string, and which may not carry a body. */
+const NO_BODY: readonly Method[] = ["GET"];
 
 /**
  * A problem with what was typed (exit 64), or with a file it names (66, `EX_NOINPUT`, as sysexits
@@ -84,6 +89,11 @@ export function parseApiArgs(opts: {
 }): ApiArgs {
   const typed = opts.method ?? "GET";
   const method = METHODS.find((m) => m === typed.toUpperCase());
+  if (typed.toUpperCase() === "HEAD") {
+    throw new ApiArgError(
+      "Galaxy's API does not answer HEAD: it gives 404 for every route. Use GET.",
+    );
+  }
   if (!method) {
     throw new ApiArgError(
       `Unknown method "${sanitize(typed)}". Use one of: ${METHODS.join(", ")}.`,
@@ -226,8 +236,10 @@ const asQueryValue = (v: unknown): string => (typeof v === "string" ? v : JSON.s
 
 /**
  * The request `args` describe, against the Galaxy at `baseUrl`. Fields go in the query string for
- * GET and HEAD, and when `--input` supplies the body; otherwise they are the members of a JSON
- * object body, where a name given twice is refused (in a query it is kept, in order).
+ * GET, and when `--input` supplies the body; otherwise they are the members of a JSON object body,
+ * where a name given twice is refused (in a query it is kept, in order). A write that needs a query
+ * parameter as well as fields gives it in the path (`/api/histories/<id>?view=summary`), which is
+ * kept as it is.
  */
 export async function buildApiRequest(
   args: ApiArgs,

@@ -390,18 +390,19 @@ gxy api -X DELETE /api/histories/<id> -F purge=true
   browser (`https://usegalaxy.org/api/histories`) all name the same route. A path that climbs out of
   `/api/` (`..`, however it is spelled), or a URL for anything else, is refused with exit 64 before
   anything is sent. To call another Galaxy, choose it with `--url`.
-- **The method** is GET unless `-X` says otherwise (GET, HEAD, POST, PUT, PATCH or DELETE), so a
-  request changes Galaxy only when you ask it to. This is where it differs from `gh api`, which
-  switches to POST as soon as a field is added.
+- **The method** is GET unless `-X` says otherwise (POST, PUT, PATCH or DELETE), so a request
+  changes Galaxy only when you ask it to. This is where it differs from `gh api`, which switches to
+  POST as soon as a field is added. HEAD is refused: Galaxy answers it with 404 on every route.
 - **Fields.** `-f key=value` sends the value as text. `-F key=value` sends it as JSON: `5`, `true`,
   `null`, `["a","b"]` and `{"a":1}` arrive as a number, a boolean, null, a list and an object, and
   anything that is not JSON as text. `-F key=@file` reads the value from a file (`@-` from stdin).
-  Use `-f` for ids, because `-F` would read an id such as `1e5` as a number. For GET and HEAD the
-  fields go in the query string, in the order given and with repeats kept (Galaxy's `q` and `qv`
-  filters pair up by position). For the other methods they make a JSON object body, where each name
-  may appear once.
+  Use `-f` for ids, because `-F` would read an id such as `1e5` as a number. For GET the fields go
+  in the query string, in the order given and with repeats kept (Galaxy's `q` and `qv` filters pair
+  up by position). For the other methods they make a JSON object body, where each name may appear
+  once; a query parameter for a write goes in the path
+  (`gxy api -X PUT '/api/histories/<id>?view=summary' -f name=x`).
 - **`--input <file>`** sends a file as the body, unchanged, as `application/json` (`--input -` reads
-  stdin). The fields then go in the query string. GET and HEAD take no body, so `--input` needs `-X`.
+  stdin). The fields then go in the query string. GET takes no body, so `--input` needs `-X`.
 - **stdout** is the body exactly as Galaxy sent it, streamed, so `> file` and `| jq` get the real
   bytes. On a terminal, JSON is indented, and control characters are removed from whatever is shown
   (newlines and tabs stay), because an escape sequence in a dataset could otherwise rewrite your

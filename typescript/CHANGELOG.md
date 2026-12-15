@@ -14,8 +14,9 @@ key an operation would, so a stored login needs no flags and the key never leave
 only to that Galaxy's `/api/`: a path that climbs out of it, or a URL for anywhere else, is refused
 before anything is sent, and redirects are not followed. GET is the default, and unlike `gh api` a
 field does not turn it into a POST: only `-X` makes a request that changes Galaxy. `-f key=value`
-sends text and `-F key=value` JSON (or `@file`); they go in the query string for GET and HEAD and make
-a JSON body otherwise, and `--input <file>` sends a file as the body. The body reaches a pipe or a file
+sends text and `-F key=value` JSON (or `@file`); they go in the query string for GET and make a JSON
+body otherwise, and `--input <file>` sends a file as the body. HEAD is refused, since Galaxy answers it
+with 404 on every route. The body reaches a pipe or a file
 byte for byte; on a terminal JSON is indented and control characters are removed. On an error the body
 still goes to stdout, with one line on stderr quoting Galaxy's `err_msg`, and the exit code is the one
 an operation has for the same status. `GXY_DEBUG` traces the request. The skill file has a section on

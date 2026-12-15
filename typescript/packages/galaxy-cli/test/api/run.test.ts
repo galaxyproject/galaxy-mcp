@@ -112,14 +112,13 @@ describe("gxy api: a request that works", () => {
     expect(h.out.bytes.equals(big)).toBe(true);
   });
 
-  it("prints nothing for HEAD, and exits by the status", async () => {
+  it("prints nothing for an empty body, and adds nothing", async () => {
     const galaxy = await start();
-    galaxy.setRoute("HEAD", "/api/histories/1", { body: "" });
-    galaxy.setRoute("HEAD", "/api/histories/2", { status: 404, body: "" });
+    galaxy.setRoute("DELETE", "/api/x/1", { status: 204, body: "" });
     const h = apiHarness({ baseUrl: galaxy.baseUrl });
-    expect(await h.run("/api/histories/1", { method: "HEAD" })).toBe(0);
-    expect(await h.run("/api/histories/2", { method: "HEAD" })).toBe(66);
-    expect(h.out.text).toBe("");
+    expect(await h.run("/api/x/1", { method: "DELETE" })).toBe(0);
+    expect(h.out.bytes.length).toBe(0);
+    expect(h.err.text).toBe("");
   });
 
   it("exits 0 quietly when the reader of stdout goes away (EPIPE)", async () => {
@@ -315,7 +314,7 @@ describe("gxy api: refused before anything is sent", () => {
     expect(h.connects).toBe(0);
     expect(h.sent).toEqual([]);
     expect(h.err.text).toBe(
-      '✗ Unknown method "FETCH". Use one of: GET, HEAD, POST, PUT, PATCH, DELETE.\n',
+      '✗ Unknown method "FETCH". Use one of: GET, POST, PUT, PATCH, DELETE.\n',
     );
   });
 
