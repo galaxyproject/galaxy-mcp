@@ -18,7 +18,8 @@ the path is spelled. `-f key=value` sends text and `-F key=value` JSON (or `@fil
 string. The body reaches a pipe or a file byte for byte; on a terminal JSON is indented and control
 characters are removed. On an error the body still goes to stdout, with one line on stderr quoting
 Galaxy's `err_msg`, and the exit code is the one an operation has for the same status. `GXY_DEBUG`
-traces the request. The skill file has a section on it.
+traces the request. The skill file has a section on it, and its exit-code table now says not to
+retry a write that got a 5xx or no answer, since it may have gone through.
 
 ### galaxy-mcp can serve several Galaxies
 
