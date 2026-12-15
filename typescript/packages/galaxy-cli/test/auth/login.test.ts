@@ -766,9 +766,6 @@ describe("login when discovery fails with a network error", () => {
   });
 });
 
-// The server picks the approval URL and the CLI prints and opens it, so a Galaxy behind a
-// misconfigured proxy must not be able to point people at another host (login.ts). The origin must
-// match exactly: host, port and scheme, and plain http only to loopback. 76 is EX_PROTOCOL.
 // Denied on the approval page, against the real client and the fake Galaxy: the wait ends with 77,
 // EX_NOPERM, and the reason. No token was issued, so there is nothing to store or take back.
 describe("a device login denied on the approval page", () => {
@@ -793,6 +790,9 @@ describe("a device login denied on the approval page", () => {
   });
 });
 
+// The server picks the approval URL and the CLI prints and opens it, so a Galaxy behind a
+// misconfigured proxy must not be able to point people at another host (login.ts). The origin must
+// match exactly: host, port and scheme, and plain http only to loopback. 76 is EX_PROTOCOL.
 describe("the approval page must be on the Galaxy", () => {
   it.each([
     ["another host", "https://evil.example/login/device"],
