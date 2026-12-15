@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { createServer, type Socket } from "node:net";
 import { fileURLToPath } from "node:url";
+import { parse as parseYaml } from "yaml";
 import { screenOf } from "./harness";
 import { startFakeGalaxy, type Approval, type FakeGalaxy } from "../support/fake-galaxy";
 
@@ -121,6 +122,8 @@ const test = base.extend<{
     use((extra = {}) => ({
       PATH: process.env.PATH ?? "",
       HOME: home,
+      // Node's os.homedir() reads USERPROFILE on Windows, and without it the real profile.
+      USERPROFILE: home,
       GXY_CONFIG_DIR: configDir,
       GXY_NO_KEYRING: "1",
       ...extra,
@@ -182,6 +185,26 @@ const test = base.extend<{
 
 // The canary: a token no other value in the run resembles, so finding it anywhere is finding the secret.
 const CANARY = "fake-canary-6d3f0a9b2e71";
+
+/** `name` from this process's environment, matched case-blind, or nothing if it is unset. */
+function envVar(name: string): Record<string, string> {
+  const e = Object.entries(process.env).find(([k]) => k.toUpperCase() === name.toUpperCase());
+  return e?.[1] === undefined ? {} : { [e[0]]: e[1] };
+}
+
+/**
+ * The few variables a Windows program needs to start at all (SystemRoot above all), for a child
+ * that gets no other environment; none, elsewhere. Read case-blind, as Windows spells them its own way.
+ */
+function windowsSystemEnv(): Record<string, string> {
+  if (process.platform !== "win32") return {};
+  const wanted = new Set(["SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP"]);
+  return Object.fromEntries(
+    Object.entries(process.env).filter(
+      (e): e is [string, string] => wanted.has(e[0].toUpperCase()) && e[1] !== undefined,
+    ),
+  );
+}
 
 /**
  * Every file under `root` (as a path relative to it, sorted) whose bytes contain `needle`. It
@@ -423,6 +446,41 @@ describe("auth, end to end", () => {
         transcript,
       });
     }, 30_000);
+
+    // A key piped in from PowerShell, as a person on Windows types it: Windows PowerShell 5.1 sends
+    // a native command its text in $OutputEncoding with CRLF line ends (on windows-latest, a UTF-8
+    // BOM first), PowerShell 7 in UTF-8. The key Galaxy is asked about and the key stored must both be exactly the key, with no CR, BOM or
+    // other byte added. The stored one is read from hosts.yml, not from `auth token`, whose final
+    // newline execa strips along with any CR before it. A shell that is not installed is skipped,
+    // and its test is named so.
+    for (const shell of ["powershell", "pwsh"]) {
+      const ok =
+        spawnSync(shell, ["-NoProfile", "-Command", "exit 0"], { stdio: "ignore" }).status === 0;
+      test.skipIf(!ok)(
+        `stores a key piped from ${shell} exactly as it was sent${ok ? "" : ` (skipped: ${shell} is not installed)`}`,
+        async ({ galaxy, home, configDir, cliEnv }) => {
+          const token = galaxy.issueToken({ accessToken: CANARY });
+          const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
+          // A bare string piped on sends what Write-Output would, without loading a module for it.
+          const script = `${q(token)} | & ${q(process.execPath)} ${q(bins.gxy)} auth login --host ${q(galaxy.baseUrl)} --with-token; exit $LASTEXITCODE`;
+          const login = await execa(shell, ["-NoProfile", "-NonInteractive", "-Command", script], {
+            cwd: home,
+            extendEnv: false,
+            // Without PSModulePath, Windows PowerShell takes about 18 s to start (0.2 s with it).
+            env: cliEnv({ ...windowsSystemEnv(), ...envVar("PSModulePath") }),
+            reject: false,
+            timeout: 60_000,
+          });
+          expect(login.exitCode, login.stderr).toBe(0);
+          expect(galaxy.requestsTo("/api/users/current").at(-1)!.headers["x-api-key"]).toBe(token);
+          const hosts = parseYaml(await readFile(join(configDir, "hosts.yml"), "utf8")) as {
+            hosts: Record<string, { token?: string }>;
+          };
+          expect(hosts.hosts[galaxy.baseUrl]?.token).toBe(token);
+        },
+        60_000,
+      );
+    }
   });
 
   test(
@@ -691,7 +749,7 @@ describe("auth, end to end", () => {
 
     // Every run here has GXY_NO_KEYRING set. A login recorded as kept in the keyring is then one
     // that login and logout must not touch: replacing or removing the record would orphan the token.
-    test("with GXY_NO_KEYRING set, login and logout over a keyring login exit 64 and change nothing", async ({
+    test("with GXY_NO_KEYRING set, login and logout over a keyring login exit 64, token exits 77, and nothing changes", async ({
       galaxy,
       run,
       configDir,
@@ -715,6 +773,10 @@ describe("auth, end to end", () => {
         expect(r.stderr, what).toContain("Rerun without GXY_NO_KEYRING");
         expect(r.stdout, what).toBe("");
       }
+      // Its token is in the keyring, which is off, so there is none to hand out.
+      const token = await run(["auth", "token", "--host", galaxy.baseUrl]);
+      expect(token.exitCode, token.stderr).toBe(77);
+      expect(token.stdout).toBe("");
       expect(galaxy.pendingCodes()).toEqual([]);
       expect(galaxy.requests).toEqual([]);
       expect(await readFile(path, "utf8")).toBe(before);
@@ -928,6 +990,99 @@ describe("auth, end to end", () => {
       expect(decoy.requests).toEqual([]);
       expect(await readFile(join(configDir, "hosts.yml"), "utf8")).toBe(hosts);
     }, 60_000);
+  });
+
+  // The whole of what a person reads, line for line, on whatever platform runs this. The command
+  // tests check each message by its parts; this is where a part's wording, its order and how a path
+  // is shown (`~/config/hosts.yml`, `~\\config\\hosts.yml` on Windows) meet. Only what changes from
+  // run to run is masked: timings, the countdown, the expiry date and the Node.js line.
+  describe("what a person reads, line for line", () => {
+    const hostsFile = ["~", "config", "hosts.yml"].join(sep);
+    const masked = (text: string) =>
+      text
+        .replace(/^✓ Node\.js: .*$/m, "✓ Node.js: <node>")
+        .replace(/answered in \d+ ms/g, "answered in N ms")
+        .replace(/within [\d.]+ s/g, "within N s")
+        .replace(/trying again in [\d.]+ s/g, "trying again in N s")
+        .replace(/expires in \d+:\d\d/g, "expires in M:SS")
+        .replace(/expires \d{4}-\d\d-\d\d \d\d:\d\d UTC/g, "expires <DATE> UTC")
+        .split("\n");
+
+    test("a pasted-key login", async ({ galaxy, run }) => {
+      const login = await run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
+        input: `${galaxy.issueToken()}\n`,
+      });
+      expect(login.exitCode, login.stderr).toBe(0);
+      expect(login.stdout).toBe("");
+      expect(masked(login.stderr)).toEqual([
+        `Logging in to ${galaxy.baseUrl}…`,
+        `! GXY_NO_KEYRING is set; token saved in plain text at ${hostsFile} (readable only by you)`,
+        `✓ Logged in to ${galaxy.baseUrl} as fake-user`,
+        "✓ Token stored (no expiry)",
+        "! This token has no expiry: it works until you revoke it in Galaxy's user preferences.",
+      ]);
+    }, 30_000);
+
+    test("logout of a pasted key", async ({ galaxy, run }) => {
+      const login = await run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
+        input: `${galaxy.issueToken()}\n`,
+      });
+      expect(login.exitCode, login.stderr).toBe(0);
+      const logout = await run(["auth", "logout", "--host", galaxy.baseUrl]);
+      expect(logout.exitCode, logout.stderr).toBe(0);
+      expect(logout.stdout).toBe("");
+      expect(masked(logout.stderr)).toEqual([
+        `✓ Removed the stored API key for ${galaxy.baseUrl} from ${hostsFile}`,
+        `! The key itself was not revoked, as it may be in use elsewhere. It still works until you revoke it in Galaxy's user preferences: ${galaxy.baseUrl}/user/api_key`,
+      ]);
+    }, 30_000);
+
+    test("a device login whose first poll gets a 503", async ({ galaxy, deviceLogin }) => {
+      galaxy.failTokenPolls(1, { status: 503 });
+      const login = await deviceLogin(galaxy);
+      expect(login.exitCode, login.stderr).toBe(0);
+      expect(login.stdout).toBe("");
+      expect(masked(login.stderr)).toEqual([
+        `Logging in to ${galaxy.baseUrl}…`,
+        "  Scopes  server default",
+        "",
+        "! Only approve this code if you ran this command yourself.",
+        "  One-time code: FAKE-0001",
+        `  Enter it at ${galaxy.baseUrl}/oauth/device`,
+        "Waiting for approval (code expires in M:SS)…",
+        `! ${galaxy.baseUrl} answered 503; trying again in N s (1 of 10).`,
+        `✓ ${galaxy.baseUrl} is answering again.`,
+        "✓ Approved.",
+        `! GXY_NO_KEYRING is set; token saved in plain text at ${hostsFile} (readable only by you)`,
+        `✓ Logged in to ${galaxy.baseUrl} as fake-user`,
+        "✓ Token stored (expires <DATE> UTC)",
+      ]);
+    }, 30_000);
+
+    // Windows has no POSIX modes, so doctor has no credential-file check to run there.
+    test("the doctor report", async ({ galaxy, run }) => {
+      const login = await run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
+        input: `${galaxy.issueToken()}\n`,
+      });
+      expect(login.exitCode, login.stderr).toBe(0);
+      const doctor = await run(["doctor", "--host", galaxy.baseUrl]);
+      expect(doctor.exitCode, doctor.stderr).toBe(0);
+      const hostPort = new URL(galaxy.baseUrl).host;
+      const windows = process.platform === "win32";
+      expect(masked(doctor.stdout + doctor.stderr)).toEqual([
+        "✓ Node.js: <node>",
+        `✓ Configuration: ${galaxy.baseUrl} (from --host); key from stored login`,
+        `✓ Stored logins: 1 stored (${hostPort})`,
+        `  ${hostPort}: user fake-user, plaintext file ${hostsFile} (readable only by you), pasted API key, no expiry`,
+        "  System keyring: off (GXY_NO_KEYRING is set)",
+        ...(windows ? [] : [`✓ Credential file: ${hostsFile} is private to you (mode 600)`]),
+        `✓ Galaxy: Galaxy 26.1.0 at ${galaxy.baseUrl}, answered in N ms over plain HTTP (not encrypted)`,
+        `  GET ${galaxy.baseUrl}/api/version -> HTTP 200`,
+        "✓ Clock: within N s of the Galaxy's clock",
+        "✓ Login: logged in as fake-user with the stored login",
+        `${windows ? 6 : 7} checks, 0 warnings, 0 problems`,
+      ]);
+    }, 30_000);
   });
 
   // The command tests abort an `AbortController`; only a real process shows that a real SIGINT
