@@ -1091,9 +1091,14 @@ describe("auth, end to end", () => {
   // reaches it. 130 is 128 plus SIGINT's 2, the shell's convention for a Ctrl-C. Not on Windows:
   // there `child.kill("SIGINT")` ends the process outright, so no handler can run.
   describe("Ctrl-C", () => {
-    test.skipIf(process.platform === "win32")(
-      'aborts the wait for approval: exit 130, "Cancelled.", nothing stored, and the process is gone',
-      async ({ galaxy, run, configDir }) => {
+    // SIGTERM is a cancel too (`timeout`, a service manager, `kill`), and exits 128 plus its 15.
+    test.skipIf(process.platform === "win32").for([
+      ["SIGINT", 130],
+      ["SIGTERM", 143],
+    ] as const)(
+      '%s aborts the wait for approval: exit %i, "Cancelled.", nothing stored, and the process is gone',
+      { timeout: 30_000 },
+      async ([sig, code], { galaxy, run, configDir }) => {
         const child = run(["auth", "login", "--host", galaxy.baseUrl]);
         try {
           await vi.waitFor(
@@ -1103,10 +1108,10 @@ describe("auth, end to end", () => {
             },
             { timeout: 15_000, interval: 20 },
           );
-          child.kill("SIGINT");
+          child.kill(sig);
           const r = await child;
           expect(r.signal).toBeUndefined(); // handled, not killed by the signal
-          expect(r.exitCode).toBe(130);
+          expect(r.exitCode).toBe(code);
           expect(r.stderr).toContain("Cancelled.");
           await expect(readFile(join(configDir, "hosts.yml"), "utf8")).rejects.toMatchObject({
             code: "ENOENT",
@@ -1116,7 +1121,6 @@ describe("auth, end to end", () => {
           await child;
         }
       },
-      30_000,
     );
 
     // The key is read from stdin, where a real SIGINT is not a character in raw mode but a signal,
@@ -1453,6 +1457,186 @@ describe("auth, end to end", () => {
         expect(r.exitCode, r.stdout).toBe(64);
         expect(await readFile(errFile, "utf8")).toContain("stdin is a terminal but stderr is not");
         expect(galaxy.requests).toEqual([]);
+      } finally {
+        child.kill();
+        await child;
+      }
+    }, 60_000);
+
+    // --no-browser is for a person who will open the page on another machine: the code is shown,
+    // nothing offers to open it, and Enter (typed anyway) opens nothing.
+    test("--no-browser shows the code and offers no browser, and Enter opens nothing", async ({
+      galaxy,
+      home,
+      cliEnv,
+    }) => {
+      const stub = await browserStub(home);
+      const child = onTerminal(
+        quoted(
+          process.execPath,
+          bins.gxy,
+          "auth",
+          "login",
+          "--host",
+          galaxy.baseUrl,
+          "--no-browser",
+        ),
+        home,
+        cliEnv({ BROWSER: stub.path }),
+      );
+      let screen = "";
+      child.stdout.on("data", (d: Buffer) => (screen += d.toString()));
+      try {
+        await vi.waitFor(
+          () => {
+            expect(screen).toContain("Waiting for approval");
+          },
+          { timeout: 15_000, interval: 20 },
+        );
+        const before = screen.length;
+        child.stdin.write("\n");
+        // The countdown is drawn again after the Enter, so the Enter has been read by then.
+        await vi.waitFor(
+          () => {
+            expect(screen.slice(before)).toContain("Waiting for approval");
+          },
+          { timeout: 15_000, interval: 20 },
+        );
+        galaxy.approve(galaxy.pendingCodes()[0]!, { expiresIn: 3600 });
+        const r = await child;
+        expect(r.exitCode, screen).toBe(0);
+        expect(screen).toContain("One-time code:");
+        expect(screen).not.toContain(OFFER);
+        expect(await stub.opened()).toBeNull();
+        expect(galaxy.requestsTo("/oauth/device")).toEqual([]);
+      } finally {
+        child.kill();
+        await child;
+      }
+    }, 60_000);
+
+    // With no --host at a terminal the URL is asked for, and nothing is offered for it: a stored
+    // login's Galaxy is not filled in or listed, so Enter cannot send anyone to it by accident.
+    test("with no --host, asks for the Galaxy URL with nothing filled in, and an empty answer exits 64", async ({
+      galaxy,
+      run,
+      home,
+      cliEnv,
+    }) => {
+      const seed = await run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
+        input: `${galaxy.issueToken()}\n`,
+      });
+      expect(seed.exitCode, seed.stderr).toBe(0);
+      const seen = galaxy.requests.length;
+      const child = onTerminal(quoted(process.execPath, bins.gxy, "auth", "login"), home, cliEnv());
+      let screen = "";
+      child.stdout.on("data", (d: Buffer) => (screen += d.toString()));
+      try {
+        await vi.waitFor(
+          () => {
+            expect(screen).toContain("Galaxy URL (for example");
+          },
+          { timeout: 15_000, interval: 20 },
+        );
+        child.stdin.write("\r");
+        const r = await child;
+        expect(r.exitCode, screen).toBe(64);
+        expect(screen).toContain("No Galaxy URL given");
+        expect(screen).not.toContain(new URL(galaxy.baseUrl).host);
+        expect(screen).not.toContain("Logging in");
+        expect(galaxy.requests.length).toBe(seen);
+      } finally {
+        child.kill();
+        await child;
+      }
+    }, 60_000);
+
+    // At the key prompt the terminal is raw, so Ctrl-C arrives as a character, not a signal: gxy
+    // has to see it and stop, with what was typed so far neither sent nor stored.
+    test("--with-token: Ctrl-C typed at the key prompt exits 130, and nothing is sent or stored", async ({
+      galaxy,
+      home,
+      configDir,
+      cliEnv,
+    }) => {
+      const child = onTerminal(
+        quoted(
+          process.execPath,
+          bins.gxy,
+          "auth",
+          "login",
+          "--host",
+          galaxy.baseUrl,
+          "--with-token",
+        ),
+        home,
+        cliEnv(),
+      );
+      let screen = "";
+      child.stdout.on("data", (d: Buffer) => (screen += d.toString()));
+      try {
+        await vi.waitFor(
+          () => {
+            expect(screen).toContain("Paste your Galaxy API key:");
+          },
+          { timeout: 15_000, interval: 20 },
+        );
+        child.stdin.write("fake-part\x03");
+        const r = await child;
+        expect(r.exitCode, screen).toBe(130);
+        expect(screen).not.toContain("fake-part");
+        expect(galaxy.requestsTo("/api/users/current")).toEqual([]);
+        await expect(readFile(join(configDir, "hosts.yml"), "utf8")).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+      } finally {
+        child.kill();
+        await child;
+      }
+    }, 60_000);
+
+    // A key typed at the prompt, with a slip corrected by Backspace: what is stored is the key, and
+    // neither it nor the slip is ever shown.
+    test("--with-token: a key typed at the prompt, with a backspace, is stored as meant and never shown", async ({
+      galaxy,
+      home,
+      configDir,
+      cliEnv,
+    }) => {
+      const token = galaxy.issueToken({ accessToken: CANARY });
+      const child = onTerminal(
+        quoted(
+          process.execPath,
+          bins.gxy,
+          "auth",
+          "login",
+          "--host",
+          galaxy.baseUrl,
+          "--with-token",
+        ),
+        home,
+        cliEnv(),
+      );
+      let screen = "";
+      child.stdout.on("data", (d: Buffer) => (screen += d.toString()));
+      try {
+        await vi.waitFor(
+          () => {
+            expect(screen).toContain("Paste your Galaxy API key:");
+          },
+          { timeout: 15_000, interval: 20 },
+        );
+        const cut = token.length - 4;
+        child.stdin.write(`${token.slice(0, cut)}X\x7f${token.slice(cut)}\r`);
+        const r = await child;
+        expect(r.exitCode, screen).toBe(0);
+        expect(galaxy.requestsTo("/api/users/current").at(-1)!.headers["x-api-key"]).toBe(token);
+        const hosts = parseYaml(await readFile(join(configDir, "hosts.yml"), "utf8")) as {
+          hosts: Record<string, { token?: string }>;
+        };
+        expect(hosts.hosts[galaxy.baseUrl]?.token).toBe(token);
+        expect(screen).not.toContain(token.slice(0, 8));
+        expect(screen).not.toContain(`${token.slice(cut - 2, cut)}X`);
       } finally {
         child.kill();
         await child;
