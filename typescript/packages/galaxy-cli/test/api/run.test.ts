@@ -121,6 +121,16 @@ describe("gxy api: a request that works", () => {
     expect(h.err.text).toBe("");
   });
 
+  it("still says why on stderr when stdout's reader has gone before an error body", async () => {
+    const galaxy = await start();
+    galaxy.setRoute("GET", "/api/x", { status: 404, body: '{"err_msg":"No such thing"}' });
+    const h = apiHarness({ baseUrl: galaxy.baseUrl, stdoutFails: "EPIPE" });
+    expect(await h.run("/api/x")).toBe(66);
+    expect(h.err.text).toBe(
+      "✗ Galaxy answered HTTP 404 (Not Found) to GET /api/x: No such thing\n",
+    );
+  });
+
   it("exits 0 quietly when the reader of stdout goes away (EPIPE)", async () => {
     const galaxy = await start();
     galaxy.setRoute("GET", "/api/histories", { body: HISTORIES });
@@ -308,6 +318,21 @@ describe("gxy api: Galaxy says no", () => {
 });
 
 describe("gxy api: refused before anything is sent", () => {
+  it("stops on Ctrl-C while it waits for a body on stdin, with 130 and nothing sent", async () => {
+    const galaxy = await start();
+    const h = apiHarness({ baseUrl: galaxy.baseUrl, stdinOpen: true });
+    const ac = new AbortController();
+    const done = h.run("/api/histories", { method: "POST", input: "-", signal: ac.signal });
+    await vi.waitFor(() => {
+      expect(h.stdinReads).toBe(1);
+    });
+    ac.abort();
+    expect(await done).toBe(130);
+    expect(h.err.text).toBe("Cancelled.\n");
+    expect(h.sent).toEqual([]);
+    expect(galaxy.requests).toEqual([]);
+  });
+
   it("does not connect for a bad argument", async () => {
     const h = apiHarness();
     expect(await h.run("/api/x", { method: "FETCH" })).toBe(64);

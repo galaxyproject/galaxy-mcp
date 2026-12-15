@@ -58,6 +58,8 @@ export interface HarnessOptions {
   env?: Record<string, string | undefined>;
   files?: Record<string, string | Uint8Array>;
   stdin?: string | Uint8Array;
+  /** A stdin that never ends (a terminal nobody types at), until the signal aborts the read. */
+  stdinOpen?: boolean;
   fetch?: typeof fetch;
 }
 
@@ -143,8 +145,16 @@ export function apiHarness(opts: HarnessOptions = {}): ApiHarness {
           });
         return typeof f === "string" ? Buffer.from(f) : f;
       },
-      readStdin: async () => {
+      readStdin: async (signal) => {
         h.stdinReads++;
+        if (opts.stdinOpen) {
+          // As the real one does: nothing arrives, and the signal ends the wait.
+          return new Promise<Uint8Array>((_resolve, reject) => {
+            signal?.addEventListener("abort", () => {
+              reject(new DOMException("The operation was aborted", "AbortError"));
+            });
+          });
+        }
         const s = opts.stdin ?? "";
         return typeof s === "string" ? Buffer.from(s) : s;
       },

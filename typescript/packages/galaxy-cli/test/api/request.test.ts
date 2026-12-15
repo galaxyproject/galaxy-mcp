@@ -256,6 +256,35 @@ describe("apiUrl", () => {
     expect(e.message).toContain(`leads outside ${PREFIXED}/api/`);
   });
 
+  // A proxy that decodes %2F (or %5C) and then resolves `..` would send these to another
+  // application on the same host. Found by an independent review of the first version.
+  it.each([
+    ["api/..%2Fx", BASE],
+    ["api/%2e%2e%2fx", BASE],
+    ["api/..%5Cx", BASE],
+    ["..%2F..%2Fother/x", PREFIXED],
+    ["/api/histories/..%2F..%2F..%2Fother", PREFIXED],
+  ])("refuses %j, which climbs out of /api/ once a proxy decodes the slash", (target, base) => {
+    expect(refusal(() => apiUrl(base, target)).message).toContain("leads outside");
+  });
+
+  it("still takes an encoded slash that stays inside /api/, as a Galaxy tool id has", () => {
+    const id = "toolshed.g2.bx.psu.edu%2Frepos%2Fdevteam%2Ffastqc%2Ffastqc%2F0.74%2Bgalaxy1";
+    expect(apiUrl(BASE, `/api/tools/${id}`).pathname).toBe(`/api/tools/${id}`);
+  });
+
+  it.each([
+    "127.0.0.1:8080",
+    "galaxy.example.org",
+    "user:secret-pass@galaxy.example.org",
+    "ftp://galaxy.example.org",
+  ])("refuses the Galaxy address %j, which is not an http(s) URL, without repeating it", (base) => {
+    const e = refusal(() => apiUrl(base, "/api/histories"));
+    expect(e.exitCode).toBe(64);
+    expect(e.message).toContain("needs http:// or https:// in front");
+    expect(e.message).not.toContain("secret-pass");
+  });
+
   it("allows .. that stays inside /api/", () => {
     expect(apiUrl(BASE, "/api/histories/../datasets").pathname).toBe("/api/datasets");
   });
@@ -274,7 +303,23 @@ describe("apiUrl", () => {
   // case above is an instance of.
   it("never returns a URL outside the Galaxy's /api/", () => {
     const segment = fc.oneof(
-      fc.constantFrom("..", ".", "%2e%2e", "%2E.", "api", "", "\\..", "x", "?", "#", "@", ":"),
+      fc.constantFrom(
+        "..",
+        ".",
+        "%2e%2e",
+        "%2E.",
+        "api",
+        "",
+        "\\..",
+        "x",
+        "?",
+        "#",
+        "@",
+        ":",
+        "..%2F..",
+        "%2f",
+        "%5C..",
+      ),
       fc.string({ maxLength: 6 }),
     );
     const target = fc.oneof(
@@ -291,6 +336,9 @@ describe("apiUrl", () => {
         expect(url.origin).toBe(b.origin);
         expect(url.pathname === root || url.pathname.startsWith(`${root}/`)).toBe(true);
         expect(url.username + url.password).toBe("");
+        // Read as a proxy that decodes an encoded slash would read it, too.
+        const decoded = new URL(`${b.origin}${url.pathname.replace(/%2f|%5c/gi, "/")}`).pathname;
+        expect(decoded === root || decoded.startsWith(`${root}/`)).toBe(true);
       }),
       { numRuns: 2000 },
     );

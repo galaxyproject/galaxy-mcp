@@ -31,7 +31,13 @@ afterAll(async () => {
 
 type Run = (
   args: string[],
-  opts?: { input?: string; name?: "gxy" | "galaxy-cli"; env?: Record<string, string> },
+  opts?: {
+    input?: string;
+    name?: "gxy" | "galaxy-cli";
+    env?: Record<string, string>;
+    /** Leave stdin an open pipe that never gets anything, as a terminal nobody types at. */
+    openStdin?: boolean;
+  },
 ) => ResultPromise<{ reject: false; encoding: "buffer"; stripFinalNewline: false }>;
 
 const test = base.extend<{
@@ -66,7 +72,7 @@ const test = base.extend<{
           extendEnv: false,
           env: { ...env, ...opts.env },
           input: opts.input,
-          stdin: opts.input === undefined ? "ignore" : undefined,
+          stdin: opts.input === undefined && !opts.openStdin ? "ignore" : undefined,
           // Bytes, with nothing taken off the end, so a body is compared exactly as it came through
           // the pipe.
           encoding: "buffer",
@@ -188,6 +194,35 @@ describe("gxy api, end to end", () => {
       });
       expect(r.stdout.trim()).toBe("0");
       expect(await readFile(errFile, "utf8")).toBe("");
+    },
+    60_000,
+  );
+
+  // The first Ctrl-C must stop a read of stdin that is still waiting, not only the request. Found by
+  // an independent review: it used to do nothing until stdin closed. Not on Windows, as below.
+  test.skipIf(process.platform === "win32")(
+    "stops on a real SIGINT while it waits for a body on stdin, sending nothing",
+    async ({ galaxy, run }) => {
+      const child = run(
+        ["--url", galaxy.baseUrl, "api", "-X", "POST", "/api/histories", "--input", "-"],
+        {
+          openStdin: true,
+          env: { GALAXY_API_KEY: "fake-key-0123456789" },
+        },
+      );
+      try {
+        // Nothing on the server side shows the read has started, so give the process time to get there.
+        await new Promise((r) => setTimeout(r, 1500));
+        child.kill("SIGINT");
+        const r = await child;
+        expect(r.signal).toBeUndefined(); // handled, not killed by the signal
+        expect(r.exitCode).toBe(130);
+        expect(text(r.stderr)).toBe("Cancelled.\n");
+        expect(galaxy.requests).toEqual([]);
+      } finally {
+        child.kill();
+        await child;
+      }
     },
     60_000,
   );

@@ -388,8 +388,9 @@ gxy api -X DELETE /api/histories/<id> -F purge=true
 
 - **The path** is under the Galaxy's `/api/`. `histories`, `/api/histories` and a URL copied from a
   browser (`https://usegalaxy.org/api/histories`) all name the same route. A path that climbs out of
-  `/api/` (`..`, however it is spelled), or a URL for anything else, is refused with exit 64 before
-  anything is sent. To call another Galaxy, choose it with `--url`.
+  `/api/` (with `..`, `%2e%2e`, a backslash, or an encoded slash such as `..%2F` that a proxy might
+  decode), or a URL for anything else, is refused with exit 64 before anything is sent. To call
+  another Galaxy, choose it with `--url`.
 - **The method** is GET unless `-X` says otherwise (POST, PUT, PATCH or DELETE), so a request
   changes Galaxy only when you ask it to. This is where it differs from `gh api`, which switches to
   POST as soon as a field is added. HEAD is refused: Galaxy answers it with 404 on every route.

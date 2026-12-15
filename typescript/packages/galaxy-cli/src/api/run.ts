@@ -94,8 +94,10 @@ export async function apiCommand(target: string, opts: ApiOptions, deps: ApiDeps
 
   let request;
   try {
-    request = await buildApiRequest(args, conn.baseUrl, deps);
+    request = await buildApiRequest(args, conn.baseUrl, deps, opts.signal);
   } catch (e) {
+    // Ctrl-C while a body was being read (a terminal, or a pipe that has not closed): nothing sent.
+    if (opts.signal?.aborted) return cancelled(say);
     return refuse(e);
   }
   const what = `${request.method} ${sanitize(request.url.pathname)}`;
@@ -142,10 +144,16 @@ export async function apiCommand(target: string, opts: ApiOptions, deps: ApiDeps
     // An error body is Galaxy's JSON (or a proxy's page): small, and wanted whole, both for stdout
     // and for the `err_msg` the stderr line quotes.
     const bytes = new Uint8Array(await res.arrayBuffer());
-    await writeBytes(bytes, res.headers.get("content-type"), deps, opts.signal);
     const reason = res.statusText ? ` (${sanitize(res.statusText)})` : "";
     const errMsg = galaxyErrMsg(parseJson(bytes));
-    say(`✗ Galaxy answered HTTP ${res.status}${reason} to ${what}${errMsg ? `: ${errMsg}` : "."}`);
+    const line = `✗ Galaxy answered HTTP ${res.status}${reason} to ${what}${errMsg ? `: ${errMsg}` : "."}`;
+    try {
+      await writeBytes(bytes, res.headers.get("content-type"), deps, opts.signal);
+    } finally {
+      // Said even when stdout's reader has gone: stderr is still there, and it says why the exit
+      // code is not 0.
+      say(line);
+    }
     return code;
   } catch (e) {
     // The reader of stdout went away (`gxy api ... | head`): what it read was what it wanted, and

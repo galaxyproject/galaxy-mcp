@@ -145,7 +145,19 @@ const hasScheme = (target: string) => /^[a-z][a-z\d+.-]*:/i.test(target);
  * operation (`--url`, `GALAXY_URL`, a stored login...), and the key goes there or nowhere.
  */
 export function apiUrl(baseUrl: string, target: string): URL {
-  const base = new URL(baseUrl);
+  let base: URL | undefined;
+  try {
+    base = new URL(baseUrl);
+  } catch {
+    base = undefined;
+  }
+  // `127.0.0.1:8080` does not parse, and `user:pass@host` parses with `user:` as its scheme.
+  if (base?.protocol !== "http:" && base?.protocol !== "https:") {
+    // Not quoted: a bare `user:pass@host` would otherwise be printed back.
+    throw new ApiArgError(
+      "The Galaxy address is not a URL: it needs http:// or https:// in front. Check --url, GALAXY_URL, the --profile's galaxy_url or the .env.",
+    );
+  }
   const prefix = base.pathname.replace(/\/+$/, "");
   const root = `${base.origin}${prefix}/api`;
   let url: URL;
@@ -168,9 +180,15 @@ export function apiUrl(baseUrl: string, target: string): URL {
     );
   }
   url.hash = "";
-  const inside =
-    url.origin === base.origin &&
-    (url.pathname === `${prefix}/api` || url.pathname.startsWith(`${prefix}/api/`));
+  const underApi = (path: string) => path === `${prefix}/api` || path.startsWith(`${prefix}/api/`);
+  // A proxy in front of Galaxy may decode an encoded slash (`%2F`, or `%5C` for a backslash) and
+  // only then resolve `..`, so `..%2F..%2Fother` would reach another application on the same host,
+  // key and all. The path must stay under /api/ read that way too. An encoded slash is not refused
+  // outright: Galaxy's tool ids hold slashes, and `/api/tools/<id>` takes them encoded.
+  // Read only once the origin is the Galaxy's, and with that origin put in front rather than given
+  // as a base, so a path that decodes to `//host/...` is still a path and not a host.
+  const decoded = () => new URL(`${base.origin}${url.pathname.replace(/%2f|%5c/gi, "/")}`).pathname;
+  const inside = url.origin === base.origin && underApi(url.pathname) && underApi(decoded());
   if (!inside) {
     throw new ApiArgError(
       hasScheme(target)
@@ -194,17 +212,29 @@ export interface ApiRequest {
   contentType?: string;
 }
 
-/** How a request reads what it is told to: a file, or all of stdin. */
+/**
+ * How a request reads what it is told to: a file, or all of stdin. Both stop when `signal` aborts
+ * (Ctrl-C), rejecting: a body typed at a terminal, or a pipe that never closes, must not outlast it.
+ */
 export interface Readers {
-  readFile(path: string): Promise<Uint8Array>;
-  readStdin(): Promise<Uint8Array>;
+  readFile(path: string, signal?: AbortSignal): Promise<Uint8Array>;
+  readStdin(signal?: AbortSignal): Promise<Uint8Array>;
 }
 
-/** Read `path` (`-` is stdin), or say which file could not be read and why (66). */
-async function read(path: string, readers: Readers, what: string): Promise<Uint8Array> {
+/**
+ * Read `path` (`-` is stdin), or say which file could not be read and why (66). A read that `signal`
+ * stopped is not a file problem: its own error is passed on, for the caller to call it a cancel.
+ */
+async function read(
+  path: string,
+  readers: Readers,
+  what: string,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
   try {
-    return path === "-" ? await readers.readStdin() : await readers.readFile(path);
+    return path === "-" ? await readers.readStdin(signal) : await readers.readFile(path, signal);
   } catch (e) {
+    if (signal?.aborted) throw e;
     const code = (e as { code?: unknown }).code;
     const reason = typeof code === "string" ? code : e instanceof Error ? e.message : String(e);
     throw new ApiArgError(
@@ -219,10 +249,10 @@ async function read(path: string, readers: Readers, what: string): Promise<Uint8
  * `["a","b"]` or `{"a":1}` arrive as a number, a boolean, null, a list or an object, and anything
  * that is not JSON as the text; `@file` reads the value from a file first (`@-` from stdin).
  */
-async function valueOf(f: Field, readers: Readers): Promise<unknown> {
+async function valueOf(f: Field, readers: Readers, signal?: AbortSignal): Promise<unknown> {
   if (!f.typed) return f.value;
   const text = f.value.startsWith("@")
-    ? new TextDecoder().decode(await read(f.value.slice(1), readers, `-F ${f.name}`))
+    ? new TextDecoder().decode(await read(f.value.slice(1), readers, `-F ${f.name}`, signal))
     : f.value;
   try {
     return JSON.parse(text) as unknown;
@@ -245,17 +275,18 @@ export async function buildApiRequest(
   args: ApiArgs,
   baseUrl: string,
   readers: Readers,
+  signal?: AbortSignal,
 ): Promise<ApiRequest> {
   const url = apiUrl(baseUrl, args.target);
   const values: [Field, unknown][] = [];
-  for (const f of args.fields) values.push([f, await valueOf(f, readers)]);
+  for (const f of args.fields) values.push([f, await valueOf(f, readers, signal)]);
 
   const inQuery = NO_BODY.includes(args.method) || args.input !== undefined;
   if (inQuery) {
     for (const [f, v] of values) url.searchParams.append(f.name, asQueryValue(v));
   }
   if (args.input !== undefined) {
-    const body = await read(args.input, readers, "--input");
+    const body = await read(args.input, readers, "--input", signal);
     return { method: args.method, url, body, contentType: "application/json" };
   }
   if (inQuery || values.length === 0) return { method: args.method, url };
