@@ -7,6 +7,7 @@ import { hostsFile, tildePath } from "../../src/auth/paths";
 import { createCredentialStore } from "../../src/auth/store";
 import { statusCommand } from "../../src/auth/commands/status";
 import { logoutCommand } from "../../src/auth/commands/logout";
+import { describeStorage } from "../../src/auth/commands/common";
 import { HOST, fakeLogin, harness, useTempDir } from "./harness";
 
 // A path as the code under test shows it: with the platform's separator, so `~/cfg` is `~\cfg` on Windows.
@@ -67,6 +68,20 @@ describe("tildePath", () => {
     expect(hostsFile(join("/home/tom/.config/gxy"))).toBe(
       join("/home/tom/.config/gxy", "hosts.yml"),
     );
+    expect(hostsFile("/home/tom/.config/gxy", "linux")).toBe("/home/tom/.config/gxy/hosts.yml");
+    expect(hostsFile("C:\\Users\\Tom\\.config\\gxy", "win32")).toBe(
+      "C:\\Users\\Tom\\.config\\gxy\\hosts.yml",
+    );
+  });
+
+  // doctor judges the machine it is told about, which in its tests is not the one they run on.
+  it("names the file in a login's storage as the platform it is given would, on any machine", () => {
+    expect(describeStorage("file", HOST, "/home/tom/.config/gxy", "/home/tom", "linux")).toBe(
+      "plaintext file ~/.config/gxy/hosts.yml (readable only by you)",
+    );
+    expect(
+      describeStorage("file", HOST, "C:\\Users\\Tom\\.config\\gxy", "C:\\Users\\Tom", "win32"),
+    ).toBe("plaintext file ~\\.config\\gxy\\hosts.yml (readable only by you)");
   });
 });
 

@@ -1,0 +1,187 @@
+{
+  "description": "Which Galaxy a tool call uses when a server holds several connections. Each implementation's tests replay every case below through its own selection function, and check its own tools against the table under tools.",
+  "parameter": {
+    "name": "server",
+    "description": "Which connected Galaxy to use: {aliases}. With several connected, name one.",
+    "description_with_default": "Which connected Galaxy to use: {aliases}. Reads use {default} when this is omitted; anything that changes Galaxy must name one."
+  },
+  "names": {
+    "description": "A connection is named by its Galaxy's host or by a shorter alias: lowercase letters, digits and . _ : -, starting with a letter or digit, at most 64 characters. Never a URL.",
+    "usable": ["us", "eu-2", "my_galaxy", "usegalaxy.eu", "localhost:8080"],
+    "unusable": ["", "US East", "UseGalaxy.eu", "https://usegalaxy.eu", "usegalaxy.eu/galaxy", ".eu", "-eu", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+  },
+  "sentences": {
+    "unknown": "Unknown server \"{server}\". Connected: {aliases}.",
+    "ambiguous": "Several Galaxies are connected ({aliases}). Pass server to choose one for {tool}."
+  },
+  "urls": {
+    "description": "How get_galaxy_connections shows a Galaxy's address. Only a plain http or https address is shown, in printable ASCII, with a host that is an ASCII name, a dotted IPv4 address or a bracketed IPv6 one, a port of at most five digits, and a path without percent-encoding, \";\" or \"@\". It is shown without user, password, query, fragment or the scheme's default port, with the scheme and host lowercased, dot segments resolved and a slash at the end. Anything else is shown as null. Both servers read the address as text with the same pattern and steps, and each implementation's tests replay these.",
+    "cases": [
+      {"given": "https://us.example", "shown": "https://us.example/"},
+      {"given": "https://US.Example/Galaxy", "shown": "https://us.example/Galaxy/"},
+      {"given": "https://us.example:443/galaxy", "shown": "https://us.example/galaxy/"},
+      {"given": "http://us.example:80/", "shown": "http://us.example/"},
+      {"given": "https://us.example:8443/galaxy/", "shown": "https://us.example:8443/galaxy/"},
+      {"given": "http://localhost:8080", "shown": "http://localhost:8080/"},
+      {"given": "https://us.example/a/../galaxy/./", "shown": "https://us.example/galaxy/"},
+      {"given": "https://someone:hunter2@us.example/galaxy?key=abc#frag", "shown": "https://us.example/galaxy/"},
+      {"given": "someone:hunter2@us.example", "shown": null},
+      {"given": "us.example", "shown": null},
+      {"given": "ftp://us.example/", "shown": null},
+      {"given": "https://us.example:abc/", "shown": null},
+      {"given": "https://us.example:99999/", "shown": null},
+      {"given": "https://user:12/34@us.example/", "shown": null},
+      {"given": "https://user:12?34@us.example/", "shown": null},
+      {"given": "https://user:12#34@us.example/", "shown": null},
+      {"given": "https://user:pass@us.example\\galaxy/", "shown": null},
+      {"given": "https://us.example/galaxy;jsessionid=abc", "shown": null},
+      {"given": "https://us.example/%2e%2e/galaxy/", "shown": null},
+      {"given": "https://us%2eexample/", "shown": null},
+      {"given": "https://xn--bcher-kva.example/", "shown": "https://xn--bcher-kva.example/"},
+      {"given": "https://bücher.example/", "shown": null},
+      {"given": "https://ｕs.example/", "shown": null},
+      {"given": "https://us℀example/", "shown": null},
+      {"given": "https://us.example /", "shown": null},
+      {"given": "https:us.example", "shown": null},
+      {"given": "https:///us.example", "shown": null},
+      {"given": "http://127.0.0.1:8080/galaxy", "shown": "http://127.0.0.1:8080/galaxy/"},
+      {"given": "http://127.1/", "shown": null},
+      {"given": "http://0x7f.0.0.1/", "shown": null},
+      {"given": "http://[0:0::1]:8080/galaxy", "shown": "http://[0:0::1]:8080/galaxy/"},
+      {"given": "http://[::ffff:1.2.3.4]/", "shown": null},
+      {"given": "http://[::1", "shown": null},
+      {"given": "http://[a]/", "shown": null},
+      {"given": "https://user:p[a]ss@us.example/", "shown": null},
+      {"given": "http://[::ffff:102:304]/", "shown": "http://[::ffff:102:304]/"},
+      {"given": "https://us.example/a//.", "shown": "https://us.example/a//"},
+      {"given": "https://us.example/a//b/..", "shown": "https://us.example/a//"},
+      {"given": "https://us.example/galaxy/.well-known/..", "shown": "https://us.example/galaxy/"},
+      {"given": "https://us.example/.b/../galaxy", "shown": "https://us.example/galaxy/"},
+      {"given": "https://us.example:00443/", "shown": "https://us.example/"},
+      {"given": "https://us.example:000443/", "shown": null},
+      {"given": "http://[ABCD::1]/", "shown": "http://[abcd::1]/"},
+      {"given": "http://[::]/", "shown": "http://[::]/"},
+      {"given": "http://[1:2:3:4:5:6:7:8]/", "shown": "http://[1:2:3:4:5:6:7:8]/"},
+      {"given": "http://[1:2:3:4:5:6:7:8:9]/", "shown": null},
+      {"given": "http://[1::2::3]/", "shown": null},
+      {"given": "http://[12345::1]/", "shown": null},
+      {"given": "https://us.example/.well-known/galaxy", "shown": "https://us.example/.well-known/galaxy/"},
+      {"given": "http://us.example:/", "shown": "http://us.example/"},
+      {"given": "https://us.example:65535/", "shown": "https://us.example:65535/"},
+      {"given": "https://us.example:65536/", "shown": null},
+      {"given": "HTTPS://US.EXAMPLE/", "shown": "https://us.example/"},
+      {"given": "", "shown": null}
+    ]
+  },
+  "tools": {
+    "description": "What each tool does with Galaxy. read and write take server; a write that names none is refused. none never reaches Galaxy, so it takes no server and its result names none. Writing a local file (download_dataset) is not a write. connect, which makes connections, is not listed.",
+    "use": {
+      "cancel_workflow_invocation": "write",
+      "create_history": "write",
+      "create_page": "write",
+      "create_user_tool": "write",
+      "delete_user_tool": "write",
+      "download_dataset": "read",
+      "extract_workflow_from_history": "write",
+      "get_collection_details": "read",
+      "get_dataset_details": "read",
+      "get_galaxy_connections": "none",
+      "get_histories": "read",
+      "get_history_contents": "read",
+      "get_history_details": "read",
+      "get_invocations": "read",
+      "get_iwc_workflow_details": "none",
+      "get_iwc_workflows": "none",
+      "get_job_details": "read",
+      "get_job_logs": "read",
+      "get_page": "read",
+      "get_page_revision": "read",
+      "get_server_info": "read",
+      "get_tool_citations": "read",
+      "get_tool_details": "read",
+      "get_tool_input_template": "read",
+      "get_tool_panel": "read",
+      "get_tool_run_examples": "read",
+      "get_user": "read",
+      "get_user_tool": "read",
+      "get_workflow_details": "read",
+      "get_workflow_input_template": "read",
+      "import_workflow": "write",
+      "import_workflow_from_iwc": "write",
+      "invoke_workflow": "write",
+      "list_history_ids": "read",
+      "list_jobs": "read",
+      "list_page_revisions": "read",
+      "list_pages": "read",
+      "list_user_tools": "read",
+      "list_workflows": "read",
+      "recommend_biocontainer": "none",
+      "recommend_iwc_workflows": "none",
+      "revert_page_revision": "write",
+      "run_tool": "write",
+      "run_user_tool": "write",
+      "search_iwc_workflows": "none",
+      "search_tools_by_keywords": "read",
+      "search_tools_by_name": "read",
+      "show_datasets": "read",
+      "show_histories": "read",
+      "show_history": "read",
+      "update_history": "write",
+      "update_page": "write",
+      "upload_file": "write",
+      "upload_file_from_url": "write"
+    }
+  },
+  "cases": [
+    {
+      "name": "one connection, nothing named",
+      "connections": ["us"], "default": null, "tool": "create_history", "read_only": false, "server": null,
+      "expect": { "server": "us" }
+    },
+    {
+      "name": "one connection, named",
+      "connections": ["us"], "default": null, "tool": "get_histories", "read_only": true, "server": "us",
+      "expect": { "server": "us" }
+    },
+    {
+      "name": "one connection, another one named",
+      "connections": ["us"], "default": null, "tool": "get_histories", "read_only": true, "server": "eu",
+      "expect": { "error": "Unknown server \"eu\". Connected: us." }
+    },
+    {
+      "name": "several connections, one named for a read",
+      "connections": ["us", "eu"], "default": "us", "tool": "get_histories", "read_only": true, "server": "eu",
+      "expect": { "server": "eu" }
+    },
+    {
+      "name": "several connections, one named for a write",
+      "connections": ["us", "eu"], "default": "us", "tool": "run_tool", "read_only": false, "server": "eu",
+      "expect": { "server": "eu" }
+    },
+    {
+      "name": "several connections, an unknown one named",
+      "connections": ["us", "eu"], "default": "us", "tool": "get_histories", "read_only": true, "server": "au",
+      "expect": { "error": "Unknown server \"au\". Connected: us, eu." }
+    },
+    {
+      "name": "several connections, a read falls back to the default",
+      "connections": ["us", "eu"], "default": "eu", "tool": "get_histories", "read_only": true, "server": null,
+      "expect": { "server": "eu" }
+    },
+    {
+      "name": "several connections, a read with no default",
+      "connections": ["us", "eu"], "default": null, "tool": "get_histories", "read_only": true, "server": null,
+      "expect": { "error": "Several Galaxies are connected (us, eu). Pass server to choose one for get_histories." }
+    },
+    {
+      "name": "several connections, a write never falls back",
+      "connections": ["us", "eu"], "default": "us", "tool": "create_history", "read_only": false, "server": null,
+      "expect": { "error": "Several Galaxies are connected (us, eu). Pass server to choose one for create_history." }
+    },
+    {
+      "name": "names are matched exactly",
+      "connections": ["us", "eu"], "default": "us", "tool": "get_histories", "read_only": true, "server": "US",
+      "expect": { "error": "Unknown server \"US\". Connected: us, eu." }
+    }
+  ]
+}

@@ -35,12 +35,11 @@ class TestToolOperations:
                 {"id": "tool2", "name": "Test Tool 2", "description": "Other tool"},
             ]
 
-            # Search with empty query should return all tools
+            # An empty query finds nothing, as in Galaxy's own search
             result = search_tools_fn("")
             assert result.success is True
-            assert result.count == 2
-            assert len(result.data) == 2
-            assert result.data[0]["id"] == "tool1"
+            assert result.count == 0
+            assert result.data == []
 
             # Search with query should filter by name substring
             result = search_tools_fn("tool 1")

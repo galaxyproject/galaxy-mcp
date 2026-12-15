@@ -31,7 +31,9 @@ const ctx = createGalaxyContext({
       const asked = url.searchParams.get("qv")!.split(",");
       return Response.json(detailed.filter((item) => asked.includes(`dataset-${item.id}`)));
     }
-    if (url.pathname === "/api/histories/h1/contents") return Response.json({ contents, stats: { total_matches: contents.length } });
+    // h9 lists its contents like h1 but will not give its own record, and so not its name.
+    if (/^\/api\/histories\/h[19]\/contents$/.test(url.pathname)) return Response.json({ contents, stats: { total_matches: contents.length } });
+    if (url.pathname === "/api/histories/h1") return Response.json({ id: "h1", name: "RNA-seq run" });
     return new Response("not found", { status: 404 });
   },
 });
@@ -109,16 +111,18 @@ describe("MCP Apps cards", () => {
     expect(galaxyLabel(undefined)).toBeUndefined();
   });
 
-  it("answer each show_* call exactly as its read", async () => {
+  it("answer each show_* call as its read, show_history with the history's name beside it", async () => {
     const client = await connect(true);
-    for (const [show, read, args] of [
-      ["show_histories", "get_histories", { limit: 1, offset: 0 }],
-      ["show_history", "get_history_contents", { history_id: "h1", limit: 5 }],
-    ] as const) {
-      const shown = await client.callTool({ name: show, arguments: args });
-      expect(shown.isError).toBeFalsy();
-      expect(shown).toEqual(await client.callTool({ name: read, arguments: args }));
-    }
+    const envelope = async (name: string, args: Record<string, unknown>) => {
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.isError).toBeFalsy();
+      return JSON.parse((result.content as { text: string }[])[0]!.text);
+    };
+    expect(await envelope("show_histories", { limit: 1, offset: 0 })).toEqual(await envelope("get_histories", { limit: 1, offset: 0 }));
+    const read = await envelope("get_history_contents", { history_id: "h1", limit: 5 });
+    expect(await envelope("show_history", { history_id: "h1", limit: 5 })).toEqual({ ...read, data: { ...read.data, history_name: "RNA-seq run" } });
+    // A history that will not give its name is still shown.
+    expect(await envelope("show_history", { history_id: "h9", limit: 5 })).toEqual(await envelope("get_history_contents", { history_id: "h9", limit: 5 }));
   });
 
   it("each carry a script that parses", () => {
@@ -245,6 +249,10 @@ describe("the history card", () => {
     expect(card.rows()).toEqual(["reads.fastq", "samples"]);
     expect(card.numbers()).toEqual(["1:", "2:"]);
     expect(card.scope()).toBe("Showing 2 of 2");
+    // Titled with the history's name; a result without one leaves the card's own title.
+    expect(card.title()).toBe("RNA-seq run");
+    await card.open({ history_id: "h1" }, { history_id: "h1", contents }, null);
+    expect(card.title()).toBe("Galaxy history");
   });
 
   it("pages within the same history and filters", async () => {
@@ -256,6 +264,19 @@ describe("the history card", () => {
       name: "get_history_contents",
       arguments: { history_id: "h1", deleted: true, visible: false, order: "name-asc", limit: 20, offset: 2 },
     });
+  });
+});
+
+describe("a card over several Galaxies", () => {
+  it("names the Galaxy its result came from and keeps paging there", async () => {
+    const card = runCard(cardPage(historyCard, { us: "usegalaxy.org", eu: "usegalaxy.eu" }));
+    await card.initialize();
+    await card.deliver({ method: "ui/notifications/tool-input", params: { arguments: { history_id: "h1" } } });
+    const answer = { success: true, data: { history_id: "h1", contents }, pagination: { total_items: 9, has_next: true, next_offset: 2 }, server: "eu" };
+    await card.deliver({ method: "ui/notifications/tool-result", params: { content: [{ type: "text", text: JSON.stringify(answer) }] } });
+    expect(card.origin()).toBe("usegalaxy.eu");
+    void card.click("Show more");
+    expect(card.sent.at(-1)!.params).toEqual({ name: "get_history_contents", arguments: { history_id: "h1", server: "eu", limit: 20, offset: 2 } });
   });
 });
 

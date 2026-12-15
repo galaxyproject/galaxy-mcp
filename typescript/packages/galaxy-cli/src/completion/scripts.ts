@@ -224,9 +224,15 @@ Register-ArgumentCompleter -Native -CommandName '${name}' -ScriptBlock {
     # https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_parsing
     $mode = $PSNativeCommandArgumentPassing
     $legacy = $null -eq $mode -or $mode -eq 'Legacy'
+    # What runs is what Get-Command finds first. npm's .ps1 shim, which PowerShell prefers to the
+    # .cmd beside it, is a script: it gets the words as PowerShell values and hands them to
+    # node.exe, which gets Standard, so there the empty word is sent as it is.
     if (-not $legacy -and $mode -eq 'Windows') {
-        $app = Get-Command $words[0] -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        $legacy = $null -ne $app -and $app.Source -match '(^|[\\\\/])(cmd|cscript|wscript)\\.exe$|\\.(bat|cmd|js|vbs|wsf)$'
+        $first = Get-Command $words[0] -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -eq $first -or $first.CommandType -ne 'ExternalScript') {
+            $app = Get-Command $words[0] -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            $legacy = $null -ne $app -and $app.Source -match '(^|[\\\\/])(cmd|cscript|wscript)\\.exe$|\\.(bat|cmd|js|vbs|wsf)$'
+        }
     }
     $empty = if ($legacy) { '""' } else { '' }
     $rest = @(if ($words.Count -gt 1) { $words[1..($words.Count - 1)] })

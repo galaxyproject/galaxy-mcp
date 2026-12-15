@@ -17,6 +17,33 @@ as does a 5xx. Among the cases that move: `refused_by_galaxy` for `create_page`,
 `update_history`; `version_out_of_range` for `invoke_workflow` and `get_workflow_input_template`;
 and a malformed history id for `list_jobs`. The exit-code table that `gxy skill` prints says so.
 
+### galaxy-mcp can serve several Galaxies
+
+`buildServer` takes one Galaxy context as before, or several under names. Over several, every
+tool that reaches Galaxy takes an optional `server`, a call goes to the Galaxy it names, and a
+result says which one answered; the IWC tools and `recommend_biocontainer` never reach Galaxy and
+take none. A read that names none uses `defaultServer`; anything that changes Galaxy has to name
+one (`download_dataset` only reads it). A name is the Galaxy's host or a shorter alias. A card
+shows the Galaxy its result came from and pages through that one only. A new tool,
+`get_galaxy_connections`, lists the Galaxies by name with their URLs and the default marked, and
+never their keys. Over one Galaxy that tool is the only addition: the other tools and their results
+are unchanged, and the `galaxy-mcp` command still takes one. The rule, and what each tool does with
+Galaxy, is `contract/server-selection.json`.
+
+### `search_tools_by_name` and `search_tools_by_keywords` use Galaxy's search index
+
+`search_tools_by_name` returns what Galaxy's own search index (`GET /api/tools?q=`) finds, in
+Galaxy's order, one row per tool (its newest installed version, or the version a full versioned ID
+names) instead of a row per version. The tool whose ID is the query comes first. When the index
+request fails or finds nothing (a Galaxy whose search index has not been built yet), the tool
+listing is matched instead, one row per tool. The same change as the Python server's, held to
+the same golden envelopes.
+
+`search_tools_by_keywords` searches Galaxy's index once per keyword, as Galaxy's own MCP server does,
+and returns the tools found, those whose name or description holds more of the keywords first. It no
+longer matches the file formats a tool accepts, which fetched the details of every tool that did not
+match by name.
+
 ### `gxy auth` honours `--format json`
 
 `status` and `token` treat the global `--format json` as their `--json`, `env` prints its two
@@ -212,7 +239,8 @@ With `GALAXY_MCP_APPS=1` (or `buildServer(ctx, { apps: true })`), `galaxy-mcp` s
 [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) cards and three tools that open them:
 
 - `show_histories` returns what `get_histories` returns, beside a card of the user's histories.
-- `show_history` returns what `get_history_contents` returns, beside a card of one history.
+- `show_history` returns what `get_history_contents` returns and the history's name, beside a
+  card of one history titled with it.
 - `show_datasets` shows only the datasets an agent chose.
 
 Each card shows five rows and can show more, show less and collapse, and its rows open in

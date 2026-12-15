@@ -21,6 +21,7 @@ from galaxy_mcp.server import (
     galaxy_state,
     get_collection_details,
     get_dataset_details,
+    get_galaxy_connections,
     get_histories,
     get_history_contents,
     get_history_details,
@@ -79,6 +80,7 @@ create_history_fn = get_function(create_history)
 download_dataset_fn = get_function(download_dataset)
 search_tools_by_keywords_fn = get_function(search_tools_by_keywords)
 get_collection_details_fn = get_function(get_collection_details)
+get_galaxy_connections_fn = get_function(get_galaxy_connections)
 get_dataset_details_fn = get_function(get_dataset_details)
 get_histories_fn = get_function(get_histories)
 get_history_contents_fn = get_function(get_history_contents)
@@ -137,6 +139,7 @@ __all__ = [
     "get_collection_details_fn",
     "get_dataset_details_fn",
     "get_histories_fn",
+    "get_galaxy_connections_fn",
     "get_history_contents_fn",
     "get_history_details_fn",
     "get_invocations_fn",

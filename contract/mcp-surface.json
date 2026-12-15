@@ -1,7 +1,7 @@
 {
   "$comment": "Generated snapshot of the Galaxy MCP tool surface -- do not edit by hand. Regenerate with `uv run python -m tests.surface_manifest`.",
   "source": "python/src/galaxy_mcp/server.py",
-  "toolCount": 51,
+  "toolCount": 52,
   "tools": [
     {
       "name": "cancel_workflow_invocation",
@@ -59,6 +59,18 @@
             ],
             "default": null,
             "description": "Galaxy API key (optional, uses GALAXY_API_KEY env var if not provided)"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Keep this as an additional connection under this name, beside the current one,\ninstead of replacing it. Use the Galaxy's host (\"usegalaxy.eu\") or a shorter\nalias. Needs url. Every tool then takes server=<name>, and server=\"default\" for\nthe connection made without a name."
           }
         },
         "type": "object"
@@ -395,6 +407,20 @@
         "required": [
           "dataset_id"
         ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_galaxy_connections",
+      "tags": [
+        "connection",
+        "core",
+        "read"
+      ],
+      "annotations": {},
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
         "type": "object"
       }
     },
@@ -1741,7 +1767,7 @@
               "type": "string"
             },
             "type": "array",
-            "description": "A list of keywords or phrases describing what you're looking for,\ne.g., [\"csv\", \"rna\", \"alignment\", \"visualization\"]. The search will match tools\nwhose name, description, or accepted input formats contain any of these keywords."
+            "description": "Keywords or short phrases describing what you're looking for,\ne.g., [\"rna\", \"alignment\"] or [\"csv\", \"convert\"]."
           },
           "limit": {
             "default": 50,
@@ -1773,7 +1799,7 @@
         "properties": {
           "query": {
             "type": "string",
-            "description": "Search query - matches against tool name, ID, or description.\n   Examples: \"fastq\", \"alignment\", \"filter\", \"bwa\""
+            "description": "A tool name or ID, or a few words describing the task.\n   Examples: \"fastqc\", \"bwa mem\", \"sort rows by column\", \"Cut1\""
           },
           "limit": {
             "default": 25,

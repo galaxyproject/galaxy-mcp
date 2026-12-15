@@ -1,88 +1,88 @@
 {
   "data": [
     {
-      "id": "sec0_tool0",
-      "name": "Section 0 Tool 0",
-      "description": "tool 0 of section 0",
+      "id": "tool29",
+      "name": "Matchable Tool 29",
+      "description": "matchable tool number 29",
       "versions": [
         "1.0.0"
       ]
     },
     {
-      "id": "sec0_tool1",
-      "name": "Section 0 Tool 1",
-      "description": "tool 1 of section 0",
+      "id": "tool28",
+      "name": "Matchable Tool 28",
+      "description": "matchable tool number 28",
       "versions": [
         "1.0.0"
       ]
     },
     {
-      "id": "sec0_tool2",
-      "name": "Section 0 Tool 2",
-      "description": "tool 2 of section 0",
+      "id": "tool27",
+      "name": "Matchable Tool 27",
+      "description": "matchable tool number 27",
       "versions": [
         "1.0.0"
       ]
     },
     {
-      "id": "sec0_tool3",
-      "name": "Section 0 Tool 3",
-      "description": "tool 3 of section 0",
+      "id": "tool26",
+      "name": "Matchable Tool 26",
+      "description": "matchable tool number 26",
       "versions": [
         "1.0.0"
       ]
     },
     {
-      "id": "sec0_tool4",
-      "name": "Section 0 Tool 4",
-      "description": "tool 4 of section 0",
+      "id": "tool25",
+      "name": "Matchable Tool 25",
+      "description": "matchable tool number 25",
       "versions": [
         "1.0.0"
       ]
     },
     {
-      "id": "sec0_tool5",
-      "name": "Section 0 Tool 5",
-      "description": "tool 5 of section 0",
+      "id": "tool24",
+      "name": "Matchable Tool 24",
+      "description": "matchable tool number 24",
       "versions": [
         "1.0.0"
       ]
     },
     {
-      "id": "sec0_tool6",
-      "name": "Section 0 Tool 6",
-      "description": "tool 6 of section 0",
+      "id": "tool23",
+      "name": "Matchable Tool 23",
+      "description": "matchable tool number 23",
       "versions": [
         "1.0.0"
       ]
     },
     {
-      "id": "sec0_tool7",
-      "name": "Section 0 Tool 7",
-      "description": "tool 7 of section 0",
+      "id": "tool22",
+      "name": "Matchable Tool 22",
+      "description": "matchable tool number 22",
       "versions": [
         "1.0.0"
       ]
     },
     {
-      "id": "sec0_tool8",
-      "name": "Section 0 Tool 8",
-      "description": "tool 8 of section 0",
+      "id": "tool21",
+      "name": "Matchable Tool 21",
+      "description": "matchable tool number 21",
       "versions": [
         "1.0.0"
       ]
     },
     {
-      "id": "sec0_tool9",
-      "name": "Section 0 Tool 9",
-      "description": "tool 9 of section 0",
+      "id": "tool20",
+      "name": "Matchable Tool 20",
+      "description": "matchable tool number 20",
       "versions": [
         "1.0.0"
       ]
     }
   ],
   "success": true,
-  "message": "Found 30 tools matching keywords: section 0 tool, returning 10",
+  "message": "Found 30 tools matching keywords: matchable, returning 10",
   "count": 10,
   "pagination": {
     "total_items": 30,

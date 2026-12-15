@@ -130,7 +130,9 @@ export function answer(tool: string, args: Record<string, unknown>): Envelope {
     const kept = contents.filter((item) => (args.deleted === true || !item.deleted) && (args.visible === false || item.visible));
     const ordered = typeof args.order === "string" && args.order.endsWith("-dsc") ? [...kept].reverse() : kept;
     const { shown, pagination } = page(ordered, args);
-    return { success: true, data: { history_id: "h1", contents: shown }, message: `Retrieved ${shown.length} items from history`, count: shown.length, pagination };
+    // show_history names the history for the card's title; the pages fetched after it do not.
+    const named = tool === "show_history" ? { history_name: histories[0]!.name } : {};
+    return { success: true, data: { history_id: "h1", contents: shown, ...named }, message: `Retrieved ${shown.length} items from history`, count: shown.length, pagination };
   }
   if (tool === "show_datasets") {
     const ids = Array.isArray(args.dataset_ids) ? args.dataset_ids.map(String) : [];

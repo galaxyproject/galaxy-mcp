@@ -50,6 +50,8 @@ export const historyCard: CardSpec = {
   keep: ["history_id", "deleted", "visible", "order"],
   read: `(page, kept) => ({
     ...(${paged("page.data?.contents")})(page),
+    // show_history names the history; the pages the card fetches after it do not need to.
+    title: page.data?.history_name || "",
     // Said only where the list is not the ordinary one: get_history_contents leaves deleted and
     // hidden items out unless asked for them, and the rows' numbers show an order by number. Every
     // other order get_history_contents takes has a caption; a test checks the list stays complete.

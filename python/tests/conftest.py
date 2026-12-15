@@ -144,6 +144,7 @@ def _reset_galaxy_state():
     from galaxy_mcp.server import (
         _DATATYPES_MAPPING_CACHE,
         _TOOL_SCHEMA_CACHE,
+        _named_connections,
         _session_connections,
         galaxy_state,
         get_manifest_json,
@@ -175,6 +176,7 @@ def _reset_galaxy_state():
     galaxy_state.clear()
     galaxy_state.update({"url": None, "api_key": None, "gi": None, "connected": False})
     _session_connections.clear()
+    _named_connections.clear()
 
     yield
 
@@ -183,6 +185,7 @@ def _reset_galaxy_state():
     galaxy_state.update(original_state)
     _session_connections.clear()
     _session_connections.update(original_session_connections)
+    _named_connections.clear()
     TOOL_REQUIREMENTS.clear()
     TOOL_REQUIREMENTS.update(declared)
 

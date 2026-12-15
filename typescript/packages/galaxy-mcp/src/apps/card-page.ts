@@ -25,8 +25,9 @@ export interface CardSpec {
   /** Arguments of the opening call to repeat on every page, by their wire names. */
   keep: string[];
   /**
-   * Page-side JavaScript: `(envelope, kept) => ({ items, total, nextOffset, scope, caption })`.
-   * `total` and `nextOffset` are null when unknown or when there is nothing more to fetch.
+   * Page-side JavaScript: `(envelope, kept) => ({ items, total, nextOffset, scope, caption, title })`.
+   * `total` and `nextOffset` are null when unknown or when there is nothing more to fetch. `title`
+   * heads the card in place of its own when the result names what is shown.
    */
   read: string;
   /**
@@ -57,8 +58,11 @@ export function galaxyLabel(baseUrl: string | undefined): string | undefined {
   }
 }
 
-/** The page for one card. `galaxy` names the Galaxy it shows, under its title. */
-export function cardPage(card: CardSpec, galaxy?: string): string {
+/**
+ * The page for one card. `galaxy` names the Galaxy it shows, under its title. With several
+ * Galaxies it is a label for each server name, and the card shows the one its result came from.
+ */
+export function cardPage(card: CardSpec, galaxy?: string | Record<string, string>): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -141,7 +145,8 @@ export function cardPage(card: CardSpec, galaxy?: string): string {
   const OPEN_TOOL = ${JSON.stringify(card.openTool ?? null)};
   const KEEP = ${JSON.stringify(card.keep)};
   const TITLE = ${JSON.stringify(card.title)};
-  const GALAXY = ${JSON.stringify(galaxy ?? null)};
+  const GALAXY = ${JSON.stringify(typeof galaxy === "string" ? galaxy : null)};
+  const ORIGINS = ${JSON.stringify(typeof galaxy === "object" ? galaxy : {})};
   const EMPTY = ${JSON.stringify(card.empty)};
   const read = ${card.read};
   const rowOf = ${card.row};
@@ -154,12 +159,13 @@ export function cardPage(card: CardSpec, galaxy?: string): string {
   // What the card holds and shows. Showing fewer rows never forgets rows or moves the cursor.
   const kept = {};
   let opening = {}; // the opening call's arguments, for Retry
-  let view = null; // { items, total, nextOffset, scope, caption } once a result arrives
+  let view = null; // { items, total, nextOffset, scope, caption, title } once a result arrives
   let shown = STEP;
   let collapsed = false;
   let opened = null; // index of the row whose detail is open
   let loading = false;
   let failure = null;
+  let origin = GALAXY;
 
   function post(message) {
     window.parent.postMessage(message, "*");
@@ -283,9 +289,21 @@ export function cardPage(card: CardSpec, galaxy?: string): string {
     return "Showing " + Math.min(shown, held) + " of " + total;
   }
 
+  /**
+   * With several Galaxies a result names the one that answered. Every later call the card makes
+   * names it too, so paging or a retry never reaches another Galaxy.
+   */
+  function follow(answer) {
+    if (typeof answer?.server !== "string") return answer;
+    kept.server = answer.server;
+    opening = { ...opening, server: answer.server };
+    origin = ORIGINS[answer.server] ?? answer.server;
+    return answer;
+  }
+
   function show(result) {
     try {
-      view = read(envelope(result), kept);
+      view = read(follow(envelope(result)), kept);
       failure = null;
       shown = Math.min(STEP, view.items.length);
     } catch (error) {
@@ -350,8 +368,8 @@ export function cardPage(card: CardSpec, galaxy?: string): string {
       el("div", { className: "brand" },
         mark(),
         el("div", { className: "heading" },
-          el("span", { className: "title" }, TITLE),
-          GALAXY ? el("span", { className: "origin" }, GALAXY) : null,
+          el("span", { className: "title" }, view?.title || TITLE),
+          origin ? el("span", { className: "origin" }, origin) : null,
         ),
       ),
       el("div", { className: "header-actions" },
@@ -451,7 +469,7 @@ export function cardPage(card: CardSpec, galaxy?: string): string {
 }
 
 /** Serve a card's page. A tool shows it by naming its URI in `_meta.ui.resourceUri`. */
-export function registerCard(server: McpServer, name: string, card: CardSpec, galaxy?: string): void {
+export function registerCard(server: McpServer, name: string, card: CardSpec, galaxy?: string | Record<string, string>): void {
   const html = cardPage(card, galaxy);
   const meta = { ui: { prefersBorder: false } };
   server.registerResource(name, card.uri, { title: card.title, mimeType: MIME_TYPE, _meta: meta }, (uri) => ({

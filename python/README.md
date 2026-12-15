@@ -86,10 +86,23 @@ How you authenticate depends on your transport:
   which issues no sessions at all. Over stdio the server has one client, so a `connect()`
   connection lasts for the whole process.
 
+  To work with several Galaxies at once, give the extra ones a name, which is the Galaxy's
+  host or a shorter alias: `connect(url=..., api_key=..., name="usegalaxy.eu")`. Every tool
+  then takes `server` (`"usegalaxy.eu"`, or `"default"` for the connection made without a
+  name). Reads fall back to `default`; a tool that changes Galaxy has to say which one it
+  means. `get_galaxy_connections` lists them.
+
 You can also steer the transport with `GALAXY_MCP_TRANSPORT` (`stdio`, `streamable-http`, or `sse`).
-All variables can be placed in a `.env` file for convenience (the server uses the nearest one,
-in the working directory or a parent). The one limit: a `GALAXY_URL` from `.env` is only used
-with the `GALAXY_API_KEY` from the same file, and `${...}` is not expanded in those two. If the
+
+A `.env` file (the nearest one, in the working directory or a parent) can hold `GALAXY_URL`,
+`GALAXY_API_KEY`, `GALAXY_MCP_DISCOVERY_MODE`, `GALAXY_MCP_INCLUDE_TAGS` and
+`GALAXY_MCP_EXCLUDE_TAGS`, and nothing else: a `.env` comes with the directory, so it can't pick
+the transport, the listener, the HTTP guards, OAuth, proxies or CA bundles (FastMCP's own
+`FASTMCP_*` settings included). Export those, or pass them as flags; the server logs the names
+of the ones it found in `.env` and left out. Launch with `galaxy-mcp` or `python -m galaxy_mcp`:
+`fastmcp run server.py` imports FastMCP before the server can stop it reading `FASTMCP_*` from
+`./.env`. A `GALAXY_URL` from `.env` is only used with the
+`GALAXY_API_KEY` from the same file, and `${...}` is not expanded in any `.env` value. If the
 URL comes from `.env` and the key is exported, the server doesn't connect; export `GALAXY_URL`
 too, or call `connect(url=..., api_key=...)`. `PYTHON_DOTENV_DISABLED=1` turns `.env` off.
 
@@ -253,6 +266,8 @@ editable markdown, which is what it is for.
 ### Connection and account
 
 - `connect`: Point the session at a Galaxy instance and validate the credentials
+- `get_galaxy_connections`: The Galaxies this session can use, by the name `server` takes,
+  with the default marked; never their keys
 - `get_server_info`: Version, URL, and public configuration of the connected Galaxy, plus
   the tools it is too old to run
 - `get_user`: The authenticated user
@@ -279,8 +294,8 @@ editable markdown, which is what it is for.
 
 ### Galaxy tools
 
-- `search_tools_by_name`: Substring search over tool name, id, and description; 25 per page
-- `search_tools_by_keywords`: Match keywords against tool names, descriptions, and the file extensions a tool accepts as input; 50 per page
+- `search_tools_by_name`: Find tools by name, ID or a few words describing the task, through Galaxy's own search index and in its order, one row per tool; 25 per page
+- `search_tools_by_keywords`: Search Galaxy's index once per keyword, tools whose name or description holds more of the keywords first; 50 per page
 - `get_tool_details`: A tool's metadata, optionally including its full input schema; pass `tool_version` to describe one installed version, refused if Galaxy answers with another
 - `get_tool_panel`: Browse the tool panel one level at a time -- the sections and their sizes, or one section's tools with `section_id`. The whole panel is megabytes on a production server, so it is never returned whole; 100 entries per page
 - `get_tool_citations`: How to cite a tool

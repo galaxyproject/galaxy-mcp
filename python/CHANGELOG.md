@@ -34,11 +34,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer expanded in a `.env`'s `GALAXY_URL` or `GALAXY_API_KEY`. `connect()` still reads
   `.env` again when credentials are missing, but only for those two values: it no longer
   merges the file into the environment, so it can't replace an exported `GALAXY_URL` or change
-  other settings mid-run. Other settings in `.env` (`GALAXY_MCP_*`) are applied once at startup
-  without overriding the environment; `${...}` in them now resolves from the file first. An
-  exported variable shadows the `.env`'s even when empty, and `PYTHON_DOTENV_DISABLED` is
-  honoured. Unchanged: `GALAXY_URL` and `GALAXY_API_KEY` both in the same `.env`, both
-  exported, an exported URL with the key in `.env`, and `connect(url=..., api_key=...)`.
+  other settings mid-run. An exported variable shadows the `.env`'s even when empty, and
+  `PYTHON_DOTENV_DISABLED` is honoured. Unchanged: `GALAXY_URL` and `GALAXY_API_KEY` both in
+  the same `.env`, both exported, an exported URL with the key in `.env`, and
+  `connect(url=..., api_key=...)`.
+- Behaviour change: besides `GALAXY_URL` and `GALAXY_API_KEY`, a `.env` now only supplies
+  `GALAXY_MCP_DISCOVERY_MODE`, `GALAXY_MCP_INCLUDE_TAGS` and `GALAXY_MCP_EXCLUDE_TAGS`, applied
+  once at startup without overriding the environment, and `${...}` is not expanded in any of
+  its values. Every other setting -- the transport, host and port, `GALAXY_MCP_ALLOW_*` and
+  `GALAXY_MCP_ALLOWED_*`, `GALAXY_MCP_EXTRA_ALLOWED_URLS`, the OAuth settings, proxy and
+  CA-bundle variables, and FastMCP's own `FASTMCP_*` settings, which FastMCP read from `./.env`
+  by itself -- used to take effect from whichever `.env` the server found, so a cloned
+  repository could decide where requests went and who could reach the server. They now have to
+  be exported or passed as flags, and the server logs the names of the ones it left out. A
+  stdio launch now always runs over stdio. An HTTP deployment configured through `.env` needs
+  to export its settings instead. Launches that import FastMCP first, such as
+  `fastmcp run server.py`, still let FastMCP read `FASTMCP_*` from `./.env`, and the server
+  warns when they did. To keep FastMCP off `./.env`, importing `galaxy_mcp` sets
+  `FASTMCP_ENV_FILE` to the null device unless it is already exported; the process and its
+  children keep that value, so a host that embeds the server should export its own.
 
 ### Added
 
@@ -61,6 +75,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hids -- and become the inputs. An encoded id where a hid belongs, or an extraction that
   names nothing, is refused before anything is sent. The workflow's input slots are in the
   order the datasets and then the collections are listed in.
+- `connect` takes `name` to keep a second Galaxy beside the current one instead of replacing
+  it. A name is the Galaxy's host (`usegalaxy.eu`) or a shorter alias. While a session holds
+  several, every other tool that reaches Galaxy takes an optional `server` and a result says which
+  Galaxy answered; the IWC tools and `recommend_biocontainer` never reach Galaxy and take none. A
+  read that names none uses the unnamed connection (`default`). If a failed connect or an
+  eviction loses that connection, `default` is the operator's configured Galaxy when there is
+  one, as with a single connection, or not connected; it is never a named Galaxy. Anything that
+  changes Galaxy has to name one. With one connection nothing changes. The rule, and what each
+  tool does with Galaxy, is `contract/server-selection.json`.
+- `get_galaxy_connections` lists the Galaxies a session can use: for each, the name to pass as
+  `server`, its URL, whether it is the default, and whether it is connected. It never returns a
+  key, and a URL is shown without any user, password or query in it.
 - `get_page` answers with `content_hash`, the hash Galaxy's page assistant uses over the
   editable source. Galaxy neither returns nor checks it; it is computed from the page as
   Galaxy sent it.
@@ -81,6 +107,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that fails names the version in its error.
 
 ### Changed
+
+- `search_tools_by_name` returns what Galaxy's own search index (`GET /api/tools?q=`,
+  which also reads help text and EDAM terms) finds for the query, in Galaxy's order, so a
+  phrase describing the task finds tools too. Each tool is one row, its newest installed
+  version (or the version a full versioned ID names), instead of a row per version. The
+  tool whose ID is the query comes first. When the index request fails or finds nothing (a
+  Galaxy whose search index has not been built yet), the tool listing is matched instead,
+  one row per tool.
+
+- `search_tools_by_keywords` searches Galaxy's index once per keyword, as Galaxy's own MCP
+  server does, and returns the tools found, those whose name or description holds more of
+  the keywords first. It no longer matches the file formats a tool accepts: that fetched
+  the details of every tool that did not match by name, about 2,400 requests a call on
+  usegalaxy.org.
 
 - `import_workflow_from_iwc` posts to `POST /api/workflows`, as the TypeScript server
   does, instead of bioblend's deprecated `/api/workflows/upload`. Galaxy stores the
@@ -113,10 +153,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `search_tools_by_name` also returns, after its substring matches, the tools whose
-  name, ID and description hold every word of the query between them. A phrase that is
-  no substring of any one of them, such as `count occurrences` for Count ("occurrences
-  of each record"), found nothing. Punctuation around a word is ignored; a query with a
+- `search_tools_by_name`, when it matches the tool listing (Galaxy's search index
+  failed), also returns, after its substring matches, the tools whose name, ID
+  and description hold every word of the query between them. A phrase that is no
+  substring of any one of them, such as `count occurrences` for Count ("occurrences of
+  each record"), found nothing. Punctuation around a word is ignored; a query with a
   single-character word finds no more.
 - The code-mode instructions' `search_tools_by_name` example passed `name`; the parameter
   is `query`, so a model copying the example got a validation error.

@@ -1,0 +1,66 @@
+{
+  "$comment": "Canned Galaxy replies -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. Matched by method and path; where a route declares a query, every declared parameter must match, and the most specific matching route wins.",
+  "baseUrl": "https://galaxy.example/",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/tools",
+      "query": {},
+      "status": 200,
+      "headers": {},
+      "body": [
+        {
+          "id": "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/1.1.0",
+          "name": "Select first",
+          "description": "lines from a dataset",
+          "version": "1.1.0",
+          "versions": [
+            "1.1.0",
+            "9.3+galaxy1"
+          ]
+        },
+        {
+          "id": "Show beginning1",
+          "name": "Select first",
+          "description": "of a file",
+          "version": "1.0.0",
+          "versions": [
+            "1.0.0"
+          ]
+        },
+        {
+          "id": "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/9.3+galaxy1",
+          "name": "Select first",
+          "description": "lines from a dataset",
+          "version": "9.3+galaxy1",
+          "versions": [
+            "1.1.0",
+            "9.3+galaxy1"
+          ]
+        },
+        {
+          "id": "sort1",
+          "name": "Sort",
+          "description": "data in ascending or descending order",
+          "version": "1.2.0",
+          "versions": [
+            "1.2.0"
+          ]
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/tools",
+      "query": {
+        "q": "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/1.1.0"
+      },
+      "status": 200,
+      "headers": {},
+      "body": [
+        "sort1",
+        "toolshed.g2.bx.psu.edu/repos/bgruening/text_processing/tp_head_tool/9.3+galaxy1"
+      ]
+    }
+  ]
+}

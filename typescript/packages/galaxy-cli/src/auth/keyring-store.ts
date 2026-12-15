@@ -120,6 +120,29 @@ const TRANSIENT_SESSION_ERROR =
   /Client public key size is invalid|Crypto error: Unpad Error|Can't find session/i;
 
 /**
+ * The same mismatched session key, when the wrong key happens to leave valid padding (about once
+ * in 256 mismatches): nothing refuses the secret, it is just garbage, and the binding reports that
+ * it is not UTF-8 (a token always is). If the read's own session was the bad one, the retry in
+ * `call` reads it right. If the write's was, the keyring now holds garbage and every read says
+ * this; `store.ts` writes the token once more. Seen on KDE: a login fell back to the plain-text
+ * file with "Password data is not valid UTF-8" while KWallet was working.
+ */
+const GARBLED_SECRET = /Password data is not valid UTF-8/i;
+
+function causeText(e: KeyringUnavailableError): string {
+  // A failed call arrives wrapped, with the native error as its cause. A failure to open the
+  // entry, where KWallet refuses the handshake, comes back from the helper as "unavailable": the
+  // native text is the message itself and there is no cause.
+  return e.cause instanceof Error ? e.cause.message : e.message;
+}
+
+/** A read that got the secret back garbled (see `GARBLED_SECRET`), as opposed to refused or missing. */
+export function isGarbledSecret(e: unknown): boolean {
+  if (!(e instanceof KeyringUnavailableError) || e.timedOut) return false;
+  return GARBLED_SECRET.test(causeText(e));
+}
+
+/**
  * `dbus-secret-service` gives every D-Bus call 2 s (`new_proxy`). A busy gnome-keyring can store
  * the item and answer after that, so the call fails with "Did not receive a reply" although the
  * secret is there. Seen on a loaded GNOME guest: the login fell back to the plain-text file while
@@ -129,16 +152,12 @@ const NO_REPLY = /Did not receive a reply/i;
 
 function isNoReply(e: unknown): boolean {
   if (!(e instanceof KeyringUnavailableError) || e.timedOut) return false;
-  return NO_REPLY.test(e.cause instanceof Error ? e.cause.message : e.message);
+  return NO_REPLY.test(causeText(e));
 }
 
 function isTransientSessionError(e: unknown): boolean {
   if (!(e instanceof KeyringUnavailableError) || e.timedOut) return false;
-  // A failed call arrives wrapped, with the native error as its cause. A failure to open the
-  // entry, where KWallet refuses the handshake, comes back from the helper as "unavailable": the
-  // native text is the message itself and there is no cause.
-  const inner = e.cause instanceof Error ? e.cause.message : e.message;
-  return TRANSIENT_SESSION_ERROR.test(inner);
+  return TRANSIENT_SESSION_ERROR.test(causeText(e)) || isGarbledSecret(e);
 }
 
 interface KeyringStoreOptions {

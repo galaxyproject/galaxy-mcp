@@ -63,10 +63,10 @@ describe("every page fits the output budget", () => {
   });
 
   it("search_tools_by_keywords", async () => {
-    const panel = hugeToolPanel(1, 300);
+    const corpus = hugeToolIndex(300);
     const seen = await walkEveryPage({
       op: searchToolsByKeywordsOp as never,
-      ctx: ctxWith(serving(panel)),
+      ctx: ctxWith(serving(corpus)),
       input: (limit, offset) => ({ keywords: ["ゲノム"], limit, offset }),
       rows,
       uncutRows: pagedItems,

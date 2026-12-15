@@ -90,6 +90,7 @@ export function runCard(html: string) {
     // A row's name, without the number before it or the line under it.
     rows: () => root.all((n) => n.tag === "li").map((li) => li.all((n) => n.className === "name")[0]!.children.find((child) => typeof child === "string")),
     numbers: () => root.all((n) => n.className === "hid").map((n) => n.text),
+    title: () => root.all((n) => n.className === "title")[0]!.text,
     // What the card says it is showing and how much of it: the line under its header.
     scope: () => root.all((n) => n.className === "status")[0]?.text ?? "",
     origin: () => root.all((n) => n.className === "origin")[0]?.text,

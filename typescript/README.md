@@ -182,7 +182,7 @@ $CLI create_history "My new analysis"
 $CLI upload_file ./reads.fastq.gz --history-id <historyId>
 
 # Find a tool, then inspect how to call it
-$CLI search_tools_by_keywords --keywords fastqc
+$CLI search_tools_by_name "quality control fastq"
 $CLI get_tool_input_template toolshed.g2.bx.psu.edu/repos/devteam/fastqc/fastqc/0.74
 
 # Run a tool and wait for it to finish (10 min timeout)
@@ -204,7 +204,9 @@ $CLI download_dataset <datasetId> --file-path ./result.txt
 
 `galaxy-mcp` speaks MCP over **stdio** and reads its connection from the
 environment. It registers every operation as an MCP tool (read-only operations
-are flagged with `readOnlyHint`).
+are flagged with `readOnlyHint`), plus `get_galaxy_connections`, which lists the
+Galaxies the server holds -- the name `server` takes, the URL, which is the
+default -- and never their keys.
 
 Tool parameters are spelled the way the Python MCP server spells them, so one
 `tools/call` payload works against either server:
@@ -383,8 +385,8 @@ exit code comes from (see [Output and exit codes](#output-and-exit-codes)). A Ty
 ### Tools
 | Operation | What it does |
 | --- | --- |
-| `search_tools_by_name` | Search tools by name, id, or description substring |
-| `search_tools_by_keywords` | Search tools by keywords (name, description, input extensions) |
+| `search_tools_by_name` | Search tools by name, ID or a phrase describing the task through Galaxy's search index, one row per tool |
+| `search_tools_by_keywords` | Search Galaxy's index once per keyword, tools holding more of the keywords first |
 | `get_tool_details` | A tool's metadata by id (name, version, description); `--tool-version` describes one installed version and is refused if Galaxy answers with another |
 | `get_tool_panel` | The tool panel's sections with their tool counts; name one with `--section-id` to list its tools |
 | `get_tool_citations` | Citations for a tool by id |

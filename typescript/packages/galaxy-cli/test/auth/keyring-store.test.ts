@@ -66,7 +66,9 @@ describe("KeyringStore retries a session handshake flake once", () => {
 
   const lostSession =
     "Platform failure: DBus error: Can't find session /org/freedesktop/secrets/session/3";
-  it.each([flake, "Platform failure: Crypto error: Unpad Error", lostSession])(
+  // The last: a wrong session key that leaves valid padding garbles the secret instead of failing.
+  const garbled = "Password data is not valid UTF-8";
+  it.each([flake, "Platform failure: Crypto error: Unpad Error", lostSession, garbled])(
     "retries a get, a set and a delete after %s",
     async (message) => {
       const kr = flaky(message, 1);

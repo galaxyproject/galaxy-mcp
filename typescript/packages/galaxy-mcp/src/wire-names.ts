@@ -88,7 +88,7 @@ function describedInWireNames(schema: ZodRawShape[string], input: ZodRawShape): 
  * Two parameters converging on one name would leave a tool quietly missing a parameter, so
  * it stops the server being built rather than the call being made.
  */
-export function wireShape(op: { name: string; input: ZodRawShape }): WireShape {
+export function wireShape(op: { name: string; input: ZodRawShape }, extra: ZodRawShape = {}): WireShape {
   const renamed: [string, ZodRawShape[string]][] = [];
   const toInput = new Map<string, string>();
   for (const [key, schema] of Object.entries(op.input)) {
@@ -103,8 +103,12 @@ export function wireShape(op: { name: string; input: ZodRawShape }): WireShape {
     toInput.set(wire, key);
     renamed.push([wire, describedInWireNames(schema, op.input)]);
   }
-  const shape: ZodRawShape = Object.fromEntries(renamed);
-  const declared = new Set(toInput.keys());
+  for (const key of Object.keys(extra)) {
+    if (toInput.has(key)) throw new Error(`${op.name}: "${key}" is already one of its parameters`);
+  }
+  // Extra parameters belong to the server, not the op: advertised and checked, never handed on.
+  const shape: ZodRawShape = { ...Object.fromEntries(renamed), ...extra };
+  const declared = new Set([...toInput.keys(), ...Object.keys(extra)]);
   const object = z.strictObject(shape, {
     // Only the issues this object raises reach here, and only one of them is ours: an
     // undefined or otherwise unusable argument container is zod's to describe, and
