@@ -7,8 +7,8 @@ import { withUserAgent } from "../auth/user-agent";
 import type { ApiDeps } from "./run";
 
 /**
- * All of stdin, for `--input -` or `-F key=@-`. On a terminal it says how to finish first: a body
- * typed by hand ends at end of input, which a person may not think of.
+ * All of stdin, for `-F key=@-`. On a terminal it says how to finish first: a value typed by hand
+ * ends at end of input, which a person may not think of.
  *
  * Ctrl-C (`signal`) ends the read with an `AbortError` and destroys stdin. `api` handles SIGINT
  * itself, so without this the first Ctrl-C would do nothing until stdin closed, and an open stdin
@@ -22,7 +22,7 @@ export async function readAll(
   if (signal) addAbortSignal(signal, stdin);
   if (stdin.isTTY) {
     stderr.write(
-      `Reading the request body from the terminal. End it with Ctrl-D (Ctrl-Z then Enter on Windows).\n`,
+      `Reading the value from the terminal. End it with Ctrl-D (Ctrl-Z then Enter on Windows).\n`,
     );
   }
   const chunks: Buffer[] = [];

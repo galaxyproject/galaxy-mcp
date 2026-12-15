@@ -6,21 +6,18 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
-### `gxy api` calls any Galaxy API path with your login
+### `gxy api` reads any Galaxy API path with your login
 
-`gxy api <path>` (also `galaxy-cli api`) makes one request to the Galaxy API and prints the body
+`gxy api <path>` (also `galaxy-cli api`) makes one GET request to the Galaxy API and prints the body
 Galaxy sent on stdout, for an endpoint that no operation covers, like `gh api`. It uses the Galaxy and
 key an operation would, so a stored login needs no flags and the key never leaves gxy. The key goes
 only to that Galaxy's `/api/`: a path that climbs out of it, or a URL for anywhere else, is refused
-before anything is sent, and redirects are not followed. GET is the default, and unlike `gh api` a
-field does not turn it into a POST: only `-X` makes a request that changes Galaxy. `-f key=value`
-sends text and `-F key=value` JSON (or `@file`); they go in the query string for GET and make a JSON
-body otherwise, and `--input <file>` sends a file as the body. HEAD is refused, since Galaxy answers it
-with 404 on every route. The body reaches a pipe or a file
-byte for byte; on a terminal JSON is indented and control characters are removed. On an error the body
-still goes to stdout, with one line on stderr quoting Galaxy's `err_msg`, and the exit code is the one
-an operation has for the same status. `GXY_DEBUG` traces the request. The skill file has a section on
-it, and the README's deny list for agents a rule for Galaxy's `api_key` routes.
+before anything is sent, and redirects are not followed. It only reads: `-X` with anything but GET is
+refused, so a change goes through an operation. `-f key=value` sends text and `-F key=value` JSON (or `@file`), in the query
+string. The body reaches a pipe or a file byte for byte; on a terminal JSON is indented and control
+characters are removed. On an error the body still goes to stdout, with one line on stderr quoting
+Galaxy's `err_msg`, and the exit code is the one an operation has for the same status. `GXY_DEBUG`
+traces the request. The skill file has a section on it.
 
 ### galaxy-mcp can serve several Galaxies
 

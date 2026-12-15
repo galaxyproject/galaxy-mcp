@@ -118,17 +118,14 @@ describe("gxy api, end to end", () => {
     expect(Buffer.compare(r.stdout, body)).toBe(0);
   }, 60_000);
 
-  test("sends a body piped to --input -", async ({ galaxy, run }) => {
-    galaxy.setRoute("POST", "/api/histories", { body: '{"id":"1"}' });
-    const r = await run(
-      ["--url", galaxy.baseUrl, "api", "-X", "POST", "/api/histories", "--input", "-"],
-      {
-        input: '{"name":"from a pipe"}',
-        env: { GALAXY_API_KEY: "fake-key-0123456789" },
-      },
-    );
+  test("sends a value piped to -F key=@-", async ({ galaxy, run }) => {
+    galaxy.setRoute("GET", "/api/histories", { body: "[]" });
+    const r = await run(["--url", galaxy.baseUrl, "api", "/api/histories", "-F", "q=@-"], {
+      input: "name",
+      env: { GALAXY_API_KEY: "fake-key-0123456789" },
+    });
     expect(r.exitCode, text(r.stderr)).toBe(0);
-    expect(galaxy.requestsTo("/api/histories")[0]?.body).toBe('{"name":"from a pipe"}');
+    expect(galaxy.requestsTo("/api/histories")[0]?.url).toBe("/api/histories?q=name");
   }, 60_000);
 
   test.each([
@@ -201,15 +198,12 @@ describe("gxy api, end to end", () => {
   // The first Ctrl-C must stop a read of stdin that is still waiting, not only the request. Found by
   // an independent review: it used to do nothing until stdin closed. Not on Windows, as below.
   test.skipIf(process.platform === "win32")(
-    "stops on a real SIGINT while it waits for a body on stdin, sending nothing",
+    "stops on a real SIGINT while it waits for a value on stdin, sending nothing",
     async ({ galaxy, run }) => {
-      const child = run(
-        ["--url", galaxy.baseUrl, "api", "-X", "POST", "/api/histories", "--input", "-"],
-        {
-          openStdin: true,
-          env: { GALAXY_API_KEY: "fake-key-0123456789" },
-        },
-      );
+      const child = run(["--url", galaxy.baseUrl, "api", "/api/histories", "-F", "q=@-"], {
+        openStdin: true,
+        env: { GALAXY_API_KEY: "fake-key-0123456789" },
+      });
       try {
         // Nothing on the server side shows the read has started, so give the process time to get there.
         await new Promise((r) => setTimeout(r, 1500));

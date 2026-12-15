@@ -1,11 +1,10 @@
 import type { Command } from "commander";
 import { Option } from "commander";
-import { setHint } from "../completion/hints";
 import { exitQuietlyOnEpipe } from "../auth/epipe";
 import { EX_SOFTWARE, EX_USAGE } from "../exit";
 import type { RunGlobals } from "../connect";
 import { createApiDeps } from "./deps";
-import { collectField, METHODS } from "./request";
+import { collectField } from "./request";
 import { apiCommand, type ApiDeps, type ApiOptions } from "./run";
 
 /**
@@ -18,17 +17,12 @@ export function registerApi(
     createApiDeps(name, () => program.opts<RunGlobals>()),
 ): void {
   const bin = program.name();
-  const method = new Option(
-    "-X, --method <method>",
-    `HTTP method: ${METHODS.join(", ")} (default: GET)`,
-  );
-  setHint(method, { kind: "values", values: METHODS });
-  const input = new Option("--input <file>", "send this file as the request body (- for stdin)");
-  setHint(input, { kind: "file" });
+  // Hidden: only GET is sent for now, and -X is there to say so to someone used to `gh api`.
+  const method = new Option("-X, --method <method>", "HTTP method: GET only").hideHelp();
 
   program
     .command("api")
-    .description("Call the Galaxy API with your login and print the answer")
+    .description("Read from the Galaxy API with your login and print the answer")
     .argument("<path>", "API path, such as /api/histories (the /api/ may be left off)")
     .addOption(method)
     .option(
@@ -41,7 +35,6 @@ export function registerApi(
       "a parameter whose value is JSON (5, true, null, [...], {...}), or @file to read it (repeatable)",
       collectField(true),
     )
-    .addOption(input)
     .addHelpText(
       "after",
       `
@@ -49,10 +42,9 @@ For an endpoint no operation covers. The Galaxy and the key are the ones an oper
 (\`${bin} auth login\`, --url, GALAXY_URL and the rest), and the key goes only to that Galaxy's
 /api/: a URL elsewhere is refused before anything is sent, and redirects are not followed.
 
-GET is the default, so a request changes Galaxy only when -X says so. The fields (-f, -F) go in the
-query string for GET, and with --input; for the other methods they make a JSON object body. A query
-parameter on a write goes in the path: -X PUT '/api/histories/<id>?view=summary' -f name=x.
-Use -f for ids and other text: -F would read 1e5 as a number.
+It only reads: every request is a GET. To change something in Galaxy, use an operation. The fields
+(-f, -F) go in the query string, in the order given. Use -f for ids and other text: -F would read
+1e5 as a number.
 
 stdout is the body as Galaxy sent it, byte for byte (on a terminal, JSON is indented and control
 characters are removed). Errors go to stderr. Exit codes are the ones an operation has for the same
@@ -61,10 +53,8 @@ redirect or a bad argument, 66 for a file that cannot be read.
 
 Examples:
   ${bin} api /api/histories -f limit=5
-  ${bin} api /api/datasets/<id>/display > dataset.tsv
-  ${bin} api -X POST /api/histories -f name="RNA-seq run"
-  ${bin} api -X PUT /api/histories/<id> --input changes.json
-  ${bin} api -X DELETE /api/histories/<id> -F purge=true`,
+  ${bin} api /api/histories -f q=deleted -f qv=false
+  ${bin} api /api/datasets/<id>/display > dataset.tsv`,
     )
     .action(async (path: string, o: Omit<ApiOptions, "signal">) => {
       // The body is printed as Galaxy sent it, whatever --format says. `json` is what it is anyway,

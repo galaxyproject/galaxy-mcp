@@ -372,8 +372,8 @@ whichever server asked. `--host` may agree with the server but never stands in f
 
 ## Calling the API directly: gxy api
 
-`gxy api <path>` makes one request to Galaxy's API, for an endpoint that no operation covers, in the
-spirit of `gh api`. It uses the Galaxy and key an operation would (see [Which key and which Galaxy an
+`gxy api <path>` reads from Galaxy's API, for an endpoint that no operation covers, in the spirit
+of `gh api`. It uses the Galaxy and key an operation would (see [Which key and which Galaxy an
 operation uses](#which-key-and-which-galaxy-an-operation-uses)), so with a stored login there is
 nothing to pass and the key never has to leave `gxy`.
 
@@ -381,29 +381,21 @@ nothing to pass and the key never has to leave `gxy`.
 gxy api /api/histories -f limit=5 -f keys=id,name
 gxy api /api/histories -f q=deleted -f qv=false    # repeated fields are kept, in order
 gxy api /api/datasets/<id>/display > dataset.tsv   # the bytes as Galaxy sent them
-gxy api -X POST /api/histories -f name="RNA-seq run"
-gxy api -X PUT /api/histories/<id> --input changes.json
-gxy api -X DELETE /api/histories/<id> -F purge=true
 ```
 
+- **It only reads.** Every request is a GET, and `-X` with anything else is refused (exit 64), so
+  a change to Galaxy goes through an operation, which says what it changes. Writes may come later,
+  once there's a way to keep them off an agent's easy path.
 - **The path** is under the Galaxy's `/api/`. `histories`, `/api/histories` and a URL copied from a
   browser (`https://usegalaxy.org/api/histories`) all name the same route. A path that climbs out of
   `/api/` (with `..`, `%2e%2e`, a backslash, or an encoded slash such as `..%2F` that a proxy might
   decode), or a URL for anything else, is refused with exit 64 before anything is sent. To call
   another Galaxy, choose it with `--url`.
-- **The method** is GET unless `-X` says otherwise (POST, PUT, PATCH or DELETE), so a request
-  changes Galaxy only when you ask it to. This is where it differs from `gh api`, which switches to
-  POST as soon as a field is added. HEAD is refused: Galaxy answers it with 404 on every route.
-- **Fields.** `-f key=value` sends the value as text. `-F key=value` sends it as JSON: `5`, `true`,
-  `null`, `["a","b"]` and `{"a":1}` arrive as a number, a boolean, null, a list and an object, and
-  anything that is not JSON as text. `-F key=@file` reads the value from a file (`@-` from stdin).
-  Use `-f` for ids, because `-F` would read an id such as `1e5` as a number. For GET the fields go
-  in the query string, in the order given and with repeats kept (Galaxy's `q` and `qv` filters pair
-  up by position). For the other methods they make a JSON object body, where each name may appear
-  once; a query parameter for a write goes in the path
-  (`gxy api -X PUT '/api/histories/<id>?view=summary' -f name=x`).
-- **`--input <file>`** sends a file as the body, unchanged, as `application/json` (`--input -` reads
-  stdin). The fields then go in the query string. GET takes no body, so `--input` needs `-X`.
+- **Fields** go in the query string, in the order given and with repeats kept (Galaxy's `q` and `qv`
+  filters pair up by position). `-f key=value` sends the value as text. `-F key=value` reads it as
+  JSON and sends it compact, and anything that is not JSON as text. `-F key=@file` reads the value
+  from a file (`@-` from stdin). Use `-f` for ids, because `-F` would read an id such as `1e5` as a
+  number.
 - **stdout** is the body exactly as Galaxy sent it, streamed, so `> file` and `| jq` get the real
   bytes. On a terminal, JSON is indented, and control characters are removed from whatever is shown
   (newlines and tabs stay), because an escape sequence in a dataset could otherwise rewrite your
@@ -428,8 +420,8 @@ alike:
 | Exit | When |
 | --- | --- |
 | 0 | A 2xx answer. |
-| 64 | A bad argument, a path outside `/api/`, a redirect, or no credentials at all. |
-| 66 | A 404, or an input file that cannot be read. |
+| 64 | A bad argument (`-X` with anything but GET included), a path outside `/api/`, a redirect, or no credentials at all. |
+| 66 | A 404, or a file named by `-F key=@file` that cannot be read. |
 | 69 | No answer, an answer that stopped part way, or any other status (400, 409, 422, 5xx). |
 | 77 | A 401 or 403, or an expired login. |
 | 130 | Ctrl-C. |

@@ -2,22 +2,14 @@ import { EX_NOINPUT, EX_USAGE } from "../exit";
 import { sanitize } from "../auth/sanitize";
 
 /**
- * What `gxy api` will send, decided before anything is sent: the method, the URL under the
- * Galaxy's `/api/`, and the body. Pure apart from reading the files and stdin it is told to, which
- * come in as functions so a test can supply them.
- */
-
-/**
- * The methods Galaxy's API uses. Anything else is refused, so `-X DELTE` never goes out as typed.
+ * What `gxy api` will send, decided before anything is sent: a GET for a URL under the Galaxy's
+ * `/api/`, with the fields in its query string. Pure apart from reading the files and stdin it is
+ * told to, which come in as functions so a test can supply them.
  *
- * Not HEAD: Galaxy 26.1 answers it with 404 on every route, `/api/version` included (FastAPI adds
- * no HEAD route for a GET one), so `-X HEAD` could only ever report "not found".
+ * GET only, for now: a raw write is a request whose effect gxy knows nothing about, made with the
+ * user's key, so it waits for a design that keeps it off the easy path for an agent. Until then a
+ * change goes through an operation, which says what it changes.
  */
-export const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
-export type Method = (typeof METHODS)[number];
-
-/** The method whose fields go in the query string, and which may not carry a body. */
-const NO_BODY: readonly Method[] = ["GET"];
 
 /**
  * A problem with what was typed (exit 64), or with a file it names (66, `EX_NOINPUT`, as sysexits
@@ -63,40 +55,27 @@ interface Field {
 
 /** Everything `parseApiArgs` checked, ready to be built against a Galaxy. */
 export interface ApiArgs {
-  method: Method;
   target: string;
   fields: Field[];
-  /** `--input`: a path, or `-` for stdin. */
-  input?: string;
 }
 
 const flagOf = (f: { typed: boolean }) => (f.typed ? "-F" : "-f");
 
 /**
- * Check what was typed, without reading or sending anything: the method is one Galaxy uses, each
- * field is `key=value`, a body is not given to a method that cannot have one, and stdin is read at
- * most once.
+ * Check what was typed, without reading or sending anything: the method, if given, is GET, each
+ * field is `key=value`, and stdin is read at most once.
  *
- * GET is the default whatever else is given. `gh api` switches to POST when a field is added; here
- * a request changes Galaxy only when `-X` says so, so a field meant for the query string cannot
- * turn a read into a write.
+ * `-X` is there only to say why anything but GET is refused, for someone (or an agent) used to
+ * `gh api`: "unknown option" would not say what to do instead.
  */
 export function parseApiArgs(opts: {
   target: string;
   method?: string;
   fields?: FieldArg[];
-  input?: string;
 }): ApiArgs {
-  const typed = opts.method ?? "GET";
-  const method = METHODS.find((m) => m === typed.toUpperCase());
-  if (typed.toUpperCase() === "HEAD") {
+  if (opts.method !== undefined && opts.method.toUpperCase() !== "GET") {
     throw new ApiArgError(
-      "Galaxy's API does not answer HEAD: it gives 404 for every route. Use GET.",
-    );
-  }
-  if (!method) {
-    throw new ApiArgError(
-      `Unknown method "${sanitize(typed)}". Use one of: ${METHODS.join(", ")}.`,
+      `api only reads for now, so -X ${sanitize(opts.method)} is refused and nothing was sent. To change something in Galaxy, use the operation that does it (--help lists them).`,
     );
   }
   if (opts.target.trim() === "") {
@@ -111,22 +90,10 @@ export function parseApiArgs(opts: {
       }
       return { name: f.text.slice(0, at), value: f.text.slice(at + 1), typed: f.typed };
     });
-  if (opts.input !== undefined && NO_BODY.includes(method)) {
-    throw new ApiArgError(
-      `--input sends a request body, which ${method} cannot have. Pass -X with POST, PUT, PATCH or DELETE.`,
-    );
+  if (fields.filter((f) => f.typed && f.value === "@-").length > 1) {
+    throw new ApiArgError("Only one value can be read from stdin (-F key=@-).");
   }
-  const fromStdin =
-    fields.filter((f) => f.typed && f.value === "@-").length + (opts.input === "-" ? 1 : 0);
-  if (fromStdin > 1) {
-    throw new ApiArgError("Only one value can be read from stdin (--input - or -F key=@-).");
-  }
-  return {
-    method,
-    target: opts.target,
-    fields,
-    ...(opts.input === undefined ? {} : { input: opts.input }),
-  };
+  return { target: opts.target, fields };
 }
 
 /** Whether `target` is a whole URL (it has a scheme) rather than a path. */
@@ -204,17 +171,14 @@ function describePath(url: URL): string {
   return sanitize(`${url.origin}${url.pathname}`);
 }
 
-/** The request `gxy api` sends. */
+/** The request `gxy api` sends: always a GET. */
 export interface ApiRequest {
-  method: Method;
   url: URL;
-  body?: Uint8Array | string;
-  contentType?: string;
 }
 
 /**
  * How a request reads what it is told to: a file, or all of stdin. Both stop when `signal` aborts
- * (Ctrl-C), rejecting: a body typed at a terminal, or a pipe that never closes, must not outlast it.
+ * (Ctrl-C), rejecting: a value typed at a terminal, or a pipe that never closes, must not outlast it.
  */
 export interface Readers {
   readFile(path: string, signal?: AbortSignal): Promise<Uint8Array>;
@@ -245,9 +209,9 @@ async function read(
 }
 
 /**
- * A field's value. `-f` sends the text as it is. `-F` sends JSON: `5`, `true`, `null`,
- * `["a","b"]` or `{"a":1}` arrive as a number, a boolean, null, a list or an object, and anything
- * that is not JSON as the text; `@file` reads the value from a file first (`@-` from stdin).
+ * A field's value. `-f` sends the text as it is. `-F` reads it as JSON (`5`, `true`, `null`,
+ * `["a","b"]`, `{"a":1}`), sent in the query as compact JSON, and anything that is not JSON as the
+ * text; `@file` reads the value from a file first (`@-` from stdin).
  */
 async function valueOf(f: Field, readers: Readers, signal?: AbortSignal): Promise<unknown> {
   if (!f.typed) return f.value;
@@ -265,11 +229,9 @@ async function valueOf(f: Field, readers: Readers, signal?: AbortSignal): Promis
 const asQueryValue = (v: unknown): string => (typeof v === "string" ? v : JSON.stringify(v));
 
 /**
- * The request `args` describe, against the Galaxy at `baseUrl`. Fields go in the query string for
- * GET, and when `--input` supplies the body; otherwise they are the members of a JSON object body,
- * where a name given twice is refused (in a query it is kept, in order). A write that needs a query
- * parameter as well as fields gives it in the path (`/api/histories/<id>?view=summary`), which is
- * kept as it is.
+ * The request `args` describe, against the Galaxy at `baseUrl`: the fields go in the query string,
+ * in the order typed and with repeats kept (Galaxy's `q`/`qv` filters pair up by position), after
+ * any query given in the path.
  */
 export async function buildApiRequest(
   args: ApiArgs,
@@ -278,34 +240,8 @@ export async function buildApiRequest(
   signal?: AbortSignal,
 ): Promise<ApiRequest> {
   const url = apiUrl(baseUrl, args.target);
-  const values: [Field, unknown][] = [];
-  for (const f of args.fields) values.push([f, await valueOf(f, readers, signal)]);
-
-  const inQuery = NO_BODY.includes(args.method) || args.input !== undefined;
-  if (inQuery) {
-    for (const [f, v] of values) url.searchParams.append(f.name, asQueryValue(v));
+  for (const f of args.fields) {
+    url.searchParams.append(f.name, asQueryValue(await valueOf(f, readers, signal)));
   }
-  if (args.input !== undefined) {
-    const body = await read(args.input, readers, "--input", signal);
-    return { method: args.method, url, body, contentType: "application/json" };
-  }
-  if (inQuery || values.length === 0) return { method: args.method, url };
-
-  // No prototype, so a field called `__proto__` is a member like any other rather than a prototype
-  // to set (which JSON.stringify would then leave out).
-  const object = Object.create(null) as Record<string, unknown>;
-  for (const [f, v] of values) {
-    if (Object.hasOwn(object, f.name)) {
-      throw new ApiArgError(
-        `${sanitize(f.name)} was given twice. A JSON body has one value per name: for a list, pass -F '${sanitize(f.name)}=["a","b"]'.`,
-      );
-    }
-    object[f.name] = v;
-  }
-  return {
-    method: args.method,
-    url,
-    body: JSON.stringify(object),
-    contentType: "application/json",
-  };
+  return { url };
 }

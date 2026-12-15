@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Command } from "commander";
 import { buildProgram } from "../../src/program";
 import { registerApi } from "../../src/api/register";
-import { METHODS } from "../../src/api/request";
 import { complete, DIRECTIVE_NO_FILE } from "../../src/completion/complete";
 import { normalizeBaseUrl } from "../../src/auth/base-url";
 import { createCredentialStore } from "../../src/auth/store";
@@ -54,22 +53,31 @@ function helpOf(cmd: Command): string {
 }
 
 describe("the api command", () => {
-  it("is a top-level command taking a path, -X, -f, -F and --input", () => {
+  it("is a top-level command taking a path, -f and -F, with -X hidden", () => {
     const api = apiCommandOf();
     expect(api.registeredArguments.map((a) => a.name())).toEqual(["path"]);
-    expect(api.options.map((o) => [o.short, o.long])).toEqual([
-      ["-X", "--method"],
-      ["-f", "--raw-field"],
-      ["-F", "--field"],
-      [undefined, "--input"],
+    expect(api.options.map((o) => [o.short, o.long, o.hidden])).toEqual([
+      ["-X", "--method", true],
+      ["-f", "--raw-field", false],
+      ["-F", "--field", false],
     ]);
+    expect(helpOf(api)).not.toContain("--method");
   });
 
-  it("says in its help where the key goes, that GET is the default, and its exit codes", () => {
+  it("refuses -X POST from the command line, sending nothing", async () => {
+    const galaxy = await start();
+    vi.stubEnv("GALAXY_API_KEY", "fake-key-0123456789");
+    const r = await run(["--url", galaxy.baseUrl, "api", "-X", "POST", "/api/histories"]);
+    expect(r.exitCode).toBe(64);
+    expect(r.stderr).toContain("api only reads for now, so -X POST is refused");
+    expect(galaxy.requests).toEqual([]);
+  });
+
+  it("says in its help where the key goes, that it only reads, and its exit codes", () => {
     const help = helpOf(apiCommandOf());
     expect(help).toContain("the key goes only to that Galaxy's /api/");
     expect(help).toContain("redirects are not followed");
-    expect(help).toContain("GET is the default, so a request changes Galaxy only when -X says so");
+    expect(help).toContain("It only reads: every request is a GET.");
     expect(help).toContain("77 for 401 or 403, 66 for 404, 69 for any other status or no answer");
     expect(help).toContain("Use -f for ids");
   });
@@ -260,18 +268,12 @@ describe("completion of gxy api", () => {
 
   it("offers the command and its flags", () => {
     expect(values("ap")).toEqual(["api"]);
-    expect(values("api", "--")).toEqual(
-      expect.arrayContaining(["--method", "--raw-field", "--field", "--input"]),
-    );
+    const flags = values("api", "--");
+    expect(flags).toEqual(expect.arrayContaining(["--raw-field", "--field"]));
+    expect(flags).not.toContain("--method");
   });
 
-  it("offers the methods after -X and --method", () => {
-    expect(values("api", "-X", "")).toEqual([...METHODS]);
-    expect(values("api", "--method", "P")).toEqual(["POST", "PUT", "PATCH"]);
-  });
-
-  it("leaves --input to the shell's file completion, and offers nothing for a field", () => {
-    expect(complete(buildProgram({ invokedAs: "gxy" }), ["api", "--input", ""]).directive).toBe(0);
+  it("offers nothing for a field", () => {
     expect(complete(buildProgram({ invokedAs: "gxy" }), ["api", "-f", ""]).directive).toBe(
       DIRECTIVE_NO_FILE,
     );

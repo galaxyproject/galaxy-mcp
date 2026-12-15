@@ -2,7 +2,7 @@ import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { readAll } from "../../src/api/deps";
 
-describe("reading a body from stdin", () => {
+describe("reading a value from stdin", () => {
   it("reads all of it, strings and bytes alike", async () => {
     const stdin = new PassThrough();
     const read = readAll(stdin, { write: () => {} });

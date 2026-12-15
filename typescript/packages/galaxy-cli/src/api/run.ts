@@ -25,7 +25,6 @@ export interface ApiOptions {
   method?: string;
   rawField?: FieldArg[];
   field?: FieldArg[];
-  input?: string;
   /** Aborted on Ctrl-C by the caller. */
   signal?: AbortSignal;
 }
@@ -50,7 +49,7 @@ export interface ApiDeps extends Readers {
 }
 
 /**
- * `gxy api <path>`: one request to the Galaxy API, with the Galaxy and key an operation would use,
+ * `gxy api <path>`: one GET from the Galaxy API, with the Galaxy and key an operation would use,
  * and the body Galaxy sent on stdout.
  *
  * - **Where the key goes.** To the Galaxy's own `/api/` and nowhere else: the URL is checked
@@ -82,7 +81,6 @@ export async function apiCommand(target: string, opts: ApiOptions, deps: ApiDeps
       target,
       ...(opts.method === undefined ? {} : { method: opts.method }),
       fields: [...(opts.rawField ?? []), ...(opts.field ?? [])],
-      ...(opts.input === undefined ? {} : { input: opts.input }),
     });
   } catch (e) {
     return refuse(e);
@@ -96,20 +94,17 @@ export async function apiCommand(target: string, opts: ApiOptions, deps: ApiDeps
   try {
     request = await buildApiRequest(args, conn.baseUrl, deps, opts.signal);
   } catch (e) {
-    // Ctrl-C while a body was being read (a terminal, or a pipe that has not closed): nothing sent.
+    // Ctrl-C while `-F key=@-` was being read (a terminal, or a pipe that has not closed): nothing sent.
     if (opts.signal?.aborted) return cancelled(say);
     return refuse(e);
   }
-  const what = `${request.method} ${sanitize(request.url.pathname)}`;
+  const what = `GET ${sanitize(request.url.pathname)}`;
 
-  const headers: Record<string, string> = { "x-api-key": conn.apiKey };
-  if (request.contentType) headers["content-type"] = request.contentType;
   let res: Response;
   try {
     res = await deps.fetch(request.url, {
-      method: request.method,
-      headers,
-      ...(request.body === undefined ? {} : { body: request.body }),
+      method: "GET",
+      headers: { "x-api-key": conn.apiKey },
       // Never followed: a hop would carry the key to wherever `Location` points.
       redirect: "manual",
       ...(opts.signal ? { signal: opts.signal } : {}),

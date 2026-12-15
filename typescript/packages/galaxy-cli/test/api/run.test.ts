@@ -58,32 +58,23 @@ describe("gxy api: a request that works", () => {
     expect(galaxy.requests[0]?.url).toBe("/galaxy/api/histories");
   });
 
-  it("sends the fields of a write as a JSON body, with the method -X gave", async () => {
+  it("sends a GET with the fields in the query string and no body", async () => {
     const galaxy = await start();
-    galaxy.setRoute("POST", "/api/histories", (req) => ({ body: req.body }));
+    galaxy.setRoute("GET", "/api/histories", { body: "[]" });
     const h = apiHarness({ baseUrl: galaxy.baseUrl });
     const code = await h.run("/api/histories", {
-      method: "post",
+      method: "get",
       fields: [
-        ["-f", "name=RNA-seq run"],
-        ["-F", "importable=true"],
+        ["-f", "q=name"],
+        ["-F", "qv=true"],
       ],
     });
     expect(code).toBe(0);
     const [req] = galaxy.requestsTo("/api/histories");
-    expect(req?.method).toBe("POST");
-    expect(req?.headers["content-type"]).toBe("application/json");
-    expect(JSON.parse(req?.body ?? "")).toEqual({ name: "RNA-seq run", importable: true });
-    expect(JSON.parse(h.out.text)).toEqual({ name: "RNA-seq run", importable: true });
-  });
-
-  it("sends a --input body byte for byte", async () => {
-    const galaxy = await start();
-    galaxy.setRoute("PUT", "/api/histories/1", { body: "{}" });
-    const body = '{ "name": "renamed",\n  "annotation": "é ✓" }';
-    const h = apiHarness({ baseUrl: galaxy.baseUrl, files: { "changes.json": body } });
-    expect(await h.run("/api/histories/1", { method: "PUT", input: "changes.json" })).toBe(0);
-    expect(galaxy.requestsTo("/api/histories/1")[0]?.body).toBe(body);
+    expect(req?.method).toBe("GET");
+    expect(req?.url).toBe("/api/histories?q=name&qv=true");
+    expect(req?.body).toBe("");
+    expect(req?.headers["content-type"]).toBeUndefined();
   });
 
   it("passes a body that is not text through untouched", async () => {
@@ -114,9 +105,9 @@ describe("gxy api: a request that works", () => {
 
   it("prints nothing for an empty body, and adds nothing", async () => {
     const galaxy = await start();
-    galaxy.setRoute("DELETE", "/api/x/1", { status: 204, body: "" });
+    galaxy.setRoute("GET", "/api/x/1", { status: 204, body: "" });
     const h = apiHarness({ baseUrl: galaxy.baseUrl });
-    expect(await h.run("/api/x/1", { method: "DELETE" })).toBe(0);
+    expect(await h.run("/api/x/1")).toBe(0);
     expect(h.out.bytes.length).toBe(0);
     expect(h.err.text).toBe("");
   });
@@ -318,11 +309,11 @@ describe("gxy api: Galaxy says no", () => {
 });
 
 describe("gxy api: refused before anything is sent", () => {
-  it("stops on Ctrl-C while it waits for a body on stdin, with 130 and nothing sent", async () => {
+  it("stops on Ctrl-C while it waits for a value on stdin, with 130 and nothing sent", async () => {
     const galaxy = await start();
     const h = apiHarness({ baseUrl: galaxy.baseUrl, stdinOpen: true });
     const ac = new AbortController();
-    const done = h.run("/api/histories", { method: "POST", input: "-", signal: ac.signal });
+    const done = h.run("/api/histories", { fields: [["-F", "q=@-"]], signal: ac.signal });
     await vi.waitFor(() => {
       expect(h.stdinReads).toBe(1);
     });
@@ -333,13 +324,13 @@ describe("gxy api: refused before anything is sent", () => {
     expect(galaxy.requests).toEqual([]);
   });
 
-  it("does not connect for a bad argument", async () => {
+  it("does not connect for a write, and says it only reads", async () => {
     const h = apiHarness();
-    expect(await h.run("/api/x", { method: "FETCH" })).toBe(64);
+    expect(await h.run("/api/histories", { method: "POST", fields: [["-f", "name=x"]] })).toBe(64);
     expect(h.connects).toBe(0);
     expect(h.sent).toEqual([]);
     expect(h.err.text).toBe(
-      '✗ Unknown method "FETCH". Use one of: GET, POST, PUT, PATCH, DELETE.\n',
+      "✗ api only reads for now, so -X POST is refused and nothing was sent. To change something in Galaxy, use the operation that does it (--help lists them).\n",
     );
   });
 
@@ -351,7 +342,7 @@ describe("gxy api: refused before anything is sent", () => {
 
   it("refuses a URL for another Galaxy, and reads no input for it", async () => {
     const h = apiHarness({ stdin: "{}" });
-    expect(await h.run("https://evil.example/api/x", { method: "POST", input: "-" })).toBe(64);
+    expect(await h.run("https://evil.example/api/x", { fields: [["-F", "q=@-"]] })).toBe(64);
     expect(h.sent).toEqual([]);
     expect(h.stdinReads).toBe(0);
     expect(h.err.text).toContain("is not under https://galaxy.example.org/api/");
@@ -359,9 +350,9 @@ describe("gxy api: refused before anything is sent", () => {
 
   it("refuses an input file it cannot read, with exit 66", async () => {
     const h = apiHarness();
-    expect(await h.run("/api/x", { method: "POST", input: "nope.json" })).toBe(66);
+    expect(await h.run("/api/x", { fields: [["-F", "q=@nope.json"]] })).toBe(66);
     expect(h.sent).toEqual([]);
-    expect(h.err.text).toBe("✗ Cannot read nope.json for --input: ENOENT.\n");
+    expect(h.err.text).toBe("✗ Cannot read nope.json for -F q: ENOENT.\n");
   });
 });
 
@@ -369,6 +360,6 @@ describe("gxy api and colour", () => {
   it("colours the mark on a terminal, and only the mark", async () => {
     const h = apiHarness({ env: { CLICOLOR_FORCE: "1" } });
     await h.run("/api/x", { method: "FETCH" });
-    expect(h.err.text.startsWith("\u001b[31m✗\u001b[39m Unknown method")).toBe(true);
+    expect(h.err.text.startsWith("\u001b[31m✗\u001b[39m api only reads")).toBe(true);
   });
 });
