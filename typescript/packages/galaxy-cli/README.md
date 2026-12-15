@@ -334,11 +334,15 @@ In Claude Code you can say so in `.claude/settings.json`:
       "Bash(gxy auth env*)",
       "Bash(gxy auth headers*)",
       "Bash(gxy auth status*--show-token*)",
+      "Bash(gxy api*api_key*)",
       "Read(~/.config/gxy/**)"
     ]
   }
 }
 ```
+
+The `api_key` rule is for [`gxy api`](#calling-the-api-directly-gxy-api): Galaxy's
+`/api/users/<id>/api_key` routes print the key, replace it or delete it.
 
 These rules match the command text; they are not a sandbox. A different spelling of the
 same command, or a script that runs it, is not caught.
@@ -365,6 +369,68 @@ headers` prints the token only for the stored login of that very Galaxy. Without
 refuses (exit 77) rather than fall back to the only stored login, which would hand that token to
 whichever server asked. `--host` may agree with the server but never stands in for it, and
 `--profile` does not apply. Use `gxy auth token` to print a token yourself.
+
+## Calling the API directly: gxy api
+
+`gxy api <path>` makes one request to Galaxy's API, for an endpoint that no operation covers, in the
+spirit of `gh api`. It uses the Galaxy and key an operation would (see [Which key and which Galaxy an
+operation uses](#which-key-and-which-galaxy-an-operation-uses)), so with a stored login there is
+nothing to pass and the key never has to leave `gxy`.
+
+```bash
+gxy api /api/histories -f limit=5 -f keys=id,name
+gxy api /api/histories -f q=deleted -f qv=false    # repeated fields are kept, in order
+gxy api /api/datasets/<id>/display > dataset.tsv   # the bytes as Galaxy sent them
+gxy api -X POST /api/histories -f name="RNA-seq run"
+gxy api -X PUT /api/histories/<id> --input changes.json
+gxy api -X DELETE /api/histories/<id> -F purge=true
+```
+
+- **The path** is under the Galaxy's `/api/`. `histories`, `/api/histories` and a URL copied from a
+  browser (`https://usegalaxy.org/api/histories`) all name the same route. A path that climbs out of
+  `/api/` (`..`, however it is spelled), or a URL for anything else, is refused with exit 64 before
+  anything is sent. To call another Galaxy, choose it with `--url`.
+- **The method** is GET unless `-X` says otherwise (GET, HEAD, POST, PUT, PATCH or DELETE), so a
+  request changes Galaxy only when you ask it to. This is where it differs from `gh api`, which
+  switches to POST as soon as a field is added.
+- **Fields.** `-f key=value` sends the value as text. `-F key=value` sends it as JSON: `5`, `true`,
+  `null`, `["a","b"]` and `{"a":1}` arrive as a number, a boolean, null, a list and an object, and
+  anything that is not JSON as text. `-F key=@file` reads the value from a file (`@-` from stdin).
+  Use `-f` for ids, because `-F` would read an id such as `1e5` as a number. For GET and HEAD the
+  fields go in the query string, in the order given and with repeats kept (Galaxy's `q` and `qv`
+  filters pair up by position). For the other methods they make a JSON object body, where each name
+  may appear once.
+- **`--input <file>`** sends a file as the body, unchanged, as `application/json` (`--input -` reads
+  stdin). The fields then go in the query string. GET and HEAD take no body, so `--input` needs `-X`.
+- **stdout** is the body exactly as Galaxy sent it, streamed, so `> file` and `| jq` get the real
+  bytes. On a terminal, JSON is indented, and control characters are removed from whatever is shown
+  (newlines and tabs stay), because an escape sequence in a dataset could otherwise rewrite your
+  terminal. `--format json` is accepted and changes nothing; `--format table` and `text` are refused.
+- **Errors.** Galaxy's error body goes to stdout as well, so a script can read its `err_code`, and
+  one line goes to stderr, quoting Galaxy's `err_msg` when it sent one:
+
+  ```text
+  $ gxy api /api/histories -f limit=abc
+  {"err_msg":"Input should be a valid integer, ...","err_code":400008,"validation_errors":[...]}
+  ✗ Galaxy answered HTTP 400 to GET /api/histories: Input should be a valid integer, unable to parse string as an integer in ('query', 'limit')
+  ```
+
+- **Redirects** are not followed, as for every operation: a hop would carry the key to wherever it
+  points. `gxy api` says where the redirect went and exits 64.
+- **`GXY_DEBUG=1`** traces the request as it does for `auth`: the method, the URL without its query,
+  the status and the time, and never the key.
+
+The exit codes are the ones an operation has for the same answer, so a script can treat the two
+alike:
+
+| Exit | When |
+| --- | --- |
+| 0 | A 2xx answer. |
+| 64 | A bad argument, a path outside `/api/`, a redirect, or no credentials at all. |
+| 66 | A 404, or an input file that cannot be read. |
+| 69 | No answer, an answer that stopped part way, or any other status (400, 409, 422, 5xx). |
+| 77 | A 401 or 403, or an expired login. |
+| 130 | Ctrl-C. |
 
 ## Using gxy from coding agents
 
