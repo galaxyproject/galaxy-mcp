@@ -17,6 +17,7 @@ import { registerAuth } from "./auth/register";
 import { registerCompletion } from "./completion/register";
 import { createAuthDeps } from "./auth/deps";
 import { registerDoctor } from "./doctor/register";
+import { registerApi } from "./api/register";
 import type { AuthDeps } from "./auth/types";
 
 export interface CliDeps {
@@ -57,6 +58,7 @@ export function buildProgram(deps: CliDeps = {}): Command {
 
   registerSkill(program);
   registerDoctor(program);
+  registerApi(program);
 
   for (const op of allOperations) {
     const cmd = program.command(op.name).description(inCliNames(describeOperation(op), op.input));
