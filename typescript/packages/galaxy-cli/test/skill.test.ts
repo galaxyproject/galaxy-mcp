@@ -268,6 +268,10 @@ describe("hand-written guidance", () => {
             positionals: takes(sub),
           };
         }
+        if (first[0] === "api") {
+          const api = root.commands.find((c) => c.name() === "api")!;
+          return { label: "api", allowed: own(api), positionals: takes(api) };
+        }
         const op = root.commands.find((c) => c.name() === first[0] && ops.has(first[0]!));
         return op ? { label: first[0]!, allowed: own(op), positionals: takes(op, keptPositionals(op.name())) } : undefined;
       };
@@ -296,6 +300,8 @@ describe("hand-written guidance", () => {
       expect(perCommand.length).toBeGreaterThan(6);
       expect(perCommand.some((m) => m.label === "get_invocations")).toBe(true);
       expect(perCommand.some((m) => m.label === "auth status")).toBe(true);
+      expect(perCommand.some((m) => m.label === "api")).toBe(true);
+      expect(placeholders.some((m) => m.label === "api")).toBe(true);
       expect(placeholders.length).toBeGreaterThan(8);
       expect(placeholders.some((m) => m.label === "get_job_logs")).toBe(true);
       expect(placeholders.some((m) => m.label === "get_workflow_input_template")).toBe(true); // a wrapped span
@@ -396,11 +402,12 @@ describe("bin name", () => {
 describe("size", () => {
   // The skill is loaded whole when an agent activates it, and every token is paid on each use.
   // The Agent Skills spec says under 500 lines and about 5000 tokens (roughly 20 KB). The budget
-  // is tighter: 260 lines and 17500 bytes (about 4400 tokens) against 231 lines and 15.4 KB today.
+  // is tighter: 260 lines and 18500 bytes (about 4600 tokens) against 250 lines and 18.1 KB today.
   // Adding operations grows it; if this fails, shorten the prose or the summaries, or raise the
-  // budget on purpose.
+  // budget on purpose. It was 17500 bytes until `api` (its Raw API calls section and its line in
+  // the command list) took the file past it.
   const MAX_LINES = 260;
-  const MAX_BYTES = 17_500;
+  const MAX_BYTES = 18_500;
   const text = renderSkill(program(), version);
 
   it(`stays within ${MAX_LINES} lines`, () => {
