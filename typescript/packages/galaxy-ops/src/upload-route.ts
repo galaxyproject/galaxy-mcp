@@ -6,6 +6,15 @@
 export const UPLOAD_ROUTE = "/api/upload/resumable_upload";
 
 /**
+ * A Galaxy's origin and the path its uploads live under, with a trailing slash, from its configured
+ * URL without any query or fragment. contract/upload-route.json lists the cases.
+ */
+export function uploadRouteOf(baseUrl: string): { origin: string; prefix: string } {
+  const upload = new URL(`${baseUrl.split(/[?#]/, 1)[0]!.replace(/\/+$/, "")}${UPLOAD_ROUTE}/`);
+  return { origin: upload.origin, prefix: upload.pathname };
+}
+
+/**
  * The upload's path and query, if `location` names an upload under `prefix`; else undefined.
  *
  * Decided on the raw string, before any URL parser has had the chance to collapse a `..` or
