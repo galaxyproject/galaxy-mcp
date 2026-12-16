@@ -1,0 +1,140 @@
+{
+  "$comment": "Canned Galaxy replies -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. Matched by method and path; where a route declares a query, every declared parameter must match, and the most specific matching route wins. Where a route declares json, the request's JSON body has to carry each of those keys with that value, and a declared key counts toward specificity like a query parameter.",
+  "baseUrl": "https://galaxy.example/",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/tools/fastqc",
+      "query": {},
+      "status": 200,
+      "headers": {},
+      "body": {
+        "id": "fastqc",
+        "name": "FastQC",
+        "version": "0.74+galaxy1",
+        "inputs": [
+          {
+            "name": "input_file",
+            "type": "data",
+            "optional": false,
+            "multiple": false,
+            "extensions": [
+              "fastqsanger"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/tools",
+      "query": {},
+      "status": 200,
+      "headers": {},
+      "body": {
+        "outputs": [
+          {
+            "id": "d0000020",
+            "hid": 5,
+            "name": "FastQC on data 2: Webpage",
+            "state": "new",
+            "history_id": "h0000",
+            "output_name": "html_file",
+            "file_ext": "html",
+            "model_class": "HistoryDatasetAssociation"
+          },
+          {
+            "id": "d0000021",
+            "hid": 6,
+            "name": "FastQC on data 2: RawData",
+            "state": "new",
+            "history_id": "h0000",
+            "output_name": "text_file",
+            "file_ext": "txt",
+            "model_class": "HistoryDatasetAssociation"
+          }
+        ],
+        "output_collections": [],
+        "jobs": [
+          {
+            "model_class": "Job",
+            "id": "j0000020",
+            "state": "new",
+            "tool_id": "fastqc",
+            "tool_version": "0.74+galaxy1",
+            "create_time": "2026-01-02T03:04:05.000000",
+            "update_time": "2026-01-02T03:04:05.000000",
+            "exit_code": null
+          }
+        ],
+        "implicit_collections": [
+          {
+            "id": "c0000021",
+            "name": "FastQC on collection 1: Webpage",
+            "output_name": "html_file"
+          },
+          {
+            "id": "c0000022",
+            "name": "FastQC on collection 1: RawData",
+            "output_name": "text_file"
+          }
+        ],
+        "produces_entry_points": false
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/histories/h0000/contents",
+      "query": {
+        "keys": "id,annotation"
+      },
+      "json": {
+        "items": [
+          {
+            "history_content_type": "dataset",
+            "id": "d0000020"
+          },
+          {
+            "history_content_type": "dataset",
+            "id": "d0000021"
+          }
+        ],
+        "annotation": "AI assistant: Check read quality before trimming"
+      },
+      "status": 200,
+      "headers": {},
+      "body": [
+        {
+          "id": "d0000020",
+          "annotation": "AI assistant: Check read quality before trimming"
+        },
+        {
+          "id": "d0000021",
+          "annotation": "AI assistant: Check read quality before trimming"
+        }
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/histories/h0000/contents/dataset_collections/c0000021",
+      "query": {},
+      "json": {
+        "annotation": "AI assistant: Check read quality before trimming"
+      },
+      "status": 200,
+      "headers": {},
+      "body": {}
+    },
+    {
+      "method": "PUT",
+      "path": "/api/histories/h0000/contents/dataset_collections/c0000022",
+      "query": {},
+      "json": {
+        "annotation": "AI assistant: Check read quality before trimming"
+      },
+      "status": 200,
+      "headers": {},
+      "body": {}
+    }
+  ]
+}

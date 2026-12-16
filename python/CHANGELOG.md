@@ -63,6 +63,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `{forward, reverse}` for `paired`. Galaxy copies the datasets into the collection and the
   originals stay as they are. An element the collection type cannot take, a missing or
   repeated name, or more than 500 elements is refused before anything is sent.
+- `run_tool` and `create_history` take an optional `purpose`: why the run was submitted, or
+  what the history is for, saved as an annotation so the reason stays next to the result in
+  Galaxy. A run's purpose goes on the output datasets, in one batch update, and collections
+  Galaxy's reply lists; a collection's counts only when Galaxy keeps it, which it does from
+  27.0. A history's is written straight after it is made, which works on any Galaxy. The
+  annotation is prefixed `AI assistant: `. Leading and trailing whitespace is trimmed, and a
+  blank purpose counts as none. One with a line break or other control character, or over 300
+  characters for a run or 1000 for a history, is refused before anything is sent. The message
+  gives how many outputs kept the purpose, or whether the history did; a purpose that is not
+  saved never fails the run or the creation.
 - `import_workflow` imports a workflow from its definition: a `.ga` or Format2 dict, the
   same as a JSON object string, or Format2 YAML text. It posts to `POST /api/workflows`,
   with `fill_defaults` (default false) passed through, and answers with `missing_tools`:

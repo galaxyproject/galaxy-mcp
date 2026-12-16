@@ -309,6 +309,7 @@ const EXIT_CODES: Record<string, number> = {
   "update_page/section_heading_indented": 64,
   "update_page/content_and_a_section": 64,
   "update_page/page_changed_since_read": 64,
+  "run_tool/purpose_over_300_characters": 64,
   // EX_NOINPUT 66 -- not_found: a 404, or an id nothing answers to
   "cancel_workflow_invocation/not_found": 66,
   "create_collection/dataset_not_found": 66,
