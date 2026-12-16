@@ -146,6 +146,8 @@ Each tool has the Python server's three tags: a family (`connection`, `user`, `h
 filters as `includeTags`, `excludeTags` and `excludeTools`.
 
 A name no tool has stops the server at startup, so a misspelling does not leave the tool shown.
+The Python server checks this list against its own tools, so `show_histories`, `show_history` and
+`show_datasets`, which only this server has, stop it at startup.
 With the cards on, so does hiding a tool a shown card calls, such as `get_history_contents` for
 `show_history`: hide the card too, or leave the tool shown. Without the cards any tool can be
 hidden. An embedder can call `checkToolFilter` to make the same check before serving.

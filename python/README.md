@@ -229,7 +229,7 @@ export GALAXY_MCP_INCLUDE_TAGS="core,histories"   # show only tools carrying one
 export GALAXY_MCP_EXCLUDE_TAGS="write"            # then drop any tool carrying one of these
 ```
 
-To hide single tools, list them by name in `GALAXY_MCP_EXCLUDE_TOOLS`, for example `list_history_ids,get_tool_panel`. It applies after the tag filters, and a name the server has no tool for stops it at startup.
+To hide single tools, list them by name in `GALAXY_MCP_EXCLUDE_TOOLS`, for example `list_history_ids,get_tool_panel`. It applies after the tag filters, and a name the server has no tool for stops it at startup. The TypeScript server checks this list against its own tools, so `connect`, which only this server has, stops it at startup.
 
 For a leaner catalog, set only `GALAXY_MCP_EXCLUDE_TAGS=pages` and `GALAXY_MCP_EXCLUDE_TOOLS=get_tool_panel,list_history_ids,get_iwc_workflows`. This hides Galaxy Pages, tool-panel browsing, and two listings already covered: `get_histories` returns history ids, and `search_iwc_workflows` finds IWC workflows.
 
