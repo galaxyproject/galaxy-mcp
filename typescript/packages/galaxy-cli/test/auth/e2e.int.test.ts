@@ -366,6 +366,25 @@ describe("auth, end to end", () => {
     expect(galaxy.requestsTo("/api/users/current")).toHaveLength(lookups);
   }, 30_000);
 
+  test("a device login to a Galaxy that is down exits 69 with the server's message, not a key hint", async ({
+    galaxy,
+    run,
+  }) => {
+    galaxy.setMetadataMode("unavailable");
+    galaxy.setVersionOverride({ status: 503, body: '{"err_msg":"Switched off until 07:00."}' });
+    const down = await run(["auth", "login", "--host", galaxy.baseUrl]);
+    expect(down.exitCode, down.stderr).toBe(69);
+    expect(down.stderr).toContain("The server said: Switched off until 07:00.");
+    expect(down.stderr).not.toMatch(/--with-token|OAuth metadata/);
+
+    // Only the metadata path fails: a key is a way past that.
+    galaxy.setVersionOverride(null);
+    const up = await run(["auth", "login", "--host", galaxy.baseUrl]);
+    expect(up.exitCode, up.stderr).toBe(69);
+    expect(up.stderr).toContain("answered 503 when asked for its OAuth metadata");
+    expect(up.stderr).toContain("--with-token");
+  }, 30_000);
+
   describe("login --with-token", () => {
     test("stores an API key read from stdin", async ({ galaxy, run, home, transcript }) => {
       const token = galaxy.issueToken({ accessToken: CANARY });

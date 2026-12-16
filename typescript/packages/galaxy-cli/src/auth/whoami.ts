@@ -10,7 +10,7 @@ import { USER_AGENT } from "./user-agent";
 type FetchImpl = typeof fetch;
 
 /** For each request `whoami` makes: a Galaxy or proxy that accepts the connection and stalls must not hang a script. */
-const REQUEST_TIMEOUT_MS = 15_000;
+export const REQUEST_TIMEOUT_MS = 15_000;
 
 /**
  * Check, with no credentials at all, that `baseUrl` is a Galaxy's API before any token is
