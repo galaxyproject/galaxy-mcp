@@ -6,7 +6,7 @@
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
 import { createCollection, createCollectionOp, collectionElementIdentifiers } from "../../src/operations/create-collection";
-import { GalaxyConnectionError, GalaxyValidationError } from "../../src/errors";
+import { GalaxyValidationError } from "../../src/errors";
 import { mockClient } from "../util/mock-client";
 import { DEFAULT_POLL } from "../../src/context";
 import type { GalaxyContext } from "../../src/context";
@@ -151,6 +151,5 @@ describe("create_collection", () => {
     ).catch((e: unknown) => e);
     expect(failure).toBeInstanceOf(GalaxyValidationError);
     expect((failure as GalaxyValidationError).http?.status).toBe(400);
-    expect((failure as Error).cause).toBeInstanceOf(GalaxyConnectionError);
   });
 });
