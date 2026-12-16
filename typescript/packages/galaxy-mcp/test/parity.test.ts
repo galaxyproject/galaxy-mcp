@@ -385,7 +385,7 @@ describe("the ratchet on unreviewed gaps", () => {
  * differences for the same reason an unopened box has no broken plates in it.
  */
 describe("the coverage ratchet on golden cases", () => {
-  const FENCED = ["connect", "download_dataset", "upload_file", "upload_file_from_url"];
+  const FENCED = ["connect", "download_dataset", "upload_file_from_url"];
   let counts: Map<string, number>;
   let served: string[];
 

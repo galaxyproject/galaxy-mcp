@@ -77,6 +77,10 @@ describe("choosing a Galaxy for a call", () => {
     expect(shownUrl(given)).toBe(shown);
   });
 
+  it.each(contract.urls.cases)("shows $given as $shown through the context it configures", ({ given, shown }) => {
+    expect(shownUrl(createGalaxyContext({ baseUrl: given, apiKey: "k" }).baseUrl!)).toBe(shown);
+  });
+
   it("takes a Galaxy's host or an alias as a name, as the contract lists them", () => {
     expect(contract.names.usable.filter((name) => !isUsableName(name))).toEqual([]);
     expect(contract.names.unusable.filter(isUsableName)).toEqual([]);

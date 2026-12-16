@@ -4738,6 +4738,7 @@ def fail(
 def failure_cases(add: AddFailure) -> None:
     http_failure_cases(add)
     more_http_failure_cases(add)
+    upload_failure_cases(add)
     run_failure_cases(add)
     iwc_failure_cases(add)
     refusal_cases(add)
@@ -5397,6 +5398,35 @@ def more_http_failure_cases(add: AddFailure) -> None:
             )
         ],
     )
+
+
+def upload_failure_cases(add: AddFailure) -> None:
+    """An upload with no history named, whose history lookup Galaxy refuses.
+
+    The lookup comes before any bytes go up, so nothing past it is reached and the path only
+    has to exist: /etc/hosts does on every machine these run on.
+    """
+    for name, status, body, note in [
+        (
+            "history_lookup_unauthorized",
+            401,
+            DENIED,
+            "the upload wrapper's own hint for a rejected key",
+        ),
+        (
+            "history_lookup_server_error",
+            500,
+            BROKEN,
+            "no hint, since the upload wrapper has one only for 401 and 403",
+        ),
+    ]:
+        add(
+            "upload_file",
+            name,
+            note,
+            {"path": "/etc/hosts"},
+            [fail("/api/histories/most_recently_used", status, body)],
+        )
 
 
 def run_failure_cases(add: AddFailure) -> None:

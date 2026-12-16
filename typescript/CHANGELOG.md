@@ -33,6 +33,17 @@ and a blank purpose counts as none. One with a line break or other control chara
 sent. The message gives how many outputs kept the purpose, or whether the history did; a
 purpose that is not saved never fails the run or the creation.
 
+### Uploads go to a history that takes them, and requests ignore a query on the Galaxy URL
+
+`upload_file` without a `historyId` picks the most recently used history before sending the file,
+as the Python server does. Before, it sent every byte and Galaxy's fetch API then refused the
+missing history. An account with no history, or whose most recent history is archived, is refused
+with nothing sent.
+
+The client and `upload_file`'s tus upload drop a query, fragment or trailing slashes from the
+configured Galaxy URL before adding a path; with them, every request reached the wrong path.
+`get_server_info` reports the URL without its query or fragment, which can carry a secret.
+
 ### galaxy-mcp can serve several Galaxies
 
 `buildServer` takes one Galaxy context as before, or several under names. Over several, every

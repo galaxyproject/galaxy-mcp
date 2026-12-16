@@ -665,6 +665,33 @@ def _refuse_error_body(action: str, payload: Any) -> None:
         )
 
 
+def _upload_history(gi: Any) -> str:
+    """The user's most recently used history, for an upload that names none.
+
+    Galaxy's fetch API needs a history, so it is picked before any bytes go up. Galaxy
+    answers 404 when the account has none, and can return an archived one, which takes
+    no new datasets.
+    """
+    try:
+        recent = gi.histories.get_most_recently_used_history()
+    except Exception as e:
+        if _http_status(e) != 404:
+            raise
+        recent = None
+    if not recent:
+        raise ValueError(
+            "This account has no history to upload into. Create one with "
+            "create_history, or pass history_id. Nothing was uploaded."
+        )
+    if recent.get("archived"):
+        raise ValueError(
+            f"The most recently used history, '{recent.get('name')}', is archived and takes "
+            "no new datasets. Pass history_id, or create one with create_history. "
+            "Nothing was uploaded."
+        )
+    return recent["id"]
+
+
 def _http_status(error: Exception) -> Any:
     """The HTTP status a failure carries: an int, None when there is none, or
     `_NO_STATUS_FIELD` when the failure says nothing either way.
@@ -4626,8 +4653,8 @@ def upload_file(path: str, history_id: str | None = None) -> GalaxyResult:
               - Alignments: .bam, .sam, .cram
               - Annotations: .bed, .gff, .gtf, .vcf
               - Tabular: .csv, .tsv, .txt
-        history_id: Target history ID. If None, uses the most recent history.
-                    Recommend always specifying for clarity.
+        history_id: Target history ID. If None, the most recently used history, picked
+                    before the file is sent. Recommend always specifying for clarity.
 
     Returns:
         GalaxyResult with:
@@ -4669,12 +4696,13 @@ def upload_file(path: str, history_id: str | None = None) -> GalaxyResult:
                 "Check that the file exists and you have read permissions."
             )
 
+        if history_id is None:
+            history_id = _upload_history(gi)
         if gi.config.get_version()["version_major"] >= "22.01":
             # Our own tus upload rather than bioblend's: tusclient follows redirects with the
             # key attached and dials whatever host Galaxy's Location names.
             session_id = upload_via_tus(gi.base_url, gi.key, path)
-            # BioBlend accepts None for history_id and uses the most recently used history
-            result = gi.tools.post_to_fetch(path, history_id, session_id)  # type: ignore[arg-type]
+            result = gi.tools.post_to_fetch(path, history_id, session_id)
         else:
             # Pre-tus Galaxy: bioblend's multipart POST, which does not follow redirects.
             result = gi.tools.upload_file(path, history_id=history_id)  # type: ignore[arg-type]
