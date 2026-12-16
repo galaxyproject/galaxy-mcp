@@ -5,10 +5,10 @@
     "content": [
       {
         "type": "text",
-        "text": "Error calling tool 'run_tool': purpose must be one paragraph of 1 to 300 characters, without line breaks. Nothing was sent to Galaxy."
+        "text": "Error calling tool 'run_tool': purpose must be one paragraph of 1 to 300 characters, without line breaks or control characters. Nothing was sent to Galaxy."
       }
     ],
     "isError": true
   },
-  "sentence": "purpose must be one paragraph of 1 to 300 characters, without line breaks. Nothing was sent to Galaxy."
+  "sentence": "purpose must be one paragraph of 1 to 300 characters, without line breaks or control characters. Nothing was sent to Galaxy."
 }

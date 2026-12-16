@@ -35,7 +35,8 @@ describe("purposeNote", () => {
   it.each(notOneParagraph)("refuses %j", (purpose) => {
     expect(() => purposeNote(purpose, 300)).toThrow(
       new GalaxyValidationError(
-        "purpose must be one paragraph of 1 to 300 characters, without line breaks. " + "Nothing was sent to Galaxy.",
+        "purpose must be one paragraph of 1 to 300 characters, without line breaks or " +
+          "control characters. Nothing was sent to Galaxy.",
       ),
     );
   });

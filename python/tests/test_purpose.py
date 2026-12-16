@@ -114,14 +114,14 @@ class TestRunToolPurpose:
         assert "urpose" not in result.message
 
     @pytest.mark.parametrize(
-        "purpose", ["two\nlines", "two\u2028lines", "two\u2029paragraphs", "x" * 301]
+        "purpose", ["two\nlines", "tab\there", "two\u2028lines", "two\u2029paragraphs", "x" * 301]
     )
     def test_refuses_a_purpose_that_is_not_one_short_paragraph(self, mock_galaxy_instance, purpose):
         with _connected(mock_galaxy_instance), pytest.raises(ValueError) as err:
             run_tool_fn("h1", "fastqc", {}, purpose=purpose)
         assert str(err.value) == (
-            "purpose must be one paragraph of 1 to 300 characters, without line breaks. "
-            "Nothing was sent to Galaxy."
+            "purpose must be one paragraph of 1 to 300 characters, without line breaks or "
+            "control characters. Nothing was sent to Galaxy."
         )
         mock_galaxy_instance.tools.run_tool.assert_not_called()
 

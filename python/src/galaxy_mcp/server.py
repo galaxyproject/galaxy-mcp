@@ -2525,7 +2525,7 @@ def _purpose_note(purpose: str | None, max_chars: int) -> str | None:
     if len(text) > max_chars or _CONTROL_CHARACTER.search(text):
         raise ValueError(
             f"purpose must be one paragraph of 1 to {max_chars} characters, without line "
-            "breaks. Nothing was sent to Galaxy."
+            "breaks or control characters. Nothing was sent to Galaxy."
         )
     return PURPOSE_NOTE_PREFIX + text
 

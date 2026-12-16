@@ -23,8 +23,8 @@ export function purposeNote(purpose: string | null | undefined, maxChars: number
   // Code points, as Python's len counts them.
   if ([...text].length > maxChars || CONTROL_CHARACTER.test(text)) {
     throw new GalaxyValidationError(
-      `purpose must be one paragraph of 1 to ${maxChars} characters, without line breaks. ` +
-        "Nothing was sent to Galaxy.",
+      `purpose must be one paragraph of 1 to ${maxChars} characters, without line breaks or ` +
+        "control characters. Nothing was sent to Galaxy.",
     );
   }
   return PURPOSE_NOTE_PREFIX + text;
