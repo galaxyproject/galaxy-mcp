@@ -13,7 +13,8 @@ When a Galaxy, or a proxy in front of it, answers the `/api/version` check with 
 to say the address does not look like a Galaxy API. They add the `err_msg` from the reply, if it has
 one, as `The server said: …`, and so does `gxy doctor`. That login now exits 69 (try again later)
 instead of 76. `auth status` still exits 1, and `--json` still gives `status` as `error`, with the new
-text in `error`. No token is sent, as before.
+text in `error`. No token is sent, as before. `gxy doctor` no longer blames an ignored proxy when the
+Galaxy answers its login check with a 5xx or a 429.
 
 ### galaxy-mcp can serve several Galaxies
 

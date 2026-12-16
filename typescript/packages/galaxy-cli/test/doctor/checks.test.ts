@@ -598,6 +598,14 @@ describe("Login", () => {
     expect(r.summary).toContain("did not accept");
     expect(r.fix).toContain(fix);
   });
+  it("blames an ignored proxy when the user lookup gets no answer, and not when Galaxy answers with a 5xx", async () => {
+    const lookup = (answer: () => Response): typeof fetch => async (input) => (String(input instanceof Request ? input.url : input).endsWith("/api/version") ? versionResponse() : answer());
+    const env = { HTTPS_PROXY: "http://proxy.example:3128" };
+    const down = await go({ env, fetch: lookup(() => Response.json({ err_msg: "Switched off" }, { status: 503 })) });
+    expect(down.r).toMatchObject({ status: "fail", summary: `${HOST} answered HTTP 503. The server said: Switched off`, fix: expect.stringMatching(/^Try again/) });
+    const silent = await go({ env, fetch: lookup(() => { throw refused(); }) });
+    expect(silent.r.fix).toContain("HTTPS_PROXY is set");
+  });
   it("fails when the user lookup never answers, inside its limit", async () => {
     const answer = galaxyFetch({ users: { "tok-aaaaaaaa": "ann" } });
     const { r } = await go({ timeouts: { requestMs: 60 }, fetch: (input, init) => (String(input instanceof Request ? input.url : input).endsWith("/api/users/current") ? hang() : answer(input, init)) });
