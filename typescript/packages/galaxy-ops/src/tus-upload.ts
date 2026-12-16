@@ -10,6 +10,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { basename } from "node:path";
 import { DefaultHttpStack, DetailedError, Upload, type HttpRequest, type HttpStack } from "tus-js-client";
+import { UPLOAD_ROUTE, uploadPathIn } from "./upload-route";
 import {
   GalaxyConnectionError,
   GalaxyError,
@@ -24,29 +25,6 @@ export interface TusUploadOptions {
   apiKey: string;
   path: string;
   signal?: AbortSignal;
-}
-
-const UPLOAD_ROUTE = "/api/upload/resumable_upload";
-
-/**
- * The upload's path and query, if `location` names an upload under `prefix`; else undefined.
- *
- * Decided on the raw string, before any URL parser has had the chance to collapse a `..` or
- * a `%2e%2e` into a path that looks fine. Strict on purpose: Galaxy's upload ids are one plain
- * segment, so anything that needs dots, slashes, escapes or backslashes to spell is refused.
- * The fragment is dropped (it is never sent anyway); the query is kept, since it belongs to
- * the upload and goes to the configured origin with everything else.
- */
-export function uploadPathIn(location: string, prefix: string): string | undefined {
-  const noFragment = location.split("#")[0]!;
-  const authority = /^(?:[A-Za-z][A-Za-z0-9+.-]*:)?\/\/[^/?#\\]*/.exec(noFragment);
-  const rest = authority ? noFragment.slice(authority[0].length) : noFragment;
-  const q = rest.indexOf("?");
-  const path = q === -1 ? rest : rest.slice(0, q);
-  const query = q === -1 ? "" : rest.slice(q);
-  if (!path.startsWith(prefix)) return undefined;
-  if (!/^[A-Za-z0-9_-]+$/.test(path.slice(prefix.length))) return undefined;
-  return path + query;
 }
 
 /**
