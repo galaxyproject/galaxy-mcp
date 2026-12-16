@@ -50,8 +50,8 @@ def run() -> None:
     from .http_security import HTTPStartupError
 
     selected = (args.transport or os.environ.get("GALAXY_MCP_TRANSPORT") or "stdio").lower()
-    if selected in {"streamable-http", "sse"}:
-        try:
+    try:
+        if selected in {"streamable-http", "sse"}:
             server.run_http_server(
                 host=args.host,
                 port=args.port,
@@ -59,11 +59,11 @@ def run() -> None:
                 path=args.path,
                 allow_unauthenticated=args.allow_unauthenticated,
             )
-        except HTTPStartupError as exc:
-            parser.error(str(exc))
-    else:
-        # Named, so FastMCP's own settings can't turn this launch into a listener.
-        server.mcp.run(transport="stdio")
+        else:
+            # Named, so FastMCP's own settings can't turn this launch into a listener.
+            server.mcp.run(transport="stdio")
+    except (HTTPStartupError, server.ExcludedToolsError) as exc:
+        parser.error(str(exc))
 
 
 if __name__ == "__main__":
