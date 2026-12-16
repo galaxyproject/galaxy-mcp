@@ -1,0 +1,11 @@
+{
+  "data": {
+    "done": true,
+    "datasets": [],
+    "missing": []
+  },
+  "success": true,
+  "message": "No dataset in this history is processing.",
+  "count": null,
+  "pagination": null
+}

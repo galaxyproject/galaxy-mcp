@@ -32,6 +32,7 @@ Regenerate with ``uv run python -m tests.envelope_fixtures``;
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Callable
 from contextlib import ExitStack
@@ -98,6 +99,7 @@ from .test_helpers import (
     search_tools_fn,
     update_history_fn,
     update_page_fn,
+    wait_for_datasets_fn,
 )
 
 FIXTURE_ROOT = Path(__file__).resolve().parents[2] / "contract" / "envelopes"
@@ -2292,6 +2294,7 @@ def single_record_cases(add: AddCase) -> None:
     tool_input_template_cases(add)
     workflow_details_cases(add)
     job_details_cases(add)
+    wait_for_datasets_cases(add)
     job_logs_cases(add)
 
 
@@ -4720,6 +4723,79 @@ NO_STEP_ID = (
 NO_SUCH_TOOL = '{"err_msg": "Could not find tool with id \'nope\'.", "err_code": 404001}'
 
 
+WAIT_HISTORY = "2d2d2d2d2d2d2d2d"
+
+
+def wait_for_datasets_cases(add: AddCase) -> None:
+    """One read each: a second would leave the time of the case to the clock."""
+
+    def contents(*states: str) -> list[dict[str, Any]]:
+        rows = [
+            {"id": f"d000000{hid}", "hid": hid, "name": f"reads_{hid}.fastq", "state": state}
+            for hid, state in enumerate(states, 1)
+        ]
+        return [route(f"/api/histories/{WAIT_HISTORY}/contents", rows)]
+
+    named = ["d0000001", "d0000002", "d0000003"]
+    add(
+        "wait_for_datasets",
+        "ready",
+        "every named dataset is ok",
+        {"history_id": WAIT_HISTORY, "dataset_ids": named},
+        lambda: asyncio.run(wait_for_datasets_fn(WAIT_HISTORY, named)),
+        contents("ok", "ok", "ok"),
+    )
+    add(
+        "wait_for_datasets",
+        "still_processing",
+        "time ran out with one dataset running and one not in the history",
+        {"history_id": WAIT_HISTORY, "dataset_ids": named, "timeout_seconds": 1},
+        lambda: asyncio.run(wait_for_datasets_fn(WAIT_HISTORY, named, timeout_seconds=1)),
+        contents("ok", "running"),
+    )
+    add(
+        "wait_for_datasets",
+        "finished_with_a_failure",
+        "nothing is processing, but one dataset is in error and one is not in the history",
+        {"history_id": WAIT_HISTORY, "dataset_ids": named},
+        lambda: asyncio.run(wait_for_datasets_fn(WAIT_HISTORY, named)),
+        contents("ok", "error"),
+    )
+    add(
+        "wait_for_datasets",
+        "nothing_processing",
+        "no ids given, and nothing in the history is processing",
+        {"history_id": WAIT_HISTORY},
+        lambda: asyncio.run(wait_for_datasets_fn(WAIT_HISTORY)),
+        contents(),
+    )
+
+
+def wait_for_datasets_failure_cases(add: AddFailure) -> None:
+    contents = f"/api/histories/{WAIT_HISTORY}/contents"
+    add(
+        "wait_for_datasets",
+        "no_such_history",
+        "Galaxy has no history under the id",
+        {"history_id": WAIT_HISTORY},
+        [fail(contents, 404, '{"err_msg": "History not found", "err_code": 404001}')],
+    )
+    add(
+        "wait_for_datasets",
+        "id_not_decodable",
+        "Galaxy cannot decode a named id, such as a history item number",
+        {"history_id": WAIT_HISTORY, "dataset_ids": ["3"]},
+        [fail(contents, 400, '{"err_msg": "Malformed id", "err_code": 400009}')],
+    )
+    add(
+        "wait_for_datasets",
+        "name_for_an_id",
+        "a dataset's name where its id belongs, refused before anything is sent",
+        {"history_id": WAIT_HISTORY, "dataset_ids": ["reads.fastq"]},
+        [],
+    )
+
+
 def fail(
     path: str,
     status: int,
@@ -4742,6 +4818,7 @@ def failure_cases(add: AddFailure) -> None:
     run_failure_cases(add)
     iwc_failure_cases(add)
     refusal_cases(add)
+    wait_for_datasets_failure_cases(add)
     argument_refusal_cases(add)
     order_of_refusal_cases(add)
 

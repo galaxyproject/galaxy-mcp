@@ -1,0 +1,30 @@
+{
+  "data": {
+    "done": true,
+    "datasets": [
+      {
+        "id": "d0000001",
+        "hid": 1,
+        "name": "reads_1.fastq",
+        "state": "ok"
+      },
+      {
+        "id": "d0000002",
+        "hid": 2,
+        "name": "reads_2.fastq",
+        "state": "ok"
+      },
+      {
+        "id": "d0000003",
+        "hid": 3,
+        "name": "reads_3.fastq",
+        "state": "ok"
+      }
+    ],
+    "missing": []
+  },
+  "success": true,
+  "message": "3 of 3 datasets are ready.",
+  "count": null,
+  "pagination": null
+}
