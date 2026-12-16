@@ -132,6 +132,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `upload_file` is no longer listed over HTTP, where it was always refused: its path names a
+  file on the server, not the caller's. Use `start_file_upload` for such a file.
+  `GALAXY_MCP_ALLOW_LOCAL_FILES=1` lists it again.
+
 - `search_tools_by_name` returns what Galaxy's own search index (`GET /api/tools?q=`,
   which also reads help text and EDAM terms) finds for the query, in Galaxy's order, so a
   phrase describing the task finds tools too. Each tool is one row, its newest installed

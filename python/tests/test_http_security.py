@@ -208,11 +208,12 @@ class TestLocalFileTools:
         assert result.success
 
 
-def test_upload_blocked_over_a_real_http_request(monkeypatch):
-    """End to end: the guard has to recognise a genuine streamable-http tool call."""
+def test_upload_file_hidden_over_a_real_http_request(monkeypatch):
+    """End to end: the guard has to recognise a genuine streamable-http request."""
     monkeypatch.delenv("GALAXY_MCP_ALLOW_LOCAL_FILES", raising=False)
     gi = MagicMock()
     headers = {"accept": "application/json, text/event-stream"}
+    listing = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
 
     with (
         patch.object(server, "auth_provider", None),
@@ -221,6 +222,7 @@ def test_upload_blocked_over_a_real_http_request(monkeypatch):
     ):
         app = server.mcp.http_app(path="/mcp", json_response=True, stateless_http=True)
         with TestClient(app, base_url="http://localhost:8000") as client:
+            listed = client.post("/mcp", headers=headers, json=listing).json()
             response = client.post(
                 "/mcp",
                 headers=headers,
@@ -238,7 +240,10 @@ def test_upload_blocked_over_a_real_http_request(monkeypatch):
     assert response.status_code == 200
     body = response.json()
     assert body["result"]["isError"] is True
-    assert "disabled over HTTP" in body["result"]["content"][0]["text"]
+    assert "not available" in body["result"]["content"][0]["text"]
+    names = {tool["name"] for tool in listed["result"]["tools"]}
+    assert "upload_file" not in names
+    assert "start_file_upload" in names
     gi.tools.upload_file.assert_not_called()
 
 
