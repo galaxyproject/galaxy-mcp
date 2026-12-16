@@ -6,6 +6,15 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `gxy` says when a Galaxy is down, and shows the server's message
+
+When a Galaxy, or a proxy in front of it, answers the `/api/version` check with 5xx,
+`gxy auth status` and `gxy auth login --with-token` say it may be down or restarting, where they used
+to say the address does not look like a Galaxy API. They add the `err_msg` from the reply, if it has
+one, as `The server said: …`, and so does `gxy doctor`. That login now exits 69 (try again later)
+instead of 76. `auth status` still exits 1, and `--json` still gives `status` as `error`, with the new
+text in `error`. No token is sent, as before.
+
 ### galaxy-mcp can serve several Galaxies
 
 `buildServer` takes one Galaxy context as before, or several under names. Over several, every

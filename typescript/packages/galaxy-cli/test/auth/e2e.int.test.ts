@@ -345,6 +345,27 @@ describe("auth, end to end", () => {
     }
   }, 30_000);
 
+  test("auth status says a Galaxy is down, and --json calls it an error, not an invalid login", async ({
+    galaxy,
+    run,
+  }) => {
+    const login = await run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
+      input: `${galaxy.issueToken()}\n`,
+    });
+    expect(login.exitCode, login.stderr).toBe(0);
+    const lookups = galaxy.requestsTo("/api/users/current").length;
+    galaxy.setVersionOverride({ status: 503, body: '{"err_msg":"Switched off until 07:00."}' });
+
+    const said = `${galaxy.baseUrl} answered HTTP 503. It may be down or restarting; try again later. No token was sent. The server said: Switched off until 07:00.`;
+    const status = await run(["auth", "status"]);
+    expect(status.exitCode).toBe(1);
+    expect(status.stderr).toContain(`✗ ${said}`);
+    const json = await run(["auth", "status", "--json"]);
+    expect(json.exitCode).toBe(0);
+    expect(JSON.parse(json.stdout)).toMatchObject([{ status: "error", error: said }]);
+    expect(galaxy.requestsTo("/api/users/current")).toHaveLength(lookups);
+  }, 30_000);
+
   describe("login --with-token", () => {
     test("stores an API key read from stdin", async ({ galaxy, run, home, transcript }) => {
       const token = galaxy.issueToken({ accessToken: CANARY });
@@ -375,6 +396,27 @@ describe("auth, end to end", () => {
       await expect(readFile(join(configDir, "hosts.yml"), "utf8")).rejects.toMatchObject({
         code: "ENOENT",
       });
+    }, 30_000);
+
+    test("exits 69 with the server's message when Galaxy is down, sending and storing nothing", async ({
+      galaxy,
+      run,
+      home,
+      transcript,
+    }) => {
+      const token = galaxy.issueToken({ accessToken: CANARY });
+      galaxy.setVersionOverride({ status: 503, body: '{"err_msg":"Switched off until 07:00."}' });
+      const login = await run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
+        input: `${token}\n`,
+        // A proxy that is ignored did not cause an answer, so it is not blamed for one.
+        env: { HTTPS_PROXY: "http://proxy.example:3128" },
+      });
+      expect(login.exitCode, login.stderr).toBe(69);
+      expect(login.stderr).toContain("answered HTTP 503");
+      expect(login.stderr).toContain("The server said: Switched off until 07:00.");
+      expect(login.stderr).not.toMatch(/does not look like|Check the address|HTTPS_PROXY/);
+      expect(galaxy.requestsTo("/api/users/current")).toHaveLength(0);
+      await expectTokenOnlyWhereAllowed(token, { home, files: [], galaxy, transcript });
     }, 30_000);
 
     test("refuses an admin key, storing nothing, when there is no keyring to keep it in", async ({

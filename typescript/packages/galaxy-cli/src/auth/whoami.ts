@@ -1,6 +1,8 @@
 import { createGalaxyContext, getUser } from "@galaxyproject/galaxy-ops";
 import { untilAborted } from "./abort";
-import { describeNetworkError, markAnswered } from "./network";
+import { Scrubber } from "./debug";
+import { describeNetworkError, markAnswered, serverSaid } from "./network";
+import { sanitize } from "./sanitize";
 import { withSlowNotice } from "./slow-request";
 import { AuthError, type BaseUrl, type RequestHooks, type WhoAmI } from "./types";
 import { USER_AGENT } from "./user-agent";
@@ -17,7 +19,8 @@ const REQUEST_TIMEOUT_MS = 15_000;
  * it to whatever answers. Redirects are never followed; the `Location` is offered as a fix.
  *
  * `/api/version` is the question because Galaxy answers it to anyone, with JSON that carries
- * `version_major`. A 200 alone proves nothing: a login page is a 200 too.
+ * `version_major`. A 200 alone proves nothing: a login page is a 200 too. A 5xx says nothing about
+ * the address: the Galaxy, or the proxy in front of it, is down, so that is a `network` error.
  */
 export async function probeGalaxy(
   baseUrl: BaseUrl,
@@ -51,14 +54,25 @@ export async function probeGalaxy(
         (where ? ` Did you mean the address it points to: ${stripToApiBase(where, baseUrl)}?` : ""),
     );
   }
-  // Both halves count: an error page can be JSON, and a login page can be a 200.
-  let version: unknown;
+  let body: { version_major?: unknown } | null | undefined;
   try {
-    version = ((await res.json()) as { version_major?: unknown }).version_major;
+    body = (await res.json()) as typeof body;
   } catch {
-    version = undefined;
+    body = undefined;
   }
-  if (!res.ok || typeof version !== "string") {
+  if (res.status >= 500) {
+    const said = serverSaid(body);
+    throw markAnswered(
+      new AuthError(
+        "network",
+        `${baseUrl} answered HTTP ${res.status}. It may be down or restarting; try again later. No token was sent.` +
+          (said ? ` ${said}` : ""),
+      ),
+      res.status,
+    );
+  }
+  // Both halves count: an error page can be JSON, and a login page can be a 200.
+  if (!res.ok || typeof body?.version_major !== "string") {
     throw new AuthError(
       "protocol",
       `${baseUrl} does not look like a Galaxy API (GET /api/version gave HTTP ${res.status} without a Galaxy version). ` +
@@ -175,7 +189,7 @@ export function createWhoami(
       user = await getUser({}, ctx);
     } catch (e) {
       if (signal?.aborted) throw signal.reason ?? e;
-      throw mapFailure(e, baseUrl);
+      throw mapFailure(e, baseUrl, token);
     }
     const u = user as { id?: unknown; username?: unknown; email?: unknown; is_admin?: unknown };
     const name =
@@ -194,8 +208,31 @@ export function createWhoami(
   };
 }
 
-function mapFailure(e: unknown, baseUrl: string): AuthError {
-  const err = e as { kind?: string; status?: number; http?: { status: number | null } };
+/**
+ * `serverSaid` for the reply to the user lookup, unless it repeats the token that was sent. Checked
+ * once decoded and cleaned, which can put a token back together, and before spaces and the cap can
+ * break one up.
+ */
+function replySaid(bodyText: string | undefined, token: string): string | undefined {
+  let body: { err_msg?: unknown } | null | undefined;
+  try {
+    body = JSON.parse(bodyText ?? "") as typeof body;
+  } catch {
+    return undefined;
+  }
+  const scrubber = new Scrubber();
+  scrubber.add(token);
+  // Far past what `serverSaid` shows, so a token that starts there is seen whole.
+  const text = sanitize(String(body?.err_msg).slice(0, 10_000)).replace(/\s+/g, "");
+  return scrubber.mask(text) === text ? serverSaid(body) : undefined;
+}
+
+function mapFailure(e: unknown, baseUrl: string, token: string): AuthError {
+  const err = e as {
+    kind?: string;
+    status?: number;
+    http?: { status: number | null; bodyText?: string };
+  };
   const status = err.status ?? err.http?.status;
   if ((err.kind === "connection" && status === undefined) || status === null) {
     // Names NODE_EXTRA_CA_CERTS / NODE_USE_ENV_PROXY, as the OAuth calls do.
@@ -204,11 +241,15 @@ function mapFailure(e: unknown, baseUrl: string): AuthError {
   if (typeof status === "number") {
     // The server answered, so these are `network` (retry later) without being a transport failure:
     // `markAnswered` keeps the proxy hint off them.
-    if (status >= 500)
+    if (status >= 500) {
+      const said = replySaid(err.http?.bodyText, token);
       return markAnswered(
-        new AuthError("network", `${baseUrl} answered HTTP ${status}.`, { cause: e }),
+        new AuthError("network", `${baseUrl} answered HTTP ${status}.${said ? ` ${said}` : ""}`, {
+          cause: e,
+        }),
         status,
       );
+    }
     // Not a refusal of the token: say what it is, or the person re-creates a good key for nothing.
     if (status === 429)
       return markAnswered(

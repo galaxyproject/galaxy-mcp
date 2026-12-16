@@ -210,8 +210,12 @@ before it reads stdin, asks or sends anything: pipe the key in with `--with-toke
 
 Before a key goes anywhere, `gxy` checks that the address answers as a Galaxy (`/api/version`),
 and it never follows a redirect with a key attached: a redirect is reported as a wrong address,
-with the place it points to. Plain `http://` is refused (exit 76) for any host but this machine
-(`localhost`, `127.0.0.0/8`, `::1`), because a token would cross the network in the clear.
+with the place it points to. A 5xx means the Galaxy may be down, not that the address is wrong:
+`gxy` says so, with the server's own message if it sent one, and sends no key
+(`auth login --with-token` exits 69). Device login asks for the OAuth metadata first, so there a 5xx
+exits 69 too, but without the server's message. Plain `http://` is refused (exit 76) for any host
+but this machine (`localhost`, `127.0.0.0/8`, `::1`), because a token would cross the network in the
+clear.
 
 `auth login` and `auth status` check a Galaxy with two requests (a version probe, then the user
 lookup). In `auth login` each gives up after 15 seconds; `auth status` allows each Galaxy 10 seconds
