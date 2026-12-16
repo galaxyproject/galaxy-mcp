@@ -50,6 +50,7 @@ from galaxy_mcp.version import clear_version_cache
 from .mcp_session import LiveMCPSession
 from .test_helpers import (
     cancel_workflow_invocation_fn,
+    create_collection_fn,
     create_history_fn,
     create_page_fn,
     create_user_tool_fn,
@@ -3110,12 +3111,138 @@ def job_logs_cases(add: AddCase) -> None:
 
 def mutation_cases(add: AddCase) -> None:
     history_mutation_cases(add)
+    collection_mutation_cases(add)
     run_tool_cases(add)
     invoke_workflow_cases(add)
     page_cases(add)
     user_tool_mutation_cases(add)
     invocation_mutation_cases(add)
     revision_cases(add)
+
+
+def _copied_dataset_element(index: int, identifier: str, dataset_id: str) -> dict:
+    """A collection element as Galaxy's creation reply lists it: the copy of a dataset."""
+    return {
+        "model_class": "DatasetCollectionElement",
+        "id": f"e{dataset_id[1:]}",
+        "element_index": index,
+        "element_identifier": identifier,
+        "element_type": "hda",
+        "object": {
+            "model_class": "HistoryDatasetAssociation",
+            "id": dataset_id,
+            "state": "ok",
+            "hda_ldda": "hda",
+            "history_id": "h0001",
+            "file_ext": "fastqsanger",
+            "visible": False,
+            "purged": False,
+        },
+    }
+
+
+def _pair_element(index: int, sample: str, forward: str, reverse: str) -> dict:
+    """A list:paired element as Galaxy's creation reply lists it: a paired collection."""
+    return {
+        "model_class": "DatasetCollectionElement",
+        "id": f"e{sample}",
+        "element_index": index,
+        "element_identifier": sample,
+        "element_type": "dataset_collection",
+        "object": {
+            "model_class": "DatasetCollection",
+            "id": f"dc{sample}",
+            "collection_type": "paired",
+            "populated": True,
+            "element_count": 2,
+            "elements": [
+                _copied_dataset_element(0, "forward", forward),
+                _copied_dataset_element(1, "reverse", reverse),
+            ],
+        },
+    }
+
+
+def collection_mutation_cases(add: AddCase) -> None:
+    """A collection made from datasets already in a history: one POST to its contents."""
+    created = {
+        "model_class": "HistoryDatasetCollectionAssociation",
+        "id": "c0000new",
+        "hid": 7,
+        "name": "Samples",
+        "history_id": "h0001",
+        "collection_type": "list:paired",
+        "populated_state": "ok",
+        "element_count": 2,
+        # Copies of the datasets named, as copy_elements makes them.
+        "elements": [
+            _pair_element(0, "s1", "d00000c1", "d00000c2"),
+            _pair_element(1, "s2", "d00000c3", "d00000c4"),
+        ],
+        "deleted": False,
+        "visible": True,
+    }
+    add(
+        "create_collection",
+        "list_paired",
+        "a pair per sample, nested as Galaxy builds it, and the record trimmed to what to pass on",
+        {
+            "history_id": "h0001",
+            "name": "Samples",
+            "collection_type": "list:paired",
+            "elements": [
+                {"name": "s1", "forward": "d0000001", "reverse": "d0000002"},
+                {"name": "s2", "forward": "d0000003", "reverse": "d0000004"},
+            ],
+        },
+        lambda: create_collection_fn(
+            "h0001",
+            "Samples",
+            "list:paired",
+            [
+                {"name": "s1", "forward": "d0000001", "reverse": "d0000002"},
+                {"name": "s2", "forward": "d0000003", "reverse": "d0000004"},
+            ],
+        ),
+        [
+            route(
+                "/api/histories/h0001/contents",
+                created,
+                method="POST",
+                json_body={"type": "dataset_collection", "copy_elements": True},
+            )
+        ],
+    )
+    add(
+        "create_collection",
+        "list",
+        "a flat list, one dataset per element",
+        {
+            "history_id": "h0001",
+            "name": "Reads",
+            "collection_type": "list",
+            "elements": [{"name": "s1", "dataset": "d0000001"}],
+        },
+        lambda: create_collection_fn(
+            "h0001", "Reads", "list", [{"name": "s1", "dataset": "d0000001"}]
+        ),
+        [
+            route(
+                "/api/histories/h0001/contents",
+                {
+                    **created,
+                    "id": "c0000002",
+                    "hid": 8,
+                    "name": "Reads",
+                    "collection_type": "list",
+                    "element_count": 1,
+                    "elements": [_copied_dataset_element(0, "s1", "d00000c5")],
+                },
+                method="POST",
+                json_body={"type": "dataset_collection", "copy_elements": True},
+            )
+        ],
+    )
 
 
 def history_mutation_cases(add: AddCase) -> None:
@@ -4547,6 +4674,8 @@ def biocontainer_cases(add: AddCase) -> None:
 # One error body, spelled the way Galaxy spells one: MessageExceptionModel is
 # {err_msg, err_code} and nothing else.
 DENIED = '{"err_msg": "History is not accessible by user", "err_code": 403002}'
+# What a write to another user's history says (managers/secured.py, the ownership check).
+NOT_OWNED = '{"err_msg": "History is not owned by user", "err_code": 403003}'
 MISSING = '{"err_msg": "History not found", "err_code": 404001}'
 BROKEN = '{"err_msg": "Uncaught exception in exposed API method:", "err_code": 0}'
 # What a read by id of a job that is not there says (managers/jobs.py get_accessible_job
@@ -4804,6 +4933,37 @@ def http_failure_cases(add: AddFailure) -> None:
 
 def more_http_failure_cases(add: AddFailure) -> None:
     """The rest of the tools' refused requests, one shape each."""
+    add(
+        "create_collection",
+        "dataset_not_found",
+        "Galaxy's own 404 for an element id that names no dataset, quoted by format_error",
+        {
+            "history_id": "h0001",
+            "name": "Reads",
+            "collection_type": "list",
+            "elements": [{"name": "s1", "dataset": "d0000404"}],
+        },
+        [
+            fail(
+                "/api/histories/h0001/contents",
+                404,
+                '{"err_msg": "HistoryDatasetAssociation not found", "err_code": 404001}',
+                method="POST",
+            )
+        ],
+    )
+    add(
+        "create_collection",
+        "history_not_accessible",
+        "and a status that is not about what was named",
+        {
+            "history_id": "h0000403",
+            "name": "Reads",
+            "collection_type": "list",
+            "elements": [{"name": "s1", "dataset": "d0000001"}],
+        },
+        [fail("/api/histories/h0000403/contents", 403, NOT_OWNED, method="POST")],
+    )
     add(
         "search_tools_by_keywords",
         "server_error",
@@ -5429,6 +5589,30 @@ def refusal_cases(add: AddFailure) -> None:
     These sentences are the server's own from end to end -- no exception text, no hint and
     no context -- so they are the ones a port has to get exactly right on its own.
     """
+    add(
+        "create_collection",
+        "pair_without_a_reverse",
+        "a list:paired element missing its reverse read",
+        {
+            "history_id": "h0001",
+            "name": "Samples",
+            "collection_type": "list:paired",
+            "elements": [{"name": "s1", "forward": "d0000001"}],
+        },
+        [],
+    )
+    add(
+        "create_collection",
+        "unknown_element_key",
+        "an element key the tool does not take, quoted the way Python's repr quotes it",
+        {
+            "history_id": "h0001",
+            "name": "Reads",
+            "collection_type": "list",
+            "elements": [{"name": "s1", "file": "d0000001"}],
+        },
+        [],
+    )
     add(
         "extract_workflow_from_history",
         "nothing_named",

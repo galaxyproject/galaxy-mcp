@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { GalaxyContext } from "../context";
-import { GalaxyError, GalaxyValidationError } from "../errors";
+import { GalaxyValidationError, refusedAsValidation } from "../errors";
 import { legacyPost } from "../legacy";
 import { register, runOperation } from "./registry";
 import type { AnyOperation, InputOf, Operation } from "./types";
@@ -143,18 +143,7 @@ async function run(i: In, ctx: GalaxyContext): Promise<ExtractWorkflowResult> {
   try {
     record = await legacyPost<ExtractedWorkflowRecord>(ctx, "/api/workflows", { body });
   } catch (err) {
-    // A 400 is Galaxy refusing what was named -- a hid that is not a collection, a job
-    // that is not in this history, an id it cannot decode -- and the caller has to change
-    // the call. As `connection` an agent would retry it and the CLI would exit 69 for a
-    // usage error; see tool-input-error.ts for the same judgement on run_tool. The facts
-    // stay on the error so the surface words it the way it words every other failure.
-    if (err instanceof GalaxyError && err.http?.status === 400) {
-      const refused = new GalaxyValidationError(err.message, { cause: err });
-      refused.http = err.http;
-      if (err.errCode !== undefined) refused.errCode = err.errCode;
-      throw refused;
-    }
-    throw err;
+    throw refusedAsValidation(err);
   }
   const workflowId = String(record.id);
   return {

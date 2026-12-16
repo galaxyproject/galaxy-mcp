@@ -93,9 +93,16 @@ How you authenticate depends on your transport:
   means. `get_galaxy_connections` lists them.
 
 You can also steer the transport with `GALAXY_MCP_TRANSPORT` (`stdio`, `streamable-http`, or `sse`).
-All variables can be placed in a `.env` file for convenience (the server uses the nearest one,
-in the working directory or a parent). The one limit: a `GALAXY_URL` from `.env` is only used
-with the `GALAXY_API_KEY` from the same file, and `${...}` is not expanded in those two. If the
+
+A `.env` file (the nearest one, in the working directory or a parent) can hold `GALAXY_URL`,
+`GALAXY_API_KEY`, `GALAXY_MCP_DISCOVERY_MODE`, `GALAXY_MCP_INCLUDE_TAGS` and
+`GALAXY_MCP_EXCLUDE_TAGS`, and nothing else: a `.env` comes with the directory, so it can't pick
+the transport, the listener, the HTTP guards, OAuth, proxies or CA bundles (FastMCP's own
+`FASTMCP_*` settings included). Export those, or pass them as flags; the server logs the names
+of the ones it found in `.env` and left out. Launch with `galaxy-mcp` or `python -m galaxy_mcp`:
+`fastmcp run server.py` imports FastMCP before the server can stop it reading `FASTMCP_*` from
+`./.env`. A `GALAXY_URL` from `.env` is only used with the
+`GALAXY_API_KEY` from the same file, and `${...}` is not expanded in any `.env` value. If the
 URL comes from `.env` and the key is exported, the server doesn't connect; export `GALAXY_URL`
 too, or call `connect(url=..., api_key=...)`. `PYTHON_DOTENV_DISABLED=1` turns `.env` off.
 
@@ -278,6 +285,7 @@ editable markdown, which is what it is for.
 
 - `get_dataset_details`: Dataset metadata, optionally with a short content preview
 - `get_collection_details`: A dataset collection and its elements
+- `create_collection`: Group datasets already in a history into a new `list`, `paired` or `list:paired` collection, to pass to a workflow or a batch tool run
 - `get_job_details`: A job's record by its `job_id`, or the job that produced a `dataset_id` (state, exit code, tool, params, inputs and outputs; no logs)
 - `get_job_logs`: A job's stdout and stderr by `job_id`, each cut to `log_bytes` (default 4096) on line boundaries with a line saying how much was omitted; `0` returns them uncut
 - `list_jobs`: A page of jobs, filtered by history, state and update time, newest first (an unknown history is an empty page, not a 404)

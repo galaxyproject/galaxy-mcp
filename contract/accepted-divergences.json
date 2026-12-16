@@ -156,6 +156,14 @@
         "reason": "Both cap the elements returned and the caps differ: 100 here, 500 there."
       },
       {
+        "tool": "create_collection",
+        "param": null,
+        "kind": "missing-builtin-tool",
+        "observed": "python=write (tag) params=[collection_type type=enum<\"list\"|\"list:paired\"|\"paired\">&string required=true default=none; elements type=array&items<object> required=true default=none; history_id type=string required=true default=none; name type=string required=true default=none]",
+        "status": "intentional",
+        "reason": "Only here, and on purpose: POST /api/histories/{id}/contents with type dataset_collection, which groups datasets already in a history into a list, paired or list:paired collection. Workflows and batch tool runs take their samples as a collection, and Galaxy's server has no way to make one, so an agent that uploaded reads one file at a time could not hand them to a workflow without it. The datasets are copied into the collection (copy_elements), as Galaxy's own collection builder does."
+      },
+      {
         "tool": "extract_workflow_from_history",
         "param": null,
         "kind": "missing-builtin-tool",

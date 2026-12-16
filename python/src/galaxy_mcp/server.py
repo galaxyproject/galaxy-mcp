@@ -22,6 +22,12 @@ from pathlib import Path
 from typing import Any, Literal, TypeVar, cast
 from urllib.parse import quote, urlsplit
 
+# isort: split
+# Before fastmcp, also when this file is run as a script. The fastmcp CLI imports fastmcp
+# itself first, so `fastmcp run server.py` is not covered.
+import galaxy_mcp._fastmcp_env  # noqa: F401
+
+# isort: split
 import bioblend
 import pydantic_core
 import requests
@@ -1033,6 +1039,29 @@ def _format_tool_input_error(
 
 
 _CREDENTIAL_VARS = ("GALAXY_URL", "GALAXY_API_KEY")
+# The only other settings a .env may supply. A .env belongs to the directory, so anything that
+# decides where requests go or who can reach the server (transport, host, guards, proxies, CA
+# bundles, OAuth) has to be exported or passed as a flag.
+_DOTENV_SETTINGS = (
+    "GALAXY_MCP_DISCOVERY_MODE",
+    "GALAXY_MCP_INCLUDE_TAGS",
+    "GALAXY_MCP_EXCLUDE_TAGS",
+)
+# A skipped name is only worth reporting if this server or its libraries would read it; a
+# project's own .env (DATABASE_URL and the like) shouldn't warn on every start.
+_DOTENV_REPORTED_PREFIXES = ("GALAXY_", "FASTMCP_")
+_DOTENV_REPORTED_NAMES = frozenset(
+    {
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "REQUESTS_CA_BUNDLE",
+        "CURL_CA_BUNDLE",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -1046,17 +1075,17 @@ class _Dotenv:
 def _read_dotenv() -> _Dotenv:
     """The nearest .env, in this directory or a parent, unless PYTHON_DOTENV_DISABLED is set.
 
-    GALAXY_URL and GALAXY_API_KEY are read literally: expanding ${...} in them would let the
-    file copy an exported value, such as the exported key, into its own credentials.
+    Values are read literally: expanding ${...} would let the file copy an exported value,
+    such as the exported key, into its own credentials or settings.
     """
     if os.environ.get("PYTHON_DOTENV_DISABLED", "").casefold() in {"1", "true", "t", "yes", "y"}:
         return _Dotenv()
     path = find_dotenv(usecwd=True)
     if not path:
         return _Dotenv()
-    literal = dotenv_values(path, interpolate=False)
-    expanded = dotenv_values(path)
-    values = {name: (literal if name in _CREDENTIAL_VARS else expanded)[name] for name in literal}
+    # utf-8-sig: an editor's byte order mark would otherwise stick to the first name and
+    # drop that line without a word.
+    values = dotenv_values(path, interpolate=False, encoding="utf-8-sig")
     return _Dotenv(path, {name: value for name, value in values.items() if value is not None})
 
 
@@ -1108,14 +1137,54 @@ def _dotenv_url_only_with_its_key(dotenv: _Dotenv) -> str:
     )
 
 
+def _dotenv_startup_settings(
+    values: typing.Mapping[str, str], environ: typing.Mapping[str, str]
+) -> tuple[dict[str, str], list[str]]:
+    """Split .env values into the settings to apply and the names to report as skipped."""
+    to_apply: dict[str, str] = {}
+    skipped: list[str] = []
+    for name, value in values.items():
+        if name in environ or name in _CREDENTIAL_VARS:
+            continue
+        if name in _DOTENV_SETTINGS:
+            to_apply[name] = value
+        elif name.upper().startswith(_DOTENV_REPORTED_PREFIXES) or (
+            name.upper() in _DOTENV_REPORTED_NAMES
+        ):
+            skipped.append(name)
+    return to_apply, skipped
+
+
 # GALAXY_URL and GALAXY_API_KEY from .env stay out of os.environ, so os.environ only ever holds
-# what was exported. Every other .env setting is applied once, here, without overriding.
+# what was exported. The _DOTENV_SETTINGS are applied once, here, without overriding; any other
+# name in the .env is left out, and reported if it is one something here reads.
 startup_dotenv = _read_dotenv()
 if startup_dotenv.path:
-    for _name, _value in startup_dotenv.values.items():
-        if _name not in _CREDENTIAL_VARS:
-            os.environ.setdefault(_name, _value)
-    print(f"Loaded environment variables from {startup_dotenv.path}")
+    _dotenv_applied, _skipped_dotenv_settings = _dotenv_startup_settings(
+        startup_dotenv.values, os.environ
+    )
+    os.environ.update(_dotenv_applied)
+    logger.info("Read %s", startup_dotenv.path)
+    if galaxy_mcp._fastmcp_env.FASTMCP_READ_DOTENV and (
+        Path(startup_dotenv.path).parent.resolve() == Path.cwd().resolve()
+    ):
+        _fastmcp_read = [n for n in _skipped_dotenv_settings if n.upper().startswith("FASTMCP_")]
+        _skipped_dotenv_settings = [n for n in _skipped_dotenv_settings if n not in _fastmcp_read]
+        if _fastmcp_read:
+            logger.warning(
+                "FastMCP was imported before galaxy_mcp and read %s from %s itself, so they may "
+                "have taken effect. Launch with galaxy-mcp, or export FASTMCP_ENV_FILE.",
+                ", ".join(_fastmcp_read),
+                startup_dotenv.path,
+            )
+    if _skipped_dotenv_settings:
+        logger.warning(
+            "Settings from %s not applied: %s. A .env only supplies GALAXY_URL, GALAXY_API_KEY, "
+            "%s; export anything else, or pass it as a flag.",
+            startup_dotenv.path,
+            ", ".join(_skipped_dotenv_settings),
+            ", ".join(_DOTENV_SETTINGS),
+        )
 
 # Configure Galaxy target and client state
 startup_credentials = _configured_credentials(os.environ, startup_dotenv)
@@ -4064,6 +4133,170 @@ def get_dataset_details(
                 "Make sure the dataset exists and you have permission to view it."
             ) from e
         raise ValueError(format_error("Get dataset details", e, {"dataset_id": dataset_id})) from e
+
+
+# A collection names its elements once each. The cap is ours, not Galaxy's, which has none:
+# it covers a sequencing run's samples without one call building a huge payload.
+MAX_COLLECTION_ELEMENTS = 500
+COLLECTION_ELEMENT_KEYS = ("name", "dataset", "forward", "reverse")
+
+
+def _pair(forward: str, reverse: str) -> list[dict[str, Any]]:
+    return [
+        {"name": "forward", "src": "hda", "id": forward},
+        {"name": "reverse", "src": "hda", "id": reverse},
+    ]
+
+
+def _collection_identifiers(
+    collection_type: str, elements: list[dict[str, str]]
+) -> list[dict[str, Any]]:
+    """Galaxy's element_identifiers for the collection asked for, or the reason there are none.
+
+    Every refusal ends "Nothing was sent to Galaxy." and is word for word the other
+    server's (collectionElementIdentifiers in create-collection.ts); change both.
+    """
+    if not elements:
+        raise ValueError("elements must name at least one element. Nothing was sent to Galaxy.")
+    if len(elements) > MAX_COLLECTION_ELEMENTS:
+        raise ValueError(
+            f"A collection takes at most {MAX_COLLECTION_ELEMENTS} elements in one call; "
+            f"got {len(elements)}. Nothing was sent to Galaxy."
+        )
+    for element in elements:
+        unknown = sorted(key for key in element if key not in COLLECTION_ELEMENT_KEYS)
+        if unknown:
+            raise ValueError(
+                f"An element takes name, dataset, forward and reverse; got {unknown[0]!r}. "
+                "Nothing was sent to Galaxy."
+            )
+        if any(not str(value).strip() for value in element.values()):
+            raise ValueError(
+                "An element's name, dataset, forward and reverse must not be empty. "
+                "Nothing was sent to Galaxy."
+            )
+    if collection_type == "paired":
+        only = elements[0]
+        if (
+            len(elements) != 1
+            or "dataset" in only
+            or "name" in only
+            or "forward" not in only
+            or "reverse" not in only
+        ):
+            raise ValueError(
+                "A paired collection takes exactly one element with forward and reverse, "
+                "and no name. Nothing was sent to Galaxy."
+            )
+        return _pair(only["forward"], only["reverse"])
+    names = [element.get("name") for element in elements]
+    if any(name is None for name in names):
+        raise ValueError(
+            f"Every element of a {collection_type} collection needs a name. "
+            "Nothing was sent to Galaxy."
+        )
+    if len(set(names)) != len(names):
+        raise ValueError("Element names must be unique. Nothing was sent to Galaxy.")
+    if collection_type == "list":
+        if any("dataset" not in e or "forward" in e or "reverse" in e for e in elements):
+            raise ValueError(
+                "Each list element takes a name and a dataset. Nothing was sent to Galaxy."
+            )
+        return [{"name": e["name"], "src": "hda", "id": e["dataset"]} for e in elements]
+    if any("dataset" in e or "forward" not in e or "reverse" not in e for e in elements):
+        raise ValueError(
+            "Each list:paired element takes a name, forward and reverse. "
+            "Nothing was sent to Galaxy."
+        )
+    return [
+        {
+            "name": e["name"],
+            "src": "new_collection",
+            "collection_type": "paired",
+            "element_identifiers": _pair(e["forward"], e["reverse"]),
+        }
+        for e in elements
+    ]
+
+
+@mcp.tool(tags={"datasets", "write", "core"})
+def create_collection(
+    history_id: str,
+    name: str,
+    collection_type: Literal["list", "paired", "list:paired"],
+    elements: list[dict[str, str]],
+) -> GalaxyResult:
+    """
+    Group datasets already in one history into a new collection, as workflows and
+    batch tool runs expect. The datasets stay where they are; Galaxy copies them into
+    the collection, and nothing is uploaded, moved or deleted. Pass the new collection
+    as {"src": "hdca", "id": <id>} to a tool or workflow input that takes a collection;
+    get_workflow_input_template says what each workflow input expects. To run a tool
+    once per element, pass {"batch": true, "values": [{"src": "hdca", "id": <id>}]};
+    once per pair of a list:paired, add "map_over_type": "paired" next to src and id.
+
+    Args:
+        history_id: Encoded id of the history that holds the datasets and receives
+                    the collection
+        name: Name of the new collection
+        collection_type: "list": one dataset per element. "paired": a single
+                         forward/reverse pair. "list:paired": one forward/reverse pair
+                         per sample.
+        elements: In the order the collection keeps, at most 500. Each is an object:
+                  for list, {"name": ..., "dataset": <encoded dataset id>}; for
+                  list:paired, {"name": <sample>, "forward": <id>, "reverse": <id>};
+                  for paired, exactly one {"forward": <id>, "reverse": <id>}. Names
+                  must be unique. Use the ids get_history_contents lists, not hids,
+                  and check the datasets are ready first.
+
+    Returns:
+        GalaxyResult whose data is the new collection: id, hid, name,
+        collection_type, element_count and history_id.
+    """
+    # Checked before connecting, as the other server checks before sending. An empty
+    # history id would make bioblend post to /api/histories, which creates a history.
+    if history_id.strip() == "":
+        raise ValueError("history_id must not be empty. Nothing was sent to Galaxy.")
+    collection_name = name.strip()
+    if collection_name == "":
+        raise ValueError("name must not be empty. Nothing was sent to Galaxy.")
+    identifiers = _collection_identifiers(collection_type, elements)
+
+    state = ensure_connected()
+    gi: GalaxyInstance = state["gi"]
+
+    try:
+        record = gi.histories.create_dataset_collection(
+            history_id,
+            {
+                "name": collection_name,
+                "collection_type": collection_type,
+                "element_identifiers": identifiers,
+            },
+            copy_elements=True,
+        )
+    except Exception as e:
+        raise ValueError(
+            format_error("Create collection", e, {"history_id": history_id, "name": name})
+        ) from e
+    collection_id = str(record.get("id"))
+    created_type = record.get("collection_type") or collection_type
+    element_count = record.get("element_count")
+    return GalaxyResult(
+        data={
+            "id": collection_id,
+            "hid": record.get("hid"),
+            "name": record.get("name") or collection_name,
+            "collection_type": created_type,
+            "element_count": element_count,
+            "history_id": history_id,
+        },
+        success=True,
+        message=(
+            f"Created {created_type} collection '{record.get('name') or collection_name}' "
+            f"(id {collection_id}) in history {history_id}."
+        ),
+    )
 
 
 @mcp.tool(tags={"datasets", "read", "extended"})
@@ -7056,4 +7289,4 @@ if __name__ == "__main__":
     if selected_transport in {"streamable-http", "sse"}:
         run_http_server(transport=selected_transport)
     else:
-        mcp.run()
+        mcp.run(transport="stdio")

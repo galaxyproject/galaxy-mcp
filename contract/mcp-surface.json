@@ -1,7 +1,7 @@
 {
   "$comment": "Generated snapshot of the Galaxy MCP tool surface -- do not edit by hand. Regenerate with `uv run python -m tests.surface_manifest`.",
   "source": "python/src/galaxy_mcp/server.py",
-  "toolCount": 52,
+  "toolCount": 53,
   "tools": [
     {
       "name": "cancel_workflow_invocation",
@@ -73,6 +73,54 @@
             "description": "Keep this as an additional connection under this name, beside the current one,\ninstead of replacing it. Use the Galaxy's host (\"usegalaxy.eu\") or a shorter\nalias. Needs url. Every tool then takes server=<name>, and server=\"default\" for\nthe connection made without a name."
           }
         },
+        "type": "object"
+      }
+    },
+    {
+      "name": "create_collection",
+      "tags": [
+        "core",
+        "datasets",
+        "write"
+      ],
+      "annotations": {},
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "history_id": {
+            "type": "string",
+            "description": "Encoded id of the history that holds the datasets and receives\n        the collection"
+          },
+          "name": {
+            "type": "string",
+            "description": "Name of the new collection"
+          },
+          "collection_type": {
+            "enum": [
+              "list",
+              "paired",
+              "list:paired"
+            ],
+            "type": "string",
+            "description": "\"list\": one dataset per element. \"paired\": a single\n             forward/reverse pair. \"list:paired\": one forward/reverse pair\n             per sample."
+          },
+          "elements": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "description": "In the order the collection keeps, at most 500. Each is an object:\n      for list, {\"name\": ..., \"dataset\": <encoded dataset id>}; for\n      list:paired, {\"name\": <sample>, \"forward\": <id>, \"reverse\": <id>};\n      for paired, exactly one {\"forward\": <id>, \"reverse\": <id>}. Names\n      must be unique. Use the ids get_history_contents lists, not hids,\n      and check the datasets are ready first."
+          }
+        },
+        "required": [
+          "history_id",
+          "name",
+          "collection_type",
+          "elements"
+        ],
         "type": "object"
       }
     },
