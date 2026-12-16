@@ -1,0 +1,22 @@
+{
+  "data": {
+    "outputs": [
+      {
+        "id": "d0000009",
+        "name": "counts.tsv",
+        "hid": 4
+      }
+    ],
+    "jobs": [
+      {
+        "id": "j0000009",
+        "state": "new",
+        "tool_id": "__DATA_FETCH__"
+      }
+    ]
+  },
+  "success": true,
+  "message": "Galaxy is adding counts.tsv to the history.",
+  "count": null,
+  "pagination": null
+}

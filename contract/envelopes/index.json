@@ -1,8 +1,8 @@
 {
   "$comment": "Generated golden envelopes from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `input` is spelled in the server's own parameter names, which is what the MCP wire takes. A case whose `outcome` is \"failure\" pins the tool result a failed call answers with instead of an envelope.",
   "source": "python/src/galaxy_mcp/server.py",
-  "caseCount": 317,
-  "failureCaseCount": 114,
+  "caseCount": 323,
+  "failureCaseCount": 118,
   "cases": [
     {
       "tool": "search_tools_by_name",
@@ -2537,6 +2537,31 @@
       "replies": "revert_page_revision/restored.galaxy.json"
     },
     {
+      "tool": "start_file_upload",
+      "case": "opened",
+      "note": "the address is on the configured origin, though Galaxy named itself otherwise",
+      "outcome": "success",
+      "input": {
+        "file_name": "counts.tsv",
+        "size": 12
+      },
+      "envelope": "start_file_upload/opened.json",
+      "replies": "start_file_upload/opened.galaxy.json"
+    },
+    {
+      "tool": "finish_file_upload",
+      "case": "added",
+      "note": "Galaxy has every byte, so the file becomes a dataset",
+      "outcome": "success",
+      "input": {
+        "history_id": "h0000",
+        "session_id": "0f9e8d7c6b5a4321",
+        "file_name": "counts.tsv"
+      },
+      "envelope": "finish_file_upload/added.json",
+      "replies": "finish_file_upload/added.galaxy.json"
+    },
+    {
       "tool": "recommend_biocontainer",
       "case": "single_pinned",
       "note": "one package at a version that is built, which is an exact match",
@@ -3813,6 +3838,57 @@
       },
       "envelope": "run_tool/purpose_over_300_characters.json",
       "replies": "get_invocations/malformed_id.galaxy.json"
+    },
+    {
+      "tool": "start_file_upload",
+      "case": "refused_by_galaxy",
+      "note": "Galaxy refuses to open the upload",
+      "outcome": "failure",
+      "input": {
+        "file_name": "counts.tsv",
+        "size": 12
+      },
+      "envelope": "start_file_upload/refused_by_galaxy.json",
+      "replies": "start_file_upload/refused_by_galaxy.galaxy.json"
+    },
+    {
+      "tool": "finish_file_upload",
+      "case": "incomplete",
+      "note": "Galaxy has only part of the file, so nothing is created",
+      "outcome": "failure",
+      "input": {
+        "history_id": "h0000",
+        "session_id": "0f9e8d7c6b5a4321",
+        "file_name": "counts.tsv"
+      },
+      "envelope": "finish_file_upload/incomplete.json",
+      "replies": "finish_file_upload/incomplete.galaxy.json"
+    },
+    {
+      "tool": "finish_file_upload",
+      "case": "no_such_upload",
+      "note": "Galaxy no longer has the upload",
+      "outcome": "failure",
+      "input": {
+        "history_id": "h0000",
+        "session_id": "0f9e8d7c6b5a4321",
+        "file_name": "counts.tsv"
+      },
+      "envelope": "finish_file_upload/no_such_upload.json",
+      "replies": "finish_file_upload/no_such_upload.galaxy.json"
+    },
+    {
+      "tool": "finish_file_upload",
+      "case": "history_not_owned",
+      "note": "Galaxy will not add the file to another user's history",
+      "outcome": "failure",
+      "input": {
+        "history_id": "h0000",
+        "session_id": "0f9e8d7c6b5a4321",
+        "file_name": "counts.tsv"
+      },
+      "envelope": "finish_file_upload/history_not_owned.json",
+      "replies": "finish_file_upload/history_not_owned.galaxy.json"
     },
     {
       "tool": "import_workflow",
