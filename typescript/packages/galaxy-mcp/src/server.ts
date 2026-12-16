@@ -4,7 +4,7 @@ import { z, type ZodRawShape } from "zod";
 import {
   allOperations,
   describeOperation,
-  getHistoryName,
+  getHistoryHeading,
   getSelectedDatasets,
   MAX_SELECTED_DATASETS,
   runWithEnvelope,
@@ -182,8 +182,8 @@ const readCards: { name: string; operation: string; card: CardSpec; guidance: st
     // The card is titled with the history's name, which its contents do not carry. A history
     // that will not give its name is still shown, under the card's own title.
     also: async (input, ctx) => {
-      const name = await getHistoryName(String(input.historyId), ctx).catch(() => undefined);
-      return name === undefined ? {} : { history_name: name };
+      const heading = await getHistoryHeading(String(input.historyId), ctx).catch(() => undefined);
+      return { history_name: heading?.name, history_uploadable: heading?.uploadable };
     },
   },
 ];

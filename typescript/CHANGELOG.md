@@ -306,7 +306,8 @@ With `GALAXY_MCP_APPS=1` (or `buildServer(ctx, { apps: true })`), `galaxy-mcp` s
 [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) cards and three tools that open them:
 
 - `show_histories` returns what `get_histories` returns, beside a card of the user's histories.
-- `show_history` returns what `get_history_contents` returns and the history's name, beside a
+- `show_history` returns what `get_history_contents` returns, the history's name and whether the
+  user can upload into it (`history_uploadable`), beside a
   card of one history titled with it.
 - `show_datasets` shows only the datasets an agent chose.
 

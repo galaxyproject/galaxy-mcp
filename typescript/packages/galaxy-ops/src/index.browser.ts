@@ -37,7 +37,7 @@ export {
   type SelectedDatasetsArgs,
 } from "./selected-datasets";
 // What galaxy-mcp's optional show_history card is titled with; not an operation, so not a tool.
-export { getHistoryName } from "./history-name";
+export { getHistoryHeading, type HistoryHeading } from "./history-heading";
 // The queue-and-wait path over /api/jobs and /api/tool_requests. `run_tool` submits and
 // returns, because that is what the other server does; a caller who wants to wait for the
 // jobs it queued calls this directly.

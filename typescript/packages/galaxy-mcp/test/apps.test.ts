@@ -33,7 +33,8 @@ const ctx = createGalaxyContext({
     }
     // h9 lists its contents like h1 but will not give its own record, and so not its name.
     if (/^\/api\/histories\/h[19]\/contents$/.test(url.pathname)) return Response.json({ contents, stats: { total_matches: contents.length } });
-    if (url.pathname === "/api/histories/h1") return Response.json({ id: "h1", name: "RNA-seq run" });
+    if (url.pathname === "/api/histories/h1") return Response.json({ id: "h1", name: "RNA-seq run", user_id: "u1" });
+    if (url.pathname === "/api/users/current") return Response.json({ id: "u1" });
     return new Response("not found", { status: 404 });
   },
 });
@@ -111,7 +112,7 @@ describe("MCP Apps cards", () => {
     expect(galaxyLabel(undefined)).toBeUndefined();
   });
 
-  it("answer each show_* call as its read, show_history with the history's name beside it", async () => {
+  it("answer each show_* call as its read, show_history with the history's name and whether it takes uploads", async () => {
     const client = await connect(true);
     const envelope = async (name: string, args: Record<string, unknown>) => {
       const result = await client.callTool({ name, arguments: args });
@@ -120,7 +121,7 @@ describe("MCP Apps cards", () => {
     };
     expect(await envelope("show_histories", { limit: 1, offset: 0 })).toEqual(await envelope("get_histories", { limit: 1, offset: 0 }));
     const read = await envelope("get_history_contents", { history_id: "h1", limit: 5 });
-    expect(await envelope("show_history", { history_id: "h1", limit: 5 })).toEqual({ ...read, data: { ...read.data, history_name: "RNA-seq run" } });
+    expect(await envelope("show_history", { history_id: "h1", limit: 5 })).toEqual({ ...read, data: { ...read.data, history_name: "RNA-seq run", history_uploadable: true } });
     // A history that will not give its name is still shown.
     expect(await envelope("show_history", { history_id: "h9", limit: 5 })).toEqual(await envelope("get_history_contents", { history_id: "h9", limit: 5 }));
   });
