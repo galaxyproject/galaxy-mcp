@@ -282,6 +282,8 @@ const EXIT_CODES: Record<string, number> = {
   "create_history/refused_by_galaxy": 64,
   "create_user_tool/refused_by_galaxy": 64,
   "get_dataset_details/is_a_collection": 64,
+  "create_collection/pair_without_a_reverse": 64,
+  "create_collection/unknown_element_key": 64,
   "extract_workflow_from_history/encoded_id_where_a_hid_belongs": 64,
   "extract_workflow_from_history/hid_is_not_a_collection": 64,
   "extract_workflow_from_history/nothing_named": 64,
@@ -319,8 +321,10 @@ const EXIT_CODES: Record<string, number> = {
   "update_page/section_heading_indented": 64,
   "update_page/content_and_a_section": 64,
   "update_page/page_changed_since_read": 64,
+  "run_tool/purpose_over_300_characters": 64,
   // EX_NOINPUT 66 -- not_found: a 404, or an id nothing answers to
   "cancel_workflow_invocation/not_found": 66,
+  "create_collection/dataset_not_found": 66,
   "delete_user_tool/not_found": 66,
   "delete_user_tool/not_found_with_an_empty_body": 66,
   "get_collection_details/not_found": 66,
@@ -375,9 +379,11 @@ const EXIT_CODES: Record<string, number> = {
   "recommend_iwc_workflows/manifest_refused": 69,
   "search_iwc_workflows/manifest_refused": 69,
   "search_tools_by_keywords/server_error": 69,
+  "upload_file/history_lookup_server_error": 69,
   // EX_PROTOCOL 76 -- version: the server is too old and nothing was sent
   "create_page/galaxy_too_old": 76,
   // EX_NOPERM 77 -- auth: a 401 or a 403
+  "create_collection/history_not_accessible": 77,
   "delete_user_tool/permission_denied_with_an_empty_body": 77,
   "extract_workflow_from_history/history_not_accessible": 77,
   "get_collection_details/permission_denied": 77,
@@ -388,6 +394,7 @@ const EXIT_CODES: Record<string, number> = {
   "list_pages/permission_denied": 77,
   "run_tool/permission_denied": 77,
   "run_user_tool/lookup_refused": 77,
+  "upload_file/history_lookup_unauthorized": 77,
 };
 
 // The same check as the MCP replay's: a json route must refuse a body without its keys,

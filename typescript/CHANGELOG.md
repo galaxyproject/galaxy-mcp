@@ -20,6 +20,52 @@ and a malformed history id for `list_jobs`. Lookups by job or invocation id stil
 400 as `not_found` and exit 66, such as `get_job_details`, `get_job_logs` and `get_invocations` for
 a single invocation. The exit-code table that `gxy skill` prints has been updated.
 
+### `create_collection`: datasets in a history, as one collection
+
+A new write operation on both servers over `POST /api/histories/{id}/contents`, the request
+bioblend's `create_dataset_collection` makes: datasets already in a history become a new
+`list`, `paired` or `list:paired` collection, so reads uploaded one file at a time can be
+handed to a workflow or mapped over by a tool as one input. Each element is an object --
+`{name, dataset}` for a list, `{name, forward, reverse}` per sample for `list:paired`, one
+`{forward, reverse}` for `paired` -- and an element the type cannot take, a missing or
+repeated name, an unknown key or more than 500 elements is refused before anything is sent,
+in the Python server's words. Galaxy copies the datasets in and the originals stay. A 400
+from Galaxy is a `validation` failure (exit 64). It answers with the collection's id, hid,
+name, type, element count and history. On the CLI a list of objects is one JSON flag:
+`--elements '[...]'` or `--elements @elements.json`. A flag that takes only JSON, such as
+`--elements`, now exits 64 with `--<flag> is not valid JSON: …` when its value is not JSON,
+instead of throwing a SyntaxError; a flag that also takes text still passes it through.
+
+### Purpose notes: `run_tool` and `create_history` take a `purpose`
+
+On both servers, `run_tool` and `create_history` take an optional `purpose`, saved in Galaxy
+as an annotation prefixed `AI assistant: `: on the output datasets, in one batch update, and
+collections a run's reply lists, or on the history straight after it is made. A collection's
+counts only when Galaxy keeps it (27.0 and newer). Leading and trailing whitespace is trimmed,
+and a blank purpose counts as none. One with a line break or other control character, or over
+300 characters for a run or 1000 for a history, is a `validation` failure before anything is
+sent. The message gives how many outputs kept the purpose, or whether the history did; a
+purpose that is not saved never fails the run or the creation.
+
+### Uploads go to a history that takes them, and requests ignore a query on the Galaxy URL
+
+`upload_file` without a `historyId` picks the most recently used history before sending the file,
+as the Python server does. Before, it sent every byte and Galaxy's fetch API then refused the
+missing history. An account with no history, or whose most recent history is archived, is refused
+with nothing sent.
+
+The client and `upload_file`'s tus upload drop a query, fragment or trailing slashes from the
+configured Galaxy URL before adding a path; with them, every request reached the wrong path.
+`get_server_info` reports the URL without its query or fragment, which can carry a secret.
+
+### galaxy-mcp can hide tools
+
+The tools carry the Python server's tags, and `GALAXY_MCP_INCLUDE_TAGS` and
+`GALAXY_MCP_EXCLUDE_TAGS` filter them as they do there. `GALAXY_MCP_EXCLUDE_TOOLS`, new on both
+servers, hides tools by name. `buildServer` takes the same filters as `includeTags`, `excludeTags`
+and `excludeTools`. A hidden tool is not registered. A name no tool has stops the server at
+startup, and so, with the cards on, does hiding a tool a shown card calls.
+
 ### galaxy-mcp can serve several Galaxies
 
 `buildServer` takes one Galaxy context as before, or several under names. Over several, every

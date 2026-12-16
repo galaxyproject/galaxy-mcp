@@ -318,6 +318,15 @@ describe("tus upload: the key only goes to the configured Galaxy", () => {
     ]);
   });
 
+  it("leaves a query and fragment on the configured URL out of the upload's path", async () => {
+    const galaxy = await tusGalaxy((g) => `${g.base}/api/upload/resumable_upload/abc123`);
+    await tusUploadFile({ baseUrl: `${galaxy.base}/?key=demo#frag`, apiKey: KEY, path: file() });
+    expect(galaxy.hits.map((h) => `${h.method} ${h.url}`)).toEqual([
+      "POST /api/upload/resumable_upload",
+      "PATCH /api/upload/resumable_upload/abc123",
+    ]);
+  });
+
   for (const [name, loc] of [
     ["another host and port", (t: Running) => `${t.base}/api/upload/resumable_upload/abc123`],
     ["the same host, another scheme", (t: Running) => `https://127.0.0.1:${t.port}/api/upload/resumable_upload/abc123`],
@@ -375,7 +384,7 @@ describe("tus upload: the key only goes to the configured Galaxy", () => {
     const galaxy = await tusGalaxy(() => `${target.base}/api/histories/steal`);
     const ctx = createGalaxyContext({ baseUrl: galaxy.base, apiKey: KEY, serverVersion: "26.0" });
     const started = Date.now();
-    const env = await runWithEnvelope(uploadFileOp, { path: file() } as never, ctx);
+    const env = await runWithEnvelope(uploadFileOp, { path: file(), historyId: "h1" } as never, ctx);
     expect(Date.now() - started).toBeLessThan(900); // the first tus retry waits 1s
     expect(env).toMatchObject({ success: false, errorKind: "connection" });
     expect(env.message).toBe(
@@ -401,7 +410,7 @@ describe("tus upload: the key only goes to the configured Galaxy", () => {
   const uploadEnvelope = async (g: Running) => {
     const ctx = createGalaxyContext({ baseUrl: g.base, apiKey: KEY, serverVersion: "26.0" });
     const started = Date.now();
-    const env = await runWithEnvelope(uploadFileOp, { path: file() } as never, ctx);
+    const env = await runWithEnvelope(uploadFileOp, { path: file(), historyId: "h1" } as never, ctx);
     expect(Date.now() - started).toBeLessThan(900); // the first tus retry would wait 1s
     return env;
   };

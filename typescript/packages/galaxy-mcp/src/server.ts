@@ -14,6 +14,7 @@ import { galaxyLabel, registerCard, type CardSpec } from "./apps/card-page.js";
 import { datasetsCard, historiesCard, historyCard } from "./apps/cards.js";
 import { LaxArgumentsTransport } from "./lax-transport.js";
 import { galaxyUse, pickServer, readGalaxies, SERVER_PARAMETER, serverShape, shownUrl } from "./servers.js";
+import { hiddenTools, type ToolFilter } from "./visibility.js";
 import { inWireNames, toOperationInput, wireShape } from "./wire-names.js";
 // The version a client is told, read from the package rather than written twice. tsup
 // inlines it into dist/, so nothing looks for a package.json at run time.
@@ -139,7 +140,7 @@ const showDatasetsDescription =
   "that the user cannot access, is shown as such. The card opens on five rows. Use a show_* tool only when " +
   "the user wants to see something, and show at most one card per reply across all of them.";
 
-export interface ServerOptions {
+export interface ServerOptions extends ToolFilter {
   /** Whether tools may read or write paths on this machine. True over stdio. */
   allowLocalFiles?: boolean;
   /** Whether to add the MCP Apps cards and the show_* tools that open them. Off by default. */
@@ -191,17 +192,42 @@ const readCards: { name: string; operation: string; card: CardSpec; guidance: st
   },
 ];
 
+/** Each card, under the show_* tool that opens it. */
+const CARDS: { name: string; card: CardSpec }[] = [
+  ...readCards.map(({ name, card }) => ({ name, card })),
+  { name: "show_datasets", card: datasetsCard },
+];
+
+/** The tools a card's frame calls: the reads it pages through and reopens. */
+const cardCalls = (card: CardSpec): string[] =>
+  [card.pageTool, card.openTool].filter((tool): tool is string => tool !== undefined);
+
 /**
- * With the cards on, a card's frame can call this server's tools. A card only pages through and
- * reopens the reads its own definition names, so every other tool is kept to the model: a fault in
- * a card's page can then reach nothing that writes. The list is read off the cards, so a card
- * that pages through another tool is allowed that tool by being defined.
+ * With the cards on, a card's frame can call this server's tools. A card only calls the reads its
+ * own definition names, so every other tool is kept to the model: a fault in a card's page can
+ * then reach nothing that writes. The list is read off the cards that are shown, so a hidden card
+ * leaves its reads to the model too.
  */
-const CARD_CALLABLE = new Set(
-  [...readCards.map(({ card }) => card), datasetsCard]
-    .flatMap((card) => [card.pageTool, card.openTool])
-    .filter((tool): tool is string => tool !== undefined),
-);
+const cardCallable = (hidden: Set<string>): Set<string> =>
+  new Set(CARDS.filter(({ name }) => !hidden.has(name)).flatMap(({ card }) => cardCalls(card)));
+
+/**
+ * The tools these options hide. Throws when the filter names a tool no server has, or, with the
+ * cards on, hides a tool a shown card calls: the card would open and then fail. Without the cards
+ * any tool can be hidden. Call it at startup to refuse a bad configuration before serving.
+ */
+export function checkToolFilter({ apps = false, ...filter }: ServerOptions = {}): Set<string> {
+  const hidden = hiddenTools(filter);
+  if (apps) {
+    for (const { name, card } of CARDS) {
+      const needed = cardCalls(card).find((tool) => hidden.has(tool));
+      if (!hidden.has(name) && needed) {
+        throw new Error(`${name} calls ${needed}, which is hidden: hide ${name} too, or leave ${needed} shown`);
+      }
+    }
+  }
+  return hidden;
+}
 
 /**
  * One MCP server over one Galaxy context, or over several by name (see servers.ts). Contexts
@@ -210,8 +236,10 @@ const CARD_CALLABLE = new Set(
  */
 export function buildServer(
   given: GalaxyContext | Record<string, GalaxyContext>,
-  { allowLocalFiles = true, apps = false, defaultServer, serverParameter }: ServerOptions = {},
+  { allowLocalFiles = true, apps = false, defaultServer, serverParameter, ...filter }: ServerOptions = {},
 ): McpServer {
+  // A hidden tool is never registered, so it is neither listed nor callable.
+  const hidden = checkToolFilter({ apps, ...filter });
   const galaxies = readGalaxies(given, { defaultServer, serverParameter });
   const serverParam = galaxies.named ? serverShape(galaxies) : {};
   /** The Galaxy one call goes to, or the sentence that refuses it. */
@@ -223,18 +251,22 @@ export function buildServer(
   /** Says which Galaxy answered, when there was a choice. */
   const from = <T extends object>(result: T, name: string): T =>
     galaxies.named && (result as { success?: boolean }).success ? { ...result, [SERVER_PARAMETER]: name } : result;
-  const server = new McpServer({ name: "galaxy", version });
+  // Declared up front: the SDK only answers tools/list once a tool is registered, and a filter
+  // may leave none.
+  const server = new McpServer({ name: "galaxy", version }, { capabilities: { tools: {} } });
+  const callable = cardCallable(hidden);
   const annotations = toolAnnotations();
   const shapes = new Map<string, ZodRawShape>();
   const register = (name: string, op: (typeof allOperations)[number], extra: { guidance?: string; _meta?: Record<string, unknown>; also?: Also } = {}) => {
+    if (hidden.has(name)) return;
     // Advertised, validated and decoded under the Python parameter names; the op is handed
     // back its own. See wire-names.ts for why the rename stops at the top level.
-    const use = galaxyUse(name, op.readOnly !== false);
+    const use = galaxyUse(name);
     // A tool that never reaches Galaxy has no Galaxy to choose.
     const { shape, object, toInput } = wireShape(op, use === "none" ? {} : serverParam);
     shapes.set(name, shape);
     const description = inWireNames(describeOperation(op), op.input);
-    const meta = apps && !CARD_CALLABLE.has(name)
+    const meta = apps && !callable.has(name)
       ? { ...extra._meta, ui: { ...(extra._meta?.["ui"] as Record<string, unknown> | undefined), visibility: ["model"] } }
       : extra._meta;
     server.registerTool(
@@ -274,7 +306,7 @@ export function buildServer(
     default: name === galaxies.defaultName || galaxies.names.length === 1,
     connected: true,
   }));
-  server.registerTool(
+  if (!hidden.has(CONNECTIONS_TOOL)) server.registerTool(
     CONNECTIONS_TOOL,
     {
       description:
@@ -308,40 +340,43 @@ export function buildServer(
       ? Object.fromEntries([...labels].map(([name, label]) => [name, shared(label) ? `${name} \u00b7 ${label}` : label]))
       : labelOf(galaxies.names[0]!);
     for (const { name, operation, card, guidance, also } of readCards) {
+      if (hidden.has(name)) continue;
       registerCard(server, name, card, origin);
       const op = allOperations.find((candidate) => candidate.name === operation)!;
       register(name, op, { guidance, _meta: { ui: { resourceUri: card.uri } }, ...(also && { also }) });
     }
-    registerCard(server, "show_datasets", datasetsCard, origin);
-    const shownShape = { ...showDatasetsShape, ...serverParam };
-    shapes.set("show_datasets", shownShape);
-    server.registerTool(
-      "show_datasets",
-      {
-        description: showDatasetsDescription,
-        inputSchema: z.object(shownShape).strict(),
-        annotations: annotationsFor({}),
-        _meta: { ui: { resourceUri: datasetsCard.uri } },
-      },
-      async (args) => {
-        const { history_id, dataset_ids, caption } = args as { history_id: string; dataset_ids: string[]; caption?: string };
-        const galaxy = galaxyFor("show_datasets", true, args as Record<string, unknown>);
-        if ("error" in galaxy) return toolResult("show_datasets", { success: false, message: galaxy.error });
-        try {
-          const shown = await getSelectedDatasets({ historyId: history_id, datasetIds: dataset_ids }, galaxy.ctx);
-          const count = shown.selected.length;
-          const answer = {
-            success: true,
-            data: { ...shown, ...(caption && { caption }) },
-            message: `Showing ${shown.available} of ${count} selected datasets`,
-            count,
-          };
-          return toolResult("show_datasets", from(answer, galaxy.server));
-        } catch (error) {
-          return toolResult("show_datasets", { success: false, message: `Failed to show datasets: ${(error as Error).message}` });
-        }
-      },
-    );
+    if (!hidden.has("show_datasets")) {
+      registerCard(server, "show_datasets", datasetsCard, origin);
+      const shownShape = { ...showDatasetsShape, ...serverParam };
+      shapes.set("show_datasets", shownShape);
+      server.registerTool(
+        "show_datasets",
+        {
+          description: showDatasetsDescription,
+          inputSchema: z.object(shownShape).strict(),
+          annotations: annotationsFor({}),
+          _meta: { ui: { resourceUri: datasetsCard.uri } },
+        },
+        async (args) => {
+          const { history_id, dataset_ids, caption } = args as { history_id: string; dataset_ids: string[]; caption?: string };
+          const galaxy = galaxyFor("show_datasets", true, args as Record<string, unknown>);
+          if ("error" in galaxy) return toolResult("show_datasets", { success: false, message: galaxy.error });
+          try {
+            const shown = await getSelectedDatasets({ historyId: history_id, datasetIds: dataset_ids }, galaxy.ctx);
+            const count = shown.selected.length;
+            const answer = {
+              success: true,
+              data: { ...shown, ...(caption && { caption }) },
+              message: `Showing ${shown.available} of ${count} selected datasets`,
+              count,
+            };
+            return toolResult("show_datasets", from(answer, galaxy.server));
+          } catch (error) {
+            return toolResult("show_datasets", { success: false, message: `Failed to show datasets: ${(error as Error).message}` });
+          }
+        },
+      );
+    }
   }
   // Arguments are decoded as a call arrives, under the same wire names they are validated
   // against; see LaxArgumentsTransport for why it is here and not in the handlers above.
