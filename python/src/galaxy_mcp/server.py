@@ -4779,7 +4779,8 @@ def upload_file_from_url(
 # model's terminal_states plus failed, skipped (a conditional step that did not run) and
 # stopped. Every other state counts as still moving.
 _JOB_SETTLED_STATES = frozenset({"ok", "skipped", "stopped", "error", "failed", "deleted"})
-_JOB_FAILED_STATES = frozenset({"error", "failed", "deleted"})
+# Not deleted: someone deleted that job (Job.mark_deleted), so it is cancelled, not failed.
+_JOB_FAILED_STATES = frozenset({"error", "failed"})
 _SCHEDULING_DONE = frozenset({"scheduled", "cancelled", "failed", "completed"})
 
 
@@ -4787,13 +4788,14 @@ def _invocation_outcome(state: str | None, job_states: dict[str, int]) -> str | 
     """What an invocation amounts to once its jobs are counted.
 
     Galaxy's `state` describes scheduling: 26.x says `completed` for a run whose jobs
-    failed. `failing` while a job failed and others still move, `failed` once all settled
-    with a failure, `cancelled` for a stop someone asked for, `completed` when jobs came
-    back ok, and Galaxy's own state otherwise.
+    failed. `failing` while a job (or the scheduling itself) failed and other jobs still
+    move, `failed` once all settled with a failure, `cancelled` when someone cancelled the
+    invocation or deleted its jobs, `completed` when jobs came back ok, and Galaxy's own
+    state otherwise.
 
     A paused job does not move until someone resumes it. Galaxy pauses the jobs downstream
     of a failed one, so a failure with paused jobs behind it is `failed`; paused jobs
-    without a failure leave Galaxy's own state.
+    without a failed or deleted one leave Galaxy's own state.
     """
     failed = sum(n for s, n in job_states.items() if n and s in _JOB_FAILED_STATES)
     paused = job_states.get("paused", 0)
@@ -4801,11 +4803,13 @@ def _invocation_outcome(state: str | None, job_states: dict[str, int]) -> str | 
         n for s, n in job_states.items() if n and s != "paused" and s not in _JOB_SETTLED_STATES
     )
     if (state or "") not in _SCHEDULING_DONE or active:
-        return "failing" if failed else state
+        return "failing" if failed or state == "failed" else state
     if state == "cancelled":
         return "cancelled"
     if failed or state == "failed":
         return "failed"
+    if job_states.get("deleted"):
+        return "cancelled"
     if paused:
         return state
     return "completed" if job_states.get("ok") else state

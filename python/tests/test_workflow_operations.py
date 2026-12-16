@@ -1244,10 +1244,17 @@ class TestInvocationOutcome:
         [
             ("completed", {"ok": 3, "error": 1}, "failed"),
             ("scheduled", {"error": 1, "running": 2}, "failing"),
+            ("failed", {"running": 1}, "failing"),
+            ("failed", {"ok": 1}, "failed"),
             ("scheduled", {"ok": 2, "error": 1, "paused": 3}, "failed"),
             ("scheduled", {"ok": 2, "paused": 1}, "scheduled"),
             ("scheduled", {"ok": 2, "skipped": 1}, "completed"),
             ("cancelled", {"ok": 1}, "cancelled"),
+            ("scheduled", {"ok": 1, "deleted": 1}, "cancelled"),
+            ("scheduled", {"ok": 1, "deleting": 1}, "scheduled"),
+            ("scheduled", {"error": 1, "deleted": 1}, "failed"),
+            # A job stopped before it was queued stays stopped: the run is not still moving.
+            ("scheduled", {"ok": 1, "stopped": 1}, "completed"),
         ],
     )
     def test_outcome(self, state, job_states, outcome):

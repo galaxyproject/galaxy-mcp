@@ -44,6 +44,12 @@ The client and `upload_file`'s tus upload drop a query, fragment or trailing sla
 configured Galaxy URL before adding a path; with them, every request reached the wrong path.
 `get_server_info` reports the URL without its query or fragment, which can carry a secret.
 
+### `get_invocations`: `failing` while a failed invocation's jobs still run, `cancelled` for deleted jobs
+
+On both servers, given an invocation id, `outcome` is now `failing`, not `failed`, while an
+invocation Galaxy marks failed still has jobs running; it becomes `failed` once they settle. An
+invocation whose jobs someone deleted, with no failure, is `cancelled`, not `failed`.
+
 ### galaxy-mcp can serve several Galaxies
 
 `buildServer` takes one Galaxy context as before, or several under names. Over several, every
