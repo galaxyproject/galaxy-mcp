@@ -3658,7 +3658,7 @@ def _wait_message(asked: int, processing: int, ready: int, missing: int, more: b
         )
     if more:
         return (
-            f"{ready} of {asked} datasets are ready, and others are still processing. "
+            f"{ready} of {asked} datasets are ready, and others may still be processing. "
             "Call wait_for_datasets again to wait for those."
         )
     if not asked:
@@ -3733,7 +3733,7 @@ async def wait_for_datasets(
             "missing": missing,
         },
         success=True,
-        message=_wait_message(len(wanted), processing, ready, len(missing), more),
+        message=_wait_message(len(datasets) + len(missing), processing, ready, len(missing), more),
     )
 
 

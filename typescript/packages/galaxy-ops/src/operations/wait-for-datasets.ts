@@ -59,7 +59,7 @@ function message({ datasets, missing, done }: DatasetsWait): string {
   }
   if (!done) {
     return (
-      `${ready} of ${asked} datasets are ready, and others are still processing. ` +
+      `${ready} of ${asked} datasets are ready, and others may still be processing. ` +
       "Call wait_for_datasets again to wait for those."
     );
   }

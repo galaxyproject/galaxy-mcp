@@ -148,7 +148,7 @@ Poll with a growing pause (5 s to 30 s) and a limit you choose:
   every other state is still moving. For a failure read §get_job_logs <jobId>§.
 - A workflow: §get_invocations --invocation-id <id>§. Read §outcome§, not §state§: §state§ says only
   whether Galaxy has scheduled the steps.
-- Datasets: §wait_for_datasets <historyId> --dataset-ids <id>...§ waits up to 45 s.
+- Datasets: §wait_for_datasets <historyId> --dataset-ids <id>...§ waits up to 30 s.
 
 ## Safety
 

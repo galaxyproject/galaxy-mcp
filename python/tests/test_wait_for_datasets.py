@@ -98,7 +98,9 @@ def test_is_not_done_while_more_than_50_were_processing():
     result = wait()
 
     assert result.data["done"] is False
-    assert result.message.startswith("50 of 50 datasets are ready, and others are still processing")
+    assert result.message.startswith(
+        "50 of 50 datasets are ready, and others may still be processing"
+    )
 
 
 @pytest.mark.parametrize("state", ["error", "paused", "empty", "deferred", "discarded"])
