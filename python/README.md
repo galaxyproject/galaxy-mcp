@@ -285,6 +285,7 @@ editable markdown, which is what it is for.
 
 - `get_dataset_details`: Dataset metadata, optionally with a short content preview
 - `get_collection_details`: A dataset collection and its elements
+- `create_collection`: Group datasets already in a history into a new `list`, `paired` or `list:paired` collection, to pass to a workflow or a batch tool run
 - `get_job_details`: A job's record by its `job_id`, or the job that produced a `dataset_id` (state, exit code, tool, params, inputs and outputs; no logs)
 - `get_job_logs`: A job's stdout and stderr by `job_id`, each cut to `log_bytes` (default 4096) on line boundaries with a line saying how much was omitted; `0` returns them uncut
 - `list_jobs`: A page of jobs, filtered by history, state and update time, newest first (an unknown history is an empty page, not a 404)

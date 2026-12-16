@@ -6,6 +6,22 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `create_collection`: datasets in a history, as one collection
+
+A new write operation on both servers over `POST /api/histories/{id}/contents`, the request
+bioblend's `create_dataset_collection` makes: datasets already in a history become a new
+`list`, `paired` or `list:paired` collection, so reads uploaded one file at a time can be
+handed to a workflow or mapped over by a tool as one input. Each element is an object --
+`{name, dataset}` for a list, `{name, forward, reverse}` per sample for `list:paired`, one
+`{forward, reverse}` for `paired` -- and an element the type cannot take, a missing or
+repeated name, an unknown key or more than 500 elements is refused before anything is sent,
+in the Python server's words. Galaxy copies the datasets in and the originals stay. A 400
+from Galaxy is a `validation` failure (exit 64). It answers with the collection's id, hid,
+name, type, element count and history. On the CLI a list of objects is one JSON flag:
+`--elements '[...]'` or `--elements @elements.json`. A flag that takes only JSON, such as
+`--elements`, now exits 64 with `--<flag> is not valid JSON: …` when its value is not JSON,
+instead of throwing a SyntaxError; a flag that also takes text still passes it through.
+
 ### galaxy-mcp can serve several Galaxies
 
 `buildServer` takes one Galaxy context as before, or several under names. Over several, every

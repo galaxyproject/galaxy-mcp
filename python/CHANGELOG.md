@@ -56,6 +56,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `create_collection` groups datasets already in a history into a new `list`, `paired` or
+  `list:paired` collection (`POST /api/histories/{id}/contents`), so reads uploaded one file
+  at a time can go to a workflow or a batch tool run as one input. Each element is an object:
+  `{name, dataset}` for a list, `{name, forward, reverse}` per sample for `list:paired`, one
+  `{forward, reverse}` for `paired`. Galaxy copies the datasets into the collection and the
+  originals stay as they are. An element the collection type cannot take, a missing or
+  repeated name, or more than 500 elements is refused before anything is sent.
 - `import_workflow` imports a workflow from its definition: a `.ga` or Format2 dict, the
   same as a JSON object string, or Format2 YAML text. It posts to `POST /api/workflows`,
   with `fill_defaults` (default false) passed through, and answers with `missing_tools`:

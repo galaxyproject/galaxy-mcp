@@ -1,0 +1,131 @@
+{
+  "$comment": "Canned Galaxy replies -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. Matched by method and path; where a route declares a query, every declared parameter must match, and the most specific matching route wins. Where a route declares json, the request's JSON body has to carry each of those keys with that value, and a declared key counts toward specificity like a query parameter.",
+  "baseUrl": "https://galaxy.example/",
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/api/histories/h0001/contents",
+      "query": {},
+      "json": {
+        "type": "dataset_collection",
+        "copy_elements": true
+      },
+      "status": 200,
+      "headers": {},
+      "body": {
+        "model_class": "HistoryDatasetCollectionAssociation",
+        "id": "c0000new",
+        "hid": 7,
+        "name": "Samples",
+        "history_id": "h0001",
+        "collection_type": "list:paired",
+        "populated_state": "ok",
+        "element_count": 2,
+        "elements": [
+          {
+            "model_class": "DatasetCollectionElement",
+            "id": "es1",
+            "element_index": 0,
+            "element_identifier": "s1",
+            "element_type": "dataset_collection",
+            "object": {
+              "model_class": "DatasetCollection",
+              "id": "dcs1",
+              "collection_type": "paired",
+              "populated": true,
+              "element_count": 2,
+              "elements": [
+                {
+                  "model_class": "DatasetCollectionElement",
+                  "id": "e00000c1",
+                  "element_index": 0,
+                  "element_identifier": "forward",
+                  "element_type": "hda",
+                  "object": {
+                    "model_class": "HistoryDatasetAssociation",
+                    "id": "d00000c1",
+                    "state": "ok",
+                    "hda_ldda": "hda",
+                    "history_id": "h0001",
+                    "file_ext": "fastqsanger",
+                    "visible": false,
+                    "purged": false
+                  }
+                },
+                {
+                  "model_class": "DatasetCollectionElement",
+                  "id": "e00000c2",
+                  "element_index": 1,
+                  "element_identifier": "reverse",
+                  "element_type": "hda",
+                  "object": {
+                    "model_class": "HistoryDatasetAssociation",
+                    "id": "d00000c2",
+                    "state": "ok",
+                    "hda_ldda": "hda",
+                    "history_id": "h0001",
+                    "file_ext": "fastqsanger",
+                    "visible": false,
+                    "purged": false
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "model_class": "DatasetCollectionElement",
+            "id": "es2",
+            "element_index": 1,
+            "element_identifier": "s2",
+            "element_type": "dataset_collection",
+            "object": {
+              "model_class": "DatasetCollection",
+              "id": "dcs2",
+              "collection_type": "paired",
+              "populated": true,
+              "element_count": 2,
+              "elements": [
+                {
+                  "model_class": "DatasetCollectionElement",
+                  "id": "e00000c3",
+                  "element_index": 0,
+                  "element_identifier": "forward",
+                  "element_type": "hda",
+                  "object": {
+                    "model_class": "HistoryDatasetAssociation",
+                    "id": "d00000c3",
+                    "state": "ok",
+                    "hda_ldda": "hda",
+                    "history_id": "h0001",
+                    "file_ext": "fastqsanger",
+                    "visible": false,
+                    "purged": false
+                  }
+                },
+                {
+                  "model_class": "DatasetCollectionElement",
+                  "id": "e00000c4",
+                  "element_index": 1,
+                  "element_identifier": "reverse",
+                  "element_type": "hda",
+                  "object": {
+                    "model_class": "HistoryDatasetAssociation",
+                    "id": "d00000c4",
+                    "state": "ok",
+                    "hda_ldda": "hda",
+                    "history_id": "h0001",
+                    "file_ext": "fastqsanger",
+                    "visible": false,
+                    "purged": false
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "deleted": false,
+        "visible": true
+      }
+    }
+  ]
+}

@@ -1,8 +1,8 @@
 {
   "$comment": "Generated golden envelopes from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `input` is spelled in the server's own parameter names, which is what the MCP wire takes. A case whose `outcome` is \"failure\" pins the tool result a failed call answers with instead of an envelope.",
   "source": "python/src/galaxy_mcp/server.py",
-  "caseCount": 306,
-  "failureCaseCount": 107,
+  "caseCount": 312,
+  "failureCaseCount": 111,
   "cases": [
     {
       "tool": "search_tools_by_name",
@@ -1782,6 +1782,50 @@
       "replies": "update_history/several_fields.galaxy.json"
     },
     {
+      "tool": "create_collection",
+      "case": "list_paired",
+      "note": "a pair per sample, nested as Galaxy builds it, and the record trimmed to what to pass on",
+      "outcome": "success",
+      "input": {
+        "history_id": "h0001",
+        "name": "Samples",
+        "collection_type": "list:paired",
+        "elements": [
+          {
+            "name": "s1",
+            "forward": "d0000001",
+            "reverse": "d0000002"
+          },
+          {
+            "name": "s2",
+            "forward": "d0000003",
+            "reverse": "d0000004"
+          }
+        ]
+      },
+      "envelope": "create_collection/list_paired.json",
+      "replies": "create_collection/list_paired.galaxy.json"
+    },
+    {
+      "tool": "create_collection",
+      "case": "list",
+      "note": "a flat list, one dataset per element",
+      "outcome": "success",
+      "input": {
+        "history_id": "h0001",
+        "name": "Reads",
+        "collection_type": "list",
+        "elements": [
+          {
+            "name": "s1",
+            "dataset": "d0000001"
+          }
+        ]
+      },
+      "envelope": "create_collection/list.json",
+      "replies": "create_collection/list.galaxy.json"
+    },
+    {
       "tool": "run_tool",
       "case": "scalar_inputs",
       "note": "nothing that looks like a dataset, so the schema is never fetched",
@@ -2750,6 +2794,44 @@
       "replies": "get_invocations/error_body_under_a_200.galaxy.json"
     },
     {
+      "tool": "create_collection",
+      "case": "dataset_not_found",
+      "note": "Galaxy's own 404 for an element id that names no dataset, quoted by format_error",
+      "outcome": "failure",
+      "input": {
+        "history_id": "h0001",
+        "name": "Reads",
+        "collection_type": "list",
+        "elements": [
+          {
+            "name": "s1",
+            "dataset": "d0000404"
+          }
+        ]
+      },
+      "envelope": "create_collection/dataset_not_found.json",
+      "replies": "create_collection/dataset_not_found.galaxy.json"
+    },
+    {
+      "tool": "create_collection",
+      "case": "history_not_accessible",
+      "note": "and a status that is not about what was named",
+      "outcome": "failure",
+      "input": {
+        "history_id": "h0000403",
+        "name": "Reads",
+        "collection_type": "list",
+        "elements": [
+          {
+            "name": "s1",
+            "dataset": "d0000001"
+          }
+        ]
+      },
+      "envelope": "create_collection/history_not_accessible.json",
+      "replies": "create_collection/history_not_accessible.galaxy.json"
+    },
+    {
       "tool": "search_tools_by_keywords",
       "case": "server_error",
       "note": "its own sentence over the listing fetch",
@@ -3480,6 +3562,44 @@
       },
       "envelope": "import_workflow/refused_by_galaxy.json",
       "replies": "import_workflow/refused_by_galaxy.galaxy.json"
+    },
+    {
+      "tool": "create_collection",
+      "case": "pair_without_a_reverse",
+      "note": "a list:paired element missing its reverse read",
+      "outcome": "failure",
+      "input": {
+        "history_id": "h0001",
+        "name": "Samples",
+        "collection_type": "list:paired",
+        "elements": [
+          {
+            "name": "s1",
+            "forward": "d0000001"
+          }
+        ]
+      },
+      "envelope": "create_collection/pair_without_a_reverse.json",
+      "replies": "get_invocations/malformed_id.galaxy.json"
+    },
+    {
+      "tool": "create_collection",
+      "case": "unknown_element_key",
+      "note": "an element key the tool does not take, quoted the way Python's repr quotes it",
+      "outcome": "failure",
+      "input": {
+        "history_id": "h0001",
+        "name": "Reads",
+        "collection_type": "list",
+        "elements": [
+          {
+            "name": "s1",
+            "file": "d0000001"
+          }
+        ]
+      },
+      "envelope": "create_collection/unknown_element_key.json",
+      "replies": "get_invocations/malformed_id.galaxy.json"
     },
     {
       "tool": "extract_workflow_from_history",
