@@ -28,13 +28,13 @@ Two differences with that server are recorded once here rather than as a row per
 
 | Status | Differences |
 | --- | --- |
-| `intentional` | `14` |
+| `intentional` | `15` |
 | `pending-port` | `0` |
 | `pending-decision` | `4` |
 | `unreviewed-gap` | `57` |
-| **total** | `75` |
+| **total** | `76` |
 
-These are counted apart and ratcheted apart -- at 57 -- because they are not this repository's to close on its own: each one is a rename, an addition or a removal somebody has to agree with galaxyproject/galaxy. 18 have been ruled on so far; the rest have not.
+These are counted apart and ratcheted apart -- at 57 -- because they are not this repository's to close on its own: each one is a rename, an addition or a removal somebody has to agree with galaxyproject/galaxy. 19 have been ruled on so far; the rest have not.
 
 ## What each surface is missing
 
@@ -44,7 +44,7 @@ Every tool any surface has, against the surfaces that do not have it. A name her
 
 **Missing from TypeScript** (5): `connect`, `get_invocation_details`, `get_job_status`, `list_file_source_templates`, `list_user_file_sources`
 
-**Missing from Built-in** (13): `create_collection`, `extract_workflow_from_history`, `get_galaxy_connections`, `get_iwc_workflows`, `get_job_logs`, `get_tool_input_template`, `get_user_tool`, `get_workflow_input_template`, `import_workflow`, `list_jobs`, `recommend_iwc_workflows`, `update_history`, `upload_file`
+**Missing from Built-in** (14): `create_collection`, `extract_workflow_from_history`, `get_galaxy_connections`, `get_iwc_workflows`, `get_job_logs`, `get_tool_input_template`, `get_user_tool`, `get_workflow_input_template`, `import_workflow`, `list_jobs`, `recommend_iwc_workflows`, `update_history`, `upload_file`, `wait_for_datasets`
 
 ## Tools
 
@@ -169,3 +169,4 @@ A row per tool, then a row per parameter the surfaces disagree about. `--` means
 | `upload_file` |  | `2` | `write (tag)` | `write (hint)` | -- | `vs built-in: missing-builtin-tool` | `unreviewed-gap` | Only here. Galaxy's server uploads only from a URL; there is no tool for a local path (the tus upload). |
 | `upload_file_from_url` |  | `0` | `write (tag)` | `write (hint)` | `write (mcp default)` |  |  |  |
 | `upload_file_from_url` | `history_id` |  | `type=string required=false default=none` | `type=string required=false default=none` | `type=string required=true default=none` | `vs built-in: required-mismatch` | `unreviewed-gap` | Galaxy's requires the target history; ours takes it optionally and uploads into the current one when it is left out. |
+| `wait_for_datasets` |  | `7` | `read (tag)` | `read (hint)` | -- | `vs built-in: missing-builtin-tool` | `intentional` | Only here: a wait of at most 45 seconds a call on the datasets of one history. Galaxy's server answers each read at once, so an agent that has just started an upload or a tool polls call by call or hands the watching to the user. |

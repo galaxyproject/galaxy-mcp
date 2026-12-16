@@ -28,6 +28,7 @@ from urllib.parse import quote, urlsplit
 import galaxy_mcp._fastmcp_env  # noqa: F401
 
 # isort: split
+import anyio
 import bioblend
 import pydantic_core
 import requests
@@ -3614,6 +3615,126 @@ def get_history_contents(
                 f"History ID '{history_id}' not found. Make sure to pass a valid history ID string."
             ) from e
         raise ValueError(format_error("Get history contents", e, {"history_id": history_id})) from e
+
+
+# Galaxy's Dataset.non_ready_states. A dataset in any other state stays in it until someone acts.
+# Shared with wait-for-datasets.ts.
+_DATASET_PROCESSING_STATES = ("new", "upload", "queued", "running", "setting_metadata")
+_WAIT_MAX_DATASETS = 50
+_WAIT_POLL_SECONDS = 3
+
+
+def _wait_read(gi: GalaxyInstance, history_id: str, field: str, value: str) -> list[dict[str, Any]]:
+    """The id, hid, name and state of a history's datasets that match one more filter."""
+    try:
+        response = gi.make_get_request(
+            f"{gi.url}/histories/{history_id}/contents",
+            params={
+                "v": "dev",
+                "order": "hid-asc",
+                # One more than is waited for, to know whether there are others.
+                "limit": _WAIT_MAX_DATASETS + 1,
+                "q": ["deleted", "history_content_type", field],
+                "qv": ["False", "dataset", value],
+            },
+        )
+        response.raise_for_status()
+        rows = response.json()
+    except Exception as e:
+        if _is_not_found(e):
+            raise ValueError(
+                f"History ID '{history_id}' not found. Make sure to pass a valid history ID string."
+            ) from e
+        raise ValueError(format_error("Wait for datasets", e, {"history_id": history_id})) from e
+    return [{key: row[key] for key in ("id", "hid", "name", "state")} for row in rows]
+
+
+def _wait_message(asked: int, processing: int, ready: int, missing: int, more: bool) -> str:
+    absent = f" Deleted or not in this history: {missing}." if missing else ""
+    if processing:
+        return (
+            f"{processing} of {asked} datasets are still processing.{absent} "
+            "Call wait_for_datasets again to keep waiting."
+        )
+    if more:
+        return (
+            f"{ready} of {asked} datasets are ready, and others may still be processing. "
+            "Call wait_for_datasets again to wait for those."
+        )
+    if not asked:
+        return "No dataset in this history is processing."
+    if ready + missing < asked:
+        absent += " The rest will not change by themselves."
+    return f"{ready} of {asked} datasets are ready.{absent}"
+
+
+@mcp.tool(tags={"datasets", "read", "core"})
+async def wait_for_datasets(
+    history_id: str,
+    dataset_ids: list[str] | None = None,
+    timeout_seconds: int = 30,
+) -> GalaxyResult:
+    """
+    Wait for uploads or job outputs in a history to finish, then report their states.
+
+    Use it after an upload or run_tool, instead of asking the user to watch. Call it again
+    while data.done is false. It does not tell whether a workflow finished: later steps may
+    not have created their datasets yet.
+
+    Args:
+        history_id: Encoded id of the history that holds the datasets
+        dataset_ids: Encoded dataset ids to wait for, at most 50, not collection ids. Omit to
+            wait for the datasets now processing, the oldest 50 of them
+        timeout_seconds: How long to wait in this call, 1 to 45 seconds (default 30)
+
+    Returns:
+        GalaxyResult with data.done, data.datasets (id, hid, name and state of each) and
+        data.missing (the dataset_ids that are deleted or not in this history)
+    """
+    if not 1 <= timeout_seconds <= 45:
+        raise ValueError(f"timeout_seconds must be 1 to 45 (got {timeout_seconds})")
+    if dataset_ids is not None and not 1 <= len(dataset_ids) <= _WAIT_MAX_DATASETS:
+        raise ValueError(
+            f"dataset_ids takes 1 to {_WAIT_MAX_DATASETS} ids (got {len(dataset_ids)})"
+        )
+    for value in [history_id, *(dataset_ids or [])]:
+        if not _is_encoded_id(value):
+            raise ValueError(
+                f"'{value}' is not a Galaxy id: Galaxy's ids are hex strings, as get_histories "
+                "and get_history_contents report them. Nothing was sent to Galaxy."
+            )
+    gi: GalaxyInstance = ensure_connected()["gi"]
+    deadline = time.monotonic() + timeout_seconds
+    more = False
+    wanted = dataset_ids
+    while True:
+        field, values = "state-in", list(_DATASET_PROCESSING_STATES)
+        if wanted is not None:
+            field, values = "type_id-in", [f"dataset-{dataset_id}" for dataset_id in wanted]
+        datasets = await anyio.to_thread.run_sync(
+            _wait_read, gi, history_id, field, ",".join(values)
+        )
+        # From here on, these datasets: ones added meanwhile do not extend the wait.
+        if wanted is None:
+            more = len(datasets) > _WAIT_MAX_DATASETS
+            datasets = datasets[:_WAIT_MAX_DATASETS]
+            wanted = [dataset["id"] for dataset in datasets]
+        processing = sum(d["state"] in _DATASET_PROCESSING_STATES for d in datasets)
+        if not processing or time.monotonic() + _WAIT_POLL_SECONDS > deadline:
+            break
+        await anyio.sleep(_WAIT_POLL_SECONDS)
+    found = {dataset["id"] for dataset in datasets}
+    missing = [dataset_id for dataset_id in wanted if dataset_id not in found]
+    ready = sum(dataset["state"] == "ok" for dataset in datasets)
+    return GalaxyResult(
+        data={
+            "done": not processing and not more,
+            "datasets": datasets,
+            "missing": missing,
+        },
+        success=True,
+        message=_wait_message(len(datasets) + len(missing), processing, ready, len(missing), more),
+    )
 
 
 def _job_details_failed(dataset_id: str, error: Exception) -> str:
