@@ -28,7 +28,7 @@ function nextInterval(attempt: number, p: PollPolicy): number {
 
 /**
  * Poll GET /api/jobs/{id} until the job settles. ok -> return; any other settled state --
- * a failure, or a job that was skipped or stopped and so produced nothing -- throws with it.
+ * a failure, or a job that was deleted, skipped or stopped and so produced nothing -- throws with it.
  */
 export async function waitForJob(jobId: string, ctx: GalaxyContext): Promise<JobDetail> {
   const start = Date.now();

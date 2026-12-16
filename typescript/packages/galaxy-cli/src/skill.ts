@@ -144,7 +144,7 @@ No operation waits for a job. §run_tool§, §run_user_tool§, §invoke_workflow
 Poll yourself, with a pause that grows (start near 5 s, cap near 30 s) and a limit you choose:
 
 - A job: §get_job_details --job-id <id>§ (or give a dataset id). State §ok§ is success;
-  §error§, §failed§ and §deleted§ are failures; §skipped§ and §stopped§ ended without output;
+  §error§ and §failed§ are failures; §deleted§, §skipped§ and §stopped§ ended early or never ran;
   every other state is still moving. For a failure read §get_job_logs <jobId>§.
 - A workflow: §get_invocations --invocation-id <id>§. Read §outcome§, not §state§: §state§ says only
   whether Galaxy has scheduled the steps.

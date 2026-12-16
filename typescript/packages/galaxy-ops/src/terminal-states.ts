@@ -24,8 +24,11 @@ export const JOB_MODEL_TERMINAL_STATES = ["ok", "error", "deleted"] as const;
  * on a job settles on.
  */
 export const JOB_SETTLED_STATES = ["ok", "skipped", "stopped", "error", "failed", "deleted"] as const;
-/** The settled job states that are a failure. */
-export const JOB_FAILED_STATES = ["error", "failed", "deleted"] as const;
+/**
+ * The settled job states that are a failure. Not deleted: someone deleted that job
+ * (Job.mark_deleted), so it is cancelled, not failed.
+ */
+export const JOB_FAILED_STATES = ["error", "failed"] as const;
 
 export const INVOCATION_NON_TERMINAL_STATES = ["new", "ready"] as const;
 // "Truly finished": cancelled | failed | completed. "scheduled"/"cancelling" are in-flight.

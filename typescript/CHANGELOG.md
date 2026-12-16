@@ -52,6 +52,12 @@ servers, hides tools by name. `buildServer` takes the same filters as `includeTa
 and `excludeTools`. A hidden tool is not registered. A name no tool has stops the server at
 startup, and so, with the cards on, does hiding a tool a shown card calls.
 
+### `get_invocations`: `failing` while a failed invocation's jobs still run, `cancelled` for deleted jobs
+
+On both servers, given an invocation id, `outcome` is now `failing`, not `failed`, while an
+invocation Galaxy marks failed still has jobs running; it becomes `failed` once they settle. An
+invocation whose jobs someone deleted, with no failure, is `cancelled`, not `failed`.
+
 ### galaxy-mcp can serve several Galaxies
 
 `buildServer` takes one Galaxy context as before, or several under names. Over several, every
