@@ -667,6 +667,22 @@
         "reason": "Only here. Galaxy's server uploads only from a URL; there is no tool for a local path (the tus upload)."
       },
       {
+        "tool": "start_file_upload",
+        "param": null,
+        "kind": "missing-builtin-tool",
+        "observed": "python=write (tag) params=[file_name type=string required=true default=none; size type=integer required=true default=none]",
+        "status": "intentional",
+        "reason": "Only here. The client sends a file of its own straight to Galaxy, which a server that runs apart from the client cannot read. Galaxy's server uploads only from a URL."
+      },
+      {
+        "tool": "finish_file_upload",
+        "param": null,
+        "kind": "missing-builtin-tool",
+        "observed": "python=write (tag) params=[file_name type=string required=true default=none; history_id type=string required=true default=none; session_id type=string required=true default=none]",
+        "status": "intentional",
+        "reason": "Only here, as the second half of start_file_upload."
+      },
+      {
         "tool": "upload_file_from_url",
         "param": "history_id",
         "kind": "required-mismatch",
