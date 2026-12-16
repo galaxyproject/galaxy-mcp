@@ -28,13 +28,13 @@ Two differences with that server are recorded once here rather than as a row per
 
 | Status | Differences |
 | --- | --- |
-| `intentional` | `11` |
+| `intentional` | `14` |
 | `pending-port` | `0` |
 | `pending-decision` | `4` |
 | `unreviewed-gap` | `57` |
-| **total** | `72` |
+| **total** | `75` |
 
-These are counted apart and ratcheted apart -- at 57 -- because they are not this repository's to close on its own: each one is a rename, an addition or a removal somebody has to agree with galaxyproject/galaxy. 15 have been ruled on so far; the rest have not.
+These are counted apart and ratcheted apart -- at 57 -- because they are not this repository's to close on its own: each one is a rename, an addition or a removal somebody has to agree with galaxyproject/galaxy. 18 have been ruled on so far; the rest have not.
 
 ## What each surface is missing
 
@@ -44,7 +44,7 @@ Every tool any surface has, against the surfaces that do not have it. A name her
 
 **Missing from TypeScript** (5): `connect`, `get_invocation_details`, `get_job_status`, `list_file_source_templates`, `list_user_file_sources`
 
-**Missing from Built-in** (12): `extract_workflow_from_history`, `get_galaxy_connections`, `get_iwc_workflows`, `get_job_logs`, `get_tool_input_template`, `get_user_tool`, `get_workflow_input_template`, `import_workflow`, `list_jobs`, `recommend_iwc_workflows`, `update_history`, `upload_file`
+**Missing from Built-in** (13): `create_collection`, `extract_workflow_from_history`, `get_galaxy_connections`, `get_iwc_workflows`, `get_job_logs`, `get_tool_input_template`, `get_user_tool`, `get_workflow_input_template`, `import_workflow`, `list_jobs`, `recommend_iwc_workflows`, `update_history`, `upload_file`
 
 ## Tools
 
@@ -59,9 +59,11 @@ A row per tool, then a row per parameter the surfaces disagree about. `--` means
 | `connect` | `api_key` |  | `type=string required=false default=none` | -- | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | Ours takes the key as an argument, because connect is the tool that establishes a session; the built-in's api_key is the per-call credential the comparison drops everywhere. So this row is the one place the dropped parameter is a real difference in what the tool does. |
 | `connect` | `name` |  | `type=string required=false default=none` | -- | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | Ours can hold several Galaxies in one session and names each; the built-in is served by the one Galaxy it runs in, so there is nothing to name. |
 | `connect` | `url` |  | `type=string required=false default=none` | -- | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | Ours points the session at a Galaxy; the built-in is served BY one, so there is no URL to take. |
-| `create_history` |  | `2` | `write (tag)` | `write (hint)` | `write (mcp default)` |  |  |  |
+| `create_collection` |  | `6` | `write (tag)` | `write (hint)` | -- | `vs built-in: missing-builtin-tool` | `intentional` | Only here, and on purpose: POST /api/histories/{id}/contents with type dataset_collection, which groups datasets already in a history into a list, paired or list:paired collection. Workflows and batch tool runs take their samples as a collection, and Galaxy's server has no way to make one, so an agent that uploaded reads one file at a time could not hand them to a workflow without it. The datasets are copied into the collection (copy_elements), as Galaxy's own collection builder does. |
+| `create_history` |  | `3` | `write (tag)` | `write (hint)` | `write (mcp default)` |  |  |  |
 | `create_history` | `history_name` |  | `type=string required=true default=none` | `type=string required=true default=none` | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | One required string under two names: `history_name` here, `name` there. |
 | `create_history` | `name` |  | -- | -- | `type=string required=true default=none` | `vs built-in: missing-py-param` | `unreviewed-gap` | One required string under two names: `name` there, `history_name` here. |
+| `create_history` | `purpose` |  | `type=string required=false default=none` | `type=string required=false default=none` | -- | `vs built-in: missing-builtin-param` | `intentional` | Only here, and on purpose: what the history is for, written as its annotation straight after it is made, so the history says in Galaxy why it exists. Prefixed `AI assistant: `, so it reads apart from a note a person wrote. Galaxy's server takes a name only. |
 | `create_page` |  | `6` | `write (tag), requires >=26.1` | `write (hint), requires >=26.1` | `write (mcp default)` |  |  |  |
 | `create_user_tool` |  | `6` | `write (tag)` | `write (hint)` | `write (mcp default)` |  |  |  |
 | `delete_user_tool` |  | `5` | `write (tag)` | `write (hint)` | `write (mcp default)` |  |  |  |
@@ -146,7 +148,8 @@ A row per tool, then a row per parameter the surfaces disagree about. `--` means
 | `recommend_biocontainer` |  | `6` | `read (tag)` | `read (hint)` | `write (mcp default)` |  |  |  |
 | `recommend_iwc_workflows` |  | `9` | `read (tag)` | `read (hint)` | -- | `vs built-in: missing-builtin-tool` | `unreviewed-gap` | Only here, and what Galaxy's server is missing is BM25, not free-text ranking as such: its search_iwc_workflows takes a natural-language query -- its own examples are sentences -- and ranks the manifest through iwc.search_workflows. That score is a count (lib/galaxy/agents/iwc.py:155): one point per query token found anywhere in name, annotation, tags, the 300-character readme summary and tool names, with no IDF, no term frequency and no length normalisation, so a common word weighs as much as a rare one and integer ties are ordinary. Ours scores with rank_bm25's Okapi over name (counted twice, to weight it), annotation, tags, the whole readme and tool names, minus a stop-word list, so a rare term separates workflows a token count ties and a long readme does not win for being long. It is not one-way: ours tokenises runs of two or more letters, so a term like hg38 tokenises to nothing, where Galaxy's alphanumeric tokeniser keeps it. Both drop zero scores and return match_score. |
 | `revert_page_revision` |  | `2` | `write (tag), requires >=26.1` | `write (hint), requires >=26.1` | `write (mcp default)` |  |  |  |
-| `run_tool` |  | `13` | `write (tag)` | `write (hint)` | `write (mcp default)` |  |  |  |
+| `run_tool` |  | `15` | `write (tag)` | `write (hint)` | `write (mcp default)` |  |  |  |
+| `run_tool` | `purpose` |  | `type=string required=false default=none` | `type=string required=false default=none` | -- | `vs built-in: missing-builtin-param` | `intentional` | Only here, and on purpose: why the run was submitted, written as the annotation of the output datasets and collections Galaxy's reply lists, so the reason stays next to the result. Prefixed `AI assistant: `, so it reads apart from a note a person wrote. A collection's note counts only when Galaxy echoes it back, since Galaxy before 27.0 drops it. |
 | `run_tool` | `tool_version` |  | `type=string required=false default=none` | `type=string required=false default=none` | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | Ours can ask for a specific tool version (posted through to Galaxy, which may still fall back to an installed one); Galaxy's runs whatever version the toolbox resolves for the id and takes no version. |
 | `run_user_tool` |  | `5` | `write (tag)` | `write (hint)` | `write (mcp default)` |  |  |  |
 | `search_iwc_workflows` |  | `5` | `read (tag)` | `read (hint)` | `write (mcp default)` |  |  |  |

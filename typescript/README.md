@@ -132,9 +132,11 @@ Each command's arguments come from that operation's inputs:
 - **Optional values are flags.** e.g. `get_histories --limit 10 --name rnaseq`
   (camelCase inputs become kebab-case flags: `toolVersion` -> `--tool-version`)
 - **Booleans are bare flags.** e.g. `get_history_contents <historyId> --deleted`
-- **Lists are repeatable flags,** required or not. e.g.
+- **Lists of values are repeatable flags,** required or not. e.g.
   `recommend_biocontainer --packages samtools=1.17 --packages bwa`, or the same
   thing as `--packages samtools=1.17 bwa`
+- **A list of objects is one JSON array,** not a repeated flag. e.g.
+  `create_collection <historyId> Reads list --elements '[{"name":"s1","dataset":"abc123"}]'`
 - **Structured inputs take JSON** -- inline or from a file with `@`:
   `run_tool cat1 <historyId> --inputs '{"input1":{"src":"hda","id":"abc123"}}'`
   or `--inputs @inputs.json`
@@ -367,7 +369,7 @@ exit code comes from (see [Output and exit codes](#output-and-exit-codes)). A Ty
 | `list_history_ids` | Compact id + name list of histories |
 | `get_history_details` | One history by id (name, state, counts) |
 | `get_history_contents` | List the datasets and collections in a history |
-| `create_history` *(write)* | Create a new history |
+| `create_history` *(write)* | Create a new history; `--purpose` is saved as its annotation |
 | `update_history` *(write)* | Update history metadata (name, annotation, tags, deleted, published) |
 
 ### Datasets & collections
@@ -375,6 +377,7 @@ exit code comes from (see [Output and exit codes](#output-and-exit-codes)). A Ty
 | --- | --- |
 | `get_dataset_details` | Dataset metadata by id (state, extension, name), with an optional content preview from Galaxy's bounded text route |
 | `get_collection_details` | A dataset collection by id, with its elements |
+| `create_collection` *(write)* | Group datasets already in a history into a new `list`, `paired` or `list:paired` collection; `--elements` is one JSON list, e.g. `'[{"name": "s1", "forward": "<id>", "reverse": "<id>"}]'` for `list:paired` |
 | `get_job_details` | A job's record by `--job-id`, or the job that produced a dataset, given as `<datasetId>` or `--dataset-id` (one of the two): state, exit code, tool, params, inputs and outputs; no logs |
 | `get_job_logs` | A job's stdout and stderr by `<jobId>`, each cut to `--log-bytes` (default 4096) on line boundaries with a line saying how much was omitted; `--log-bytes 0` returns them uncut |
 | `list_jobs` | A page of jobs from Galaxy's job index, filtered by history, state and update time, newest first; no total, so a short page is the last one. An unknown history is an empty page, not a 404 |
@@ -392,7 +395,7 @@ exit code comes from (see [Output and exit codes](#output-and-exit-codes)). A Ty
 | `get_tool_citations` | Citations for a tool by id |
 | `get_tool_run_examples` | Test-data examples (inputs/outputs) for a tool |
 | `get_tool_input_template` | A ready-to-fill inputs skeleton for a tool (call before `run_tool`) |
-| `run_tool` *(write)* | Run a tool and wait until its jobs reach a terminal state |
+| `run_tool` *(write)* | Submit a tool run and return its jobs and outputs without waiting for them; `--purpose` is saved as the annotation of its outputs |
 | `recommend_biocontainer` | Resolve a verified `quay.io/biocontainers` image for a set of conda packages -- how to pick the `container` for `create_user_tool` instead of guessing one |
 
 `recommend_biocontainer` asks quay.io, which is the second host besides Galaxy these operations

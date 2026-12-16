@@ -115,6 +115,14 @@
         "reason": "One required string under two names: `name` there, `history_name` here."
       },
       {
+        "tool": "create_history",
+        "param": "purpose",
+        "kind": "missing-builtin-param",
+        "observed": "python=type=string required=false default=none",
+        "status": "intentional",
+        "reason": "Only here, and on purpose: what the history is for, written as its annotation straight after it is made, so the history says in Galaxy why it exists. Prefixed `AI assistant: `, so it reads apart from a note a person wrote. Galaxy's server takes a name only."
+      },
+      {
         "tool": "download_dataset",
         "param": "file_path",
         "kind": "missing-builtin-param",
@@ -145,6 +153,14 @@
         "observed": "python=100 builtin=500",
         "status": "unreviewed-gap",
         "reason": "Both cap the elements returned and the caps differ: 100 here, 500 there."
+      },
+      {
+        "tool": "create_collection",
+        "param": null,
+        "kind": "missing-builtin-tool",
+        "observed": "python=write (tag) params=[collection_type type=enum<\"list\"|\"list:paired\"|\"paired\">&string required=true default=none; elements type=array&items<object> required=true default=none; history_id type=string required=true default=none; name type=string required=true default=none]",
+        "status": "intentional",
+        "reason": "Only here, and on purpose: POST /api/histories/{id}/contents with type dataset_collection, which groups datasets already in a history into a list, paired or list:paired collection. Workflows and batch tool runs take their samples as a collection, and Galaxy's server has no way to make one, so an agent that uploaded reads one file at a time could not hand them to a workflow without it. The datasets are copied into the collection (copy_elements), as Galaxy's own collection builder does."
       },
       {
         "tool": "extract_workflow_from_history",
@@ -553,6 +569,14 @@
         "observed": "python=type=string required=false default=none",
         "status": "unreviewed-gap",
         "reason": "Ours can ask for a specific tool version (posted through to Galaxy, which may still fall back to an installed one); Galaxy's runs whatever version the toolbox resolves for the id and takes no version."
+      },
+      {
+        "tool": "run_tool",
+        "param": "purpose",
+        "kind": "missing-builtin-param",
+        "observed": "python=type=string required=false default=none",
+        "status": "intentional",
+        "reason": "Only here, and on purpose: why the run was submitted, written as the annotation of the output datasets and collections Galaxy's reply lists, so the reason stays next to the result. Prefixed `AI assistant: `, so it reads apart from a note a person wrote. A collection's note counts only when Galaxy echoes it back, since Galaxy before 27.0 drops it."
       },
       {
         "tool": "search_iwc_workflows",

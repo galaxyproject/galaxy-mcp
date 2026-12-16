@@ -62,7 +62,8 @@ def run() -> None:
         except HTTPStartupError as exc:
             parser.error(str(exc))
     else:
-        server.mcp.run()
+        # Named, so FastMCP's own settings can't turn this launch into a listener.
+        server.mcp.run(transport="stdio")
 
 
 if __name__ == "__main__":

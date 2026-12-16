@@ -9,6 +9,7 @@ import "./get-history-details";
 import "./create-history";
 import "./get-dataset-details";
 import "./get-collection-details";
+import "./create-collection";
 import "./get-history-contents";
 import "./list-workflows";
 import "./get-workflow-details";

@@ -34,14 +34,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer expanded in a `.env`'s `GALAXY_URL` or `GALAXY_API_KEY`. `connect()` still reads
   `.env` again when credentials are missing, but only for those two values: it no longer
   merges the file into the environment, so it can't replace an exported `GALAXY_URL` or change
-  other settings mid-run. Other settings in `.env` (`GALAXY_MCP_*`) are applied once at startup
-  without overriding the environment; `${...}` in them now resolves from the file first. An
-  exported variable shadows the `.env`'s even when empty, and `PYTHON_DOTENV_DISABLED` is
-  honoured. Unchanged: `GALAXY_URL` and `GALAXY_API_KEY` both in the same `.env`, both
-  exported, an exported URL with the key in `.env`, and `connect(url=..., api_key=...)`.
+  other settings mid-run. An exported variable shadows the `.env`'s even when empty, and
+  `PYTHON_DOTENV_DISABLED` is honoured. Unchanged: `GALAXY_URL` and `GALAXY_API_KEY` both in
+  the same `.env`, both exported, an exported URL with the key in `.env`, and
+  `connect(url=..., api_key=...)`.
+- Behaviour change: besides `GALAXY_URL` and `GALAXY_API_KEY`, a `.env` now only supplies
+  `GALAXY_MCP_DISCOVERY_MODE`, `GALAXY_MCP_INCLUDE_TAGS` and `GALAXY_MCP_EXCLUDE_TAGS`, applied
+  once at startup without overriding the environment, and `${...}` is not expanded in any of
+  its values. Every other setting -- the transport, host and port, `GALAXY_MCP_ALLOW_*` and
+  `GALAXY_MCP_ALLOWED_*`, `GALAXY_MCP_EXTRA_ALLOWED_URLS`, the OAuth settings, proxy and
+  CA-bundle variables, and FastMCP's own `FASTMCP_*` settings, which FastMCP read from `./.env`
+  by itself -- used to take effect from whichever `.env` the server found, so a cloned
+  repository could decide where requests went and who could reach the server. They now have to
+  be exported or passed as flags, and the server logs the names of the ones it left out. A
+  stdio launch now always runs over stdio. An HTTP deployment configured through `.env` needs
+  to export its settings instead. Launches that import FastMCP first, such as
+  `fastmcp run server.py`, still let FastMCP read `FASTMCP_*` from `./.env`, and the server
+  warns when they did. To keep FastMCP off `./.env`, importing `galaxy_mcp` sets
+  `FASTMCP_ENV_FILE` to the null device unless it is already exported; the process and its
+  children keep that value, so a host that embeds the server should export its own.
 
 ### Added
 
+- `create_collection` groups datasets already in a history into a new `list`, `paired` or
+  `list:paired` collection (`POST /api/histories/{id}/contents`), so reads uploaded one file
+  at a time can go to a workflow or a batch tool run as one input. Each element is an object:
+  `{name, dataset}` for a list, `{name, forward, reverse}` per sample for `list:paired`, one
+  `{forward, reverse}` for `paired`. Galaxy copies the datasets into the collection and the
+  originals stay as they are. An element the collection type cannot take, a missing or
+  repeated name, or more than 500 elements is refused before anything is sent.
+- `run_tool` and `create_history` take an optional `purpose`: why the run was submitted, or
+  what the history is for, saved as an annotation so the reason stays next to the result in
+  Galaxy. A run's purpose goes on the output datasets, in one batch update, and collections
+  Galaxy's reply lists; a collection's counts only when Galaxy keeps it, which it does from
+  27.0. A history's is written straight after it is made, which works on any Galaxy. The
+  annotation is prefixed `AI assistant: `. Leading and trailing whitespace is trimmed, and a
+  blank purpose counts as none. One with a line break or other control character, or over 300
+  characters for a run or 1000 for a history, is refused before anything is sent. The message
+  gives how many outputs kept the purpose, or whether the history did; a purpose that is not
+  saved never fails the run or the creation.
 - `import_workflow` imports a workflow from its definition: a `.ga` or Format2 dict, the
   same as a JSON object string, or Format2 YAML text. It posts to `POST /api/workflows`,
   with `fill_defaults` (default false) passed through, and answers with `missing_tools`:

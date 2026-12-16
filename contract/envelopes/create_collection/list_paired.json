@@ -1,0 +1,14 @@
+{
+  "data": {
+    "id": "c0000new",
+    "hid": 7,
+    "name": "Samples",
+    "collection_type": "list:paired",
+    "element_count": 2,
+    "history_id": "h0001"
+  },
+  "success": true,
+  "message": "Created list:paired collection 'Samples' (id c0000new) in history h0001.",
+  "count": null,
+  "pagination": null
+}
