@@ -667,6 +667,14 @@
         "reason": "Only here. Galaxy's server uploads only from a URL; there is no tool for a local path (the tus upload)."
       },
       {
+        "tool": "wait_for_datasets",
+        "param": null,
+        "kind": "missing-builtin-tool",
+        "observed": "python=read (tag) params=[dataset_ids type=array&items<string> required=false default=none; history_id type=string required=true default=none; timeout_seconds type=integer required=false default=30]",
+        "status": "intentional",
+        "reason": "Only here: a wait of at most 45 seconds a call on the datasets of one history. Galaxy's server answers each read at once, so an agent that has just started an upload or a tool polls call by call or hands the watching to the user."
+      },
+      {
         "tool": "upload_file_from_url",
         "param": "history_id",
         "kind": "required-mismatch",

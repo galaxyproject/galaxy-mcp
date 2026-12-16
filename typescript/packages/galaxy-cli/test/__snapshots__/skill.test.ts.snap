@@ -74,17 +74,16 @@ missing from the list below means this file is stale.
 
 ## Waiting for jobs
 
-No operation waits for a job. \`run_tool\`, \`run_user_tool\`, \`invoke_workflow\`, \`upload_file\` and
+\`run_tool\`, \`run_user_tool\`, \`invoke_workflow\`, \`upload_file\` and
 \`upload_file_from_url\` return as soon as Galaxy accepts the request, with job or invocation ids.
-Poll yourself, with a pause that grows (start near 5 s, cap near 30 s) and a limit you choose:
+Poll with a growing pause (5 s to 30 s) and a limit you choose:
 
 - A job: \`get_job_details --job-id <id>\` (or give a dataset id). State \`ok\` is success;
   \`error\`, \`failed\` and \`deleted\` are failures; \`skipped\` and \`stopped\` ended without output;
   every other state is still moving. For a failure read \`get_job_logs <jobId>\`.
 - A workflow: \`get_invocations --invocation-id <id>\`. Read \`outcome\`, not \`state\`: \`state\` says only
   whether Galaxy has scheduled the steps.
-- \`--timeout <ms>\` is the poll limit for blocking operations (default 600000). None of the current
-  operations poll, so it changes nothing today.
+- Datasets: \`wait_for_datasets <historyId> --dataset-ids <id>...\` waits up to 45 s.
 
 ## Safety
 
@@ -197,17 +196,16 @@ missing from the list below means this file is stale.
 
 ## Waiting for jobs
 
-No operation waits for a job. \`run_tool\`, \`run_user_tool\`, \`invoke_workflow\`, \`upload_file\` and
+\`run_tool\`, \`run_user_tool\`, \`invoke_workflow\`, \`upload_file\` and
 \`upload_file_from_url\` return as soon as Galaxy accepts the request, with job or invocation ids.
-Poll yourself, with a pause that grows (start near 5 s, cap near 30 s) and a limit you choose:
+Poll with a growing pause (5 s to 30 s) and a limit you choose:
 
 - A job: \`get_job_details --job-id <id>\` (or give a dataset id). State \`ok\` is success;
   \`error\`, \`failed\` and \`deleted\` are failures; \`skipped\` and \`stopped\` ended without output;
   every other state is still moving. For a failure read \`get_job_logs <jobId>\`.
 - A workflow: \`get_invocations --invocation-id <id>\`. Read \`outcome\`, not \`state\`: \`state\` says only
   whether Galaxy has scheduled the steps.
-- \`--timeout <ms>\` is the poll limit for blocking operations (default 600000). None of the current
-  operations poll, so it changes nothing today.
+- Datasets: \`wait_for_datasets <historyId> --dataset-ids <id>...\` waits up to 45 s.
 
 ## Safety
 
