@@ -2773,7 +2773,7 @@ def run_tool(
     - Check job status: get_job_details(output_dataset_id)
     - A failed job's logs: get_job_logs(job_id)
     - View outputs: get_history_contents(history_id)
-    - Download results: download_dataset(output_id)
+    - Download results: download_dataset(output_id, file_path=...)
 
     ERROR HANDLING:
     - "Tool not found": Verify tool_id with search_tools_by_name()
