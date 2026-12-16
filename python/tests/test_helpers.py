@@ -11,6 +11,7 @@ from galaxy_mcp.server import (
     PaginationInfo,
     cancel_workflow_invocation,
     connect,
+    create_collection,
     create_history,
     create_page,
     create_user_tool,
@@ -114,6 +115,7 @@ recommend_iwc_workflows_fn = get_function(recommend_iwc_workflows)
 revert_page_revision_fn = get_function(revert_page_revision)
 run_tool_fn = get_function(run_tool)
 create_user_tool_fn = get_function(create_user_tool)
+create_collection_fn = get_function(create_collection)
 recommend_biocontainer_fn = get_function(recommend_biocontainer)
 delete_user_tool_fn = get_function(delete_user_tool)
 extract_workflow_from_history_fn = get_function(extract_workflow_from_history)
@@ -171,6 +173,7 @@ __all__ = [
     "revert_page_revision_fn",
     "run_tool_fn",
     "create_user_tool_fn",
+    "create_collection_fn",
     "recommend_biocontainer_fn",
     "delete_user_tool_fn",
     "extract_workflow_from_history_fn",

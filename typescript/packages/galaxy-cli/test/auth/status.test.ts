@@ -224,6 +224,14 @@ describe("auth status", () => {
     expect(h.cap.err).toBe("Not logged in. Run: gxy auth login --host <url>\n");
   });
 
+  // All a person sees: one line on stderr, with the Galaxy's full URL in both places, and nothing on stdout.
+  it("with --host and nothing stored, prints exactly one line naming it and the login command", async () => {
+    const h = harness();
+    expect(await statusCommand({ host: OTHER }, h.deps)).toBe(77);
+    expect(h.cap.out).toBe("");
+    expect(h.cap.err).toBe(`Not logged in to ${OTHER}. Run: gxy auth login --host ${OTHER}\n`);
+  });
+
   it("with --host and no login for it, says so, names the login command, and exits 77", async () => {
     const h = harness({ stored: [fakeLogin()] });
     expect(await statusCommand({ host: OTHER }, h.deps)).toBe(77);

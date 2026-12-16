@@ -16,6 +16,7 @@ export const TOOL_TAGS: Record<string, readonly [family: string, access: "read" 
   update_history: ["histories", "write", "core"],
   show_histories: ["histories", "read", "core"],
   show_history: ["histories", "read", "core"],
+  create_collection: ["datasets", "write", "core"],
   download_dataset: ["datasets", "read", "core"],
   get_collection_details: ["datasets", "read", "extended"],
   get_dataset_details: ["datasets", "read", "core"],

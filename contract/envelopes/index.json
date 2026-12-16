@@ -1,8 +1,8 @@
 {
   "$comment": "Generated golden envelopes from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `input` is spelled in the server's own parameter names, which is what the MCP wire takes. A case whose `outcome` is \"failure\" pins the tool result a failed call answers with instead of an envelope.",
   "source": "python/src/galaxy_mcp/server.py",
-  "caseCount": 306,
-  "failureCaseCount": 107,
+  "caseCount": 317,
+  "failureCaseCount": 114,
   "cases": [
     {
       "tool": "search_tools_by_name",
@@ -1740,6 +1740,18 @@
       "replies": "create_history/named.galaxy.json"
     },
     {
+      "tool": "create_history",
+      "case": "with_purpose",
+      "note": "the purpose written as the annotation straight after the history is made",
+      "outcome": "success",
+      "input": {
+        "history_name": "RNA-seq Sample A",
+        "purpose": "Find genes that respond to heat in sample A"
+      },
+      "envelope": "create_history/with_purpose.json",
+      "replies": "create_history/with_purpose.galaxy.json"
+    },
+    {
       "tool": "update_history",
       "case": "name_only",
       "note": "one field changed, which the message has to name and the record has to show",
@@ -1782,6 +1794,50 @@
       "replies": "update_history/several_fields.galaxy.json"
     },
     {
+      "tool": "create_collection",
+      "case": "list_paired",
+      "note": "a pair per sample, nested as Galaxy builds it, and the record trimmed to what to pass on",
+      "outcome": "success",
+      "input": {
+        "history_id": "h0001",
+        "name": "Samples",
+        "collection_type": "list:paired",
+        "elements": [
+          {
+            "name": "s1",
+            "forward": "d0000001",
+            "reverse": "d0000002"
+          },
+          {
+            "name": "s2",
+            "forward": "d0000003",
+            "reverse": "d0000004"
+          }
+        ]
+      },
+      "envelope": "create_collection/list_paired.json",
+      "replies": "create_collection/list_paired.galaxy.json"
+    },
+    {
+      "tool": "create_collection",
+      "case": "list",
+      "note": "a flat list, one dataset per element",
+      "outcome": "success",
+      "input": {
+        "history_id": "h0001",
+        "name": "Reads",
+        "collection_type": "list",
+        "elements": [
+          {
+            "name": "s1",
+            "dataset": "d0000001"
+          }
+        ]
+      },
+      "envelope": "create_collection/list.json",
+      "replies": "create_collection/list.galaxy.json"
+    },
+    {
       "tool": "run_tool",
       "case": "scalar_inputs",
       "note": "nothing that looks like a dataset, so the schema is never fetched",
@@ -1796,6 +1852,30 @@
       },
       "envelope": "run_tool/scalar_inputs.json",
       "replies": "run_tool/scalar_inputs.galaxy.json"
+    },
+    {
+      "tool": "run_tool",
+      "case": "with_purpose",
+      "note": "a run mapped over a collection: its datasets take the purpose in one batch update; Galaxy before 27.0 drops the collections' annotation, so only the datasets count",
+      "outcome": "success",
+      "input": {
+        "history_id": "h0000",
+        "tool_id": "fastqc",
+        "inputs": {
+          "input_file": {
+            "batch": true,
+            "values": [
+              {
+                "src": "hdca",
+                "id": "c0000010"
+              }
+            ]
+          }
+        },
+        "purpose": "Check read quality before trimming"
+      },
+      "envelope": "run_tool/with_purpose.json",
+      "replies": "run_tool/with_purpose.galaxy.json"
     },
     {
       "tool": "run_tool",
@@ -2750,6 +2830,44 @@
       "replies": "get_invocations/error_body_under_a_200.galaxy.json"
     },
     {
+      "tool": "create_collection",
+      "case": "dataset_not_found",
+      "note": "Galaxy's own 404 for an element id that names no dataset, quoted by format_error",
+      "outcome": "failure",
+      "input": {
+        "history_id": "h0001",
+        "name": "Reads",
+        "collection_type": "list",
+        "elements": [
+          {
+            "name": "s1",
+            "dataset": "d0000404"
+          }
+        ]
+      },
+      "envelope": "create_collection/dataset_not_found.json",
+      "replies": "create_collection/dataset_not_found.galaxy.json"
+    },
+    {
+      "tool": "create_collection",
+      "case": "history_not_accessible",
+      "note": "and a status that is not about what was named",
+      "outcome": "failure",
+      "input": {
+        "history_id": "h0000403",
+        "name": "Reads",
+        "collection_type": "list",
+        "elements": [
+          {
+            "name": "s1",
+            "dataset": "d0000001"
+          }
+        ]
+      },
+      "envelope": "create_collection/history_not_accessible.json",
+      "replies": "create_collection/history_not_accessible.galaxy.json"
+    },
+    {
       "tool": "search_tools_by_keywords",
       "case": "server_error",
       "note": "its own sentence over the listing fetch",
@@ -3290,6 +3408,28 @@
       "replies": "get_job_logs/answered_with_another_record.galaxy.json"
     },
     {
+      "tool": "upload_file",
+      "case": "history_lookup_unauthorized",
+      "note": "the upload wrapper's own hint for a rejected key",
+      "outcome": "failure",
+      "input": {
+        "path": "/etc/hosts"
+      },
+      "envelope": "upload_file/history_lookup_unauthorized.json",
+      "replies": "upload_file/history_lookup_unauthorized.galaxy.json"
+    },
+    {
+      "tool": "upload_file",
+      "case": "history_lookup_server_error",
+      "note": "no hint, since the upload wrapper has one only for 401 and 403",
+      "outcome": "failure",
+      "input": {
+        "path": "/etc/hosts"
+      },
+      "envelope": "upload_file/history_lookup_server_error.json",
+      "replies": "upload_file/history_lookup_server_error.galaxy.json"
+    },
+    {
       "tool": "run_tool",
       "case": "refused_over_the_inputs",
       "note": "a 400, with the parameter list and a tool test's example read back for the caller",
@@ -3482,6 +3622,44 @@
       "replies": "import_workflow/refused_by_galaxy.galaxy.json"
     },
     {
+      "tool": "create_collection",
+      "case": "pair_without_a_reverse",
+      "note": "a list:paired element missing its reverse read",
+      "outcome": "failure",
+      "input": {
+        "history_id": "h0001",
+        "name": "Samples",
+        "collection_type": "list:paired",
+        "elements": [
+          {
+            "name": "s1",
+            "forward": "d0000001"
+          }
+        ]
+      },
+      "envelope": "create_collection/pair_without_a_reverse.json",
+      "replies": "get_invocations/malformed_id.galaxy.json"
+    },
+    {
+      "tool": "create_collection",
+      "case": "unknown_element_key",
+      "note": "an element key the tool does not take, quoted the way Python's repr quotes it",
+      "outcome": "failure",
+      "input": {
+        "history_id": "h0001",
+        "name": "Reads",
+        "collection_type": "list",
+        "elements": [
+          {
+            "name": "s1",
+            "file": "d0000001"
+          }
+        ]
+      },
+      "envelope": "create_collection/unknown_element_key.json",
+      "replies": "get_invocations/malformed_id.galaxy.json"
+    },
+    {
       "tool": "extract_workflow_from_history",
       "case": "nothing_named",
       "note": "an extraction naming no job and no input, which Galaxy would store as an empty workflow",
@@ -3621,6 +3799,20 @@
       },
       "envelope": "get_dataset_details/is_a_collection.json",
       "replies": "get_dataset_details/is_a_collection.galaxy.json"
+    },
+    {
+      "tool": "run_tool",
+      "case": "purpose_over_300_characters",
+      "note": "a run purpose longer than a note on an output should be",
+      "outcome": "failure",
+      "input": {
+        "history_id": "h0001",
+        "tool_id": "fastqc",
+        "inputs": {},
+        "purpose": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "envelope": "run_tool/purpose_over_300_characters.json",
+      "replies": "get_invocations/malformed_id.galaxy.json"
     },
     {
       "tool": "import_workflow",

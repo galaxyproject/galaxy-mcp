@@ -60,7 +60,8 @@ def run() -> None:
                 allow_unauthenticated=args.allow_unauthenticated,
             )
         else:
-            server.mcp.run()
+            # Named, so FastMCP's own settings can't turn this launch into a listener.
+            server.mcp.run(transport="stdio")
     except (HTTPStartupError, server.ExcludedToolsError) as exc:
         parser.error(str(exc))
 

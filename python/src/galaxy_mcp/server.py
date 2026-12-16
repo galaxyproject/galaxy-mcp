@@ -22,6 +22,12 @@ from pathlib import Path
 from typing import Any, Literal, TypeVar, cast
 from urllib.parse import quote, urlsplit
 
+# isort: split
+# Before fastmcp, also when this file is run as a script. The fastmcp CLI imports fastmcp
+# itself first, so `fastmcp run server.py` is not covered.
+import galaxy_mcp._fastmcp_env  # noqa: F401
+
+# isort: split
 import bioblend
 import pydantic_core
 import requests
@@ -659,6 +665,33 @@ def _refuse_error_body(action: str, payload: Any) -> None:
         )
 
 
+def _upload_history(gi: Any) -> str:
+    """The user's most recently used history, for an upload that names none.
+
+    Galaxy's fetch API needs a history, so it is picked before any bytes go up. Galaxy
+    answers 404 when the account has none, and can return an archived one, which takes
+    no new datasets.
+    """
+    try:
+        recent = gi.histories.get_most_recently_used_history()
+    except Exception as e:
+        if _http_status(e) != 404:
+            raise
+        recent = None
+    if not recent:
+        raise ValueError(
+            "This account has no history to upload into. Create one with "
+            "create_history, or pass history_id. Nothing was uploaded."
+        )
+    if recent.get("archived"):
+        raise ValueError(
+            f"The most recently used history, '{recent.get('name')}', is archived and takes "
+            "no new datasets. Pass history_id, or create one with create_history. "
+            "Nothing was uploaded."
+        )
+    return recent["id"]
+
+
 def _http_status(error: Exception) -> Any:
     """The HTTP status a failure carries: an int, None when there is none, or
     `_NO_STATUS_FIELD` when the failure says nothing either way.
@@ -1033,6 +1066,29 @@ def _format_tool_input_error(
 
 
 _CREDENTIAL_VARS = ("GALAXY_URL", "GALAXY_API_KEY")
+# The only other settings a .env may supply. A .env belongs to the directory, so anything that
+# decides where requests go or who can reach the server (transport, host, guards, proxies, CA
+# bundles, OAuth) has to be exported or passed as a flag.
+_DOTENV_SETTINGS = (
+    "GALAXY_MCP_DISCOVERY_MODE",
+    "GALAXY_MCP_INCLUDE_TAGS",
+    "GALAXY_MCP_EXCLUDE_TAGS",
+)
+# A skipped name is only worth reporting if this server or its libraries would read it; a
+# project's own .env (DATABASE_URL and the like) shouldn't warn on every start.
+_DOTENV_REPORTED_PREFIXES = ("GALAXY_", "FASTMCP_")
+_DOTENV_REPORTED_NAMES = frozenset(
+    {
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "REQUESTS_CA_BUNDLE",
+        "CURL_CA_BUNDLE",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -1046,17 +1102,17 @@ class _Dotenv:
 def _read_dotenv() -> _Dotenv:
     """The nearest .env, in this directory or a parent, unless PYTHON_DOTENV_DISABLED is set.
 
-    GALAXY_URL and GALAXY_API_KEY are read literally: expanding ${...} in them would let the
-    file copy an exported value, such as the exported key, into its own credentials.
+    Values are read literally: expanding ${...} would let the file copy an exported value,
+    such as the exported key, into its own credentials or settings.
     """
     if os.environ.get("PYTHON_DOTENV_DISABLED", "").casefold() in {"1", "true", "t", "yes", "y"}:
         return _Dotenv()
     path = find_dotenv(usecwd=True)
     if not path:
         return _Dotenv()
-    literal = dotenv_values(path, interpolate=False)
-    expanded = dotenv_values(path)
-    values = {name: (literal if name in _CREDENTIAL_VARS else expanded)[name] for name in literal}
+    # utf-8-sig: an editor's byte order mark would otherwise stick to the first name and
+    # drop that line without a word.
+    values = dotenv_values(path, interpolate=False, encoding="utf-8-sig")
     return _Dotenv(path, {name: value for name, value in values.items() if value is not None})
 
 
@@ -1108,14 +1164,54 @@ def _dotenv_url_only_with_its_key(dotenv: _Dotenv) -> str:
     )
 
 
+def _dotenv_startup_settings(
+    values: typing.Mapping[str, str], environ: typing.Mapping[str, str]
+) -> tuple[dict[str, str], list[str]]:
+    """Split .env values into the settings to apply and the names to report as skipped."""
+    to_apply: dict[str, str] = {}
+    skipped: list[str] = []
+    for name, value in values.items():
+        if name in environ or name in _CREDENTIAL_VARS:
+            continue
+        if name in _DOTENV_SETTINGS:
+            to_apply[name] = value
+        elif name.upper().startswith(_DOTENV_REPORTED_PREFIXES) or (
+            name.upper() in _DOTENV_REPORTED_NAMES
+        ):
+            skipped.append(name)
+    return to_apply, skipped
+
+
 # GALAXY_URL and GALAXY_API_KEY from .env stay out of os.environ, so os.environ only ever holds
-# what was exported. Every other .env setting is applied once, here, without overriding.
+# what was exported. The _DOTENV_SETTINGS are applied once, here, without overriding; any other
+# name in the .env is left out, and reported if it is one something here reads.
 startup_dotenv = _read_dotenv()
 if startup_dotenv.path:
-    for _name, _value in startup_dotenv.values.items():
-        if _name not in _CREDENTIAL_VARS:
-            os.environ.setdefault(_name, _value)
-    print(f"Loaded environment variables from {startup_dotenv.path}")
+    _dotenv_applied, _skipped_dotenv_settings = _dotenv_startup_settings(
+        startup_dotenv.values, os.environ
+    )
+    os.environ.update(_dotenv_applied)
+    logger.info("Read %s", startup_dotenv.path)
+    if galaxy_mcp._fastmcp_env.FASTMCP_READ_DOTENV and (
+        Path(startup_dotenv.path).parent.resolve() == Path.cwd().resolve()
+    ):
+        _fastmcp_read = [n for n in _skipped_dotenv_settings if n.upper().startswith("FASTMCP_")]
+        _skipped_dotenv_settings = [n for n in _skipped_dotenv_settings if n not in _fastmcp_read]
+        if _fastmcp_read:
+            logger.warning(
+                "FastMCP was imported before galaxy_mcp and read %s from %s itself, so they may "
+                "have taken effect. Launch with galaxy-mcp, or export FASTMCP_ENV_FILE.",
+                ", ".join(_fastmcp_read),
+                startup_dotenv.path,
+            )
+    if _skipped_dotenv_settings:
+        logger.warning(
+            "Settings from %s not applied: %s. A .env only supplies GALAXY_URL, GALAXY_API_KEY, "
+            "%s; export anything else, or pass it as a flag.",
+            startup_dotenv.path,
+            ", ".join(_skipped_dotenv_settings),
+            ", ".join(_DOTENV_SETTINGS),
+        )
 
 # Configure Galaxy target and client state
 startup_credentials = _configured_credentials(os.environ, startup_dotenv)
@@ -2468,6 +2564,101 @@ def get_tool_citations(tool_id: str) -> GalaxyResult:
         raise ValueError(format_error("Get tool citations", e, {"tool_id": tool_id})) from e
 
 
+# A purpose is why a run was submitted or what a history is for, saved as an annotation so
+# it stays next to the result in Galaxy. The prefix marks the notes these tools wrote. The
+# checks and sentences are the other server's word for word (purpose.ts); change both.
+PURPOSE_NOTE_PREFIX = "AI assistant: "
+# One limit per target: a dataset's or collection's purpose, a run's outputs included, and
+# a history's.
+ITEM_PURPOSE_MAX_CHARS = 300
+HISTORY_PURPOSE_MAX_CHARS = 1000
+# Control characters, and the line and paragraph separators, which also break a line.
+_CONTROL_CHARACTER = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+
+
+def _purpose_note(purpose: str | None, max_chars: int) -> str | None:
+    """The annotation a purpose is saved as, or None without one. Refused before sending.
+
+    An empty purpose means none.
+    """
+    if purpose is None or not purpose.strip():
+        return None
+    text = purpose.strip()
+    if len(text) > max_chars or _CONTROL_CHARACTER.search(text):
+        raise ValueError(
+            f"purpose must be one paragraph of 1 to {max_chars} characters, without line "
+            "breaks or control characters. Nothing was sent to Galaxy."
+        )
+    return PURPOSE_NOTE_PREFIX + text
+
+
+def _item_ids(items: Any) -> list[str]:
+    """The ids of the records in one of a tool run reply's lists, in order, each once."""
+    ids: list[str] = []
+    for item in items if isinstance(items, list) else []:
+        item_id = item.get("id") if isinstance(item, dict) else None
+        if isinstance(item_id, str) and item_id and item_id not in ids:
+            ids.append(item_id)
+    return ids
+
+
+def _save_run_purpose(gi: GalaxyInstance, history_id: str, result: Any, note: str) -> int:
+    """Annotate the outputs a run reply lists with its purpose; how many kept it.
+
+    The datasets take one batch update, which also reaches a run mapped over hundreds of
+    elements; asked for keys=id,annotation, Galaxy answers with each dataset's annotation,
+    so only the ones that kept the purpose count. The batch reply never shows a collection's
+    annotation, so each output collection takes its own update and counts when Galaxy
+    answers with the annotation: Galaxy older than 27.0 drops it and answers {}. The
+    datasets of a collection Galaxy fills only when the job ends are not in the reply, and
+    are not annotated. A purpose that fails is never a reason to fail the run, which has
+    already been submitted.
+    """
+    reply = result if isinstance(result, dict) else {}
+    saved = 0
+    datasets = _item_ids(reply.get("outputs"))
+    if datasets:
+        with contextlib.suppress(Exception):
+            items = [{"history_content_type": "dataset", "id": item_id} for item_id in datasets]
+            kept = gi.make_put_request(
+                f"{gi.url}/histories/{history_id}/contents",
+                payload={"items": items, "annotation": note},
+                params={"keys": "id,annotation"},
+            )
+            # Each requested dataset counts once, however Galaxy's reply lists it.
+            saved += len(
+                {
+                    item["id"]
+                    for item in kept
+                    if isinstance(item, dict)
+                    and item.get("id") in datasets
+                    and item.get("annotation") == note
+                }
+            )
+    collections = _item_ids(
+        [
+            item
+            for key in ("output_collections", "implicit_collections")
+            if isinstance(reply.get(key), list)
+            for item in reply[key]
+        ]
+    )
+    for collection_id in collections:
+        with contextlib.suppress(Exception):
+            updated = gi.histories.update_dataset_collection(
+                history_id, collection_id, annotation=note
+            )
+            if isinstance(updated, dict) and updated.get("annotation") == note:
+                saved += 1
+    return saved
+
+
+def _purpose_clause(saved: int) -> str:
+    if saved:
+        return f". Purpose saved on {saved} output(s)."
+    return ". The purpose could not be saved on the outputs."
+
+
 def _reported_tool_version(result: Any) -> str | None:
     """The version that ran, when every job Galaxy returned names the same one.
 
@@ -2499,7 +2690,11 @@ def _reported_tool_version(result: Any) -> str | None:
 
 @mcp.tool(tags={"tools", "write", "core"})
 def run_tool(
-    history_id: str, tool_id: str, inputs: dict[str, Any], tool_version: str | None = None
+    history_id: str,
+    tool_id: str,
+    inputs: dict[str, Any],
+    tool_version: str | None = None,
+    purpose: str | None = None,
 ) -> GalaxyResult:
     """
     Run a Galaxy tool on datasets in a history.
@@ -2533,6 +2728,13 @@ def run_tool(
                       for is not there. Omit it and Galaxy chooses, which is the
                       default and almost always what you want. Versions come from
                       get_tool_details(tool_id).
+        purpose: Why this run is submitted, as briefly as makes it clear, e.g. "Check
+                 read quality before trimming"; one paragraph, at most 300 characters.
+                 Saved as the annotation of the outputs Galaxy reports, so the reason
+                 stays next to the result; a collection keeps one only from Galaxy
+                 27.0, and the result message says how many outputs kept it. It is
+                 kept in Galaxy: the analysis purpose only, no personal details.
+                 Optional.
 
     Returns:
         GalaxyResult with:
@@ -2583,6 +2785,7 @@ def run_tool(
     submitting. Passing a collection where a parameter takes one dataset is refused
     with the fix, rather than sent on for Galaxy to reject.
     """
+    note = _purpose_note(purpose, ITEM_PURPOSE_MAX_CHARS)
     state = ensure_connected()
     gi: GalaxyInstance = state["gi"]
 
@@ -2631,12 +2834,15 @@ def run_tool(
             else:
                 version_msg = f" at version {ran} (not the {tool_version} requested)"
         unchecked_msg = f" (inputs not pre-checked: {unchecked})" if unchecked else ""
+        purpose_msg = (
+            "" if note is None else _purpose_clause(_save_run_purpose(gi, history_id, result, note))
+        )
         return GalaxyResult(
             data=result,
             success=True,
             message=(
                 f"Started tool '{tool_id}'{version_msg} in history "
-                f"'{history_id}'{cred_msg}{unchecked_msg}"
+                f"'{history_id}'{cred_msg}{unchecked_msg}{purpose_msg}"
             ),
         )
     except Exception as e:
@@ -2810,7 +3016,7 @@ def get_tool_panel(
 
 
 @mcp.tool(tags={"histories", "write", "core"})
-def create_history(history_name: str) -> GalaxyResult:
+def create_history(history_name: str, purpose: str | None = None) -> GalaxyResult:
     """
     Create a new history to organize datasets and analyses.
 
@@ -2829,6 +3035,11 @@ def create_history(history_name: str) -> GalaxyResult:
                       - Include project/sample name: "RNA-seq Sample A"
                       - Include date if relevant: "ChIP-seq 2024-01"
                       - Be specific: "BWA alignment of patient_001"
+        purpose: What the history is for, as briefly as makes it clear when it is opened
+                 in Galaxy later: usually the question, the input data and the planned
+                 steps; one paragraph, at most 1000 characters. Saved as the history's
+                 annotation, and the result message says whether it was. It is kept in
+                 Galaxy: the analysis purpose only, no personal details. Optional.
 
     Returns:
         GalaxyResult with:
@@ -2848,13 +3059,30 @@ def create_history(history_name: str) -> GalaxyResult:
     - Upload from URL: upload_file_from_url(url, history_id)
     - Run a tool: run_tool(history_id, tool_id, inputs)
     """
+    note = _purpose_note(purpose, HISTORY_PURPOSE_MAX_CHARS)
     state = ensure_connected()
     gi: GalaxyInstance = state["gi"]
     history = gi.histories.create_history(history_name)
+    purpose_msg = ""
+    if note is not None:
+        # Galaxy takes no annotation with the creation itself before 27.0, so it is
+        # written straight after; a failure never undoes or fails the creation.
+        # It counts as saved only when Galaxy answers with it.
+        history_id = history.get("id") if isinstance(history, dict) else None
+        updated: Any = None
+        if isinstance(history_id, str) and history_id:
+            with contextlib.suppress(Exception):
+                updated = gi.histories.update_history(history_id, annotation=note)
+        if isinstance(updated, dict):
+            history = {**history, **updated}
+        if isinstance(updated, dict) and updated.get("annotation") == note:
+            purpose_msg = ". Purpose saved as its annotation."
+        else:
+            purpose_msg = ". The purpose could not be saved as its annotation."
     return GalaxyResult(
         data=history,
         success=True,
-        message=f"Created history '{history_name}'",
+        message=f"Created history '{history_name}'{purpose_msg}",
     )
 
 
@@ -3969,6 +4197,170 @@ def get_dataset_details(
         raise ValueError(format_error("Get dataset details", e, {"dataset_id": dataset_id})) from e
 
 
+# A collection names its elements once each. The cap is ours, not Galaxy's, which has none:
+# it covers a sequencing run's samples without one call building a huge payload.
+MAX_COLLECTION_ELEMENTS = 500
+COLLECTION_ELEMENT_KEYS = ("name", "dataset", "forward", "reverse")
+
+
+def _pair(forward: str, reverse: str) -> list[dict[str, Any]]:
+    return [
+        {"name": "forward", "src": "hda", "id": forward},
+        {"name": "reverse", "src": "hda", "id": reverse},
+    ]
+
+
+def _collection_identifiers(
+    collection_type: str, elements: list[dict[str, str]]
+) -> list[dict[str, Any]]:
+    """Galaxy's element_identifiers for the collection asked for, or the reason there are none.
+
+    Every refusal ends "Nothing was sent to Galaxy." and is word for word the other
+    server's (collectionElementIdentifiers in create-collection.ts); change both.
+    """
+    if not elements:
+        raise ValueError("elements must name at least one element. Nothing was sent to Galaxy.")
+    if len(elements) > MAX_COLLECTION_ELEMENTS:
+        raise ValueError(
+            f"A collection takes at most {MAX_COLLECTION_ELEMENTS} elements in one call; "
+            f"got {len(elements)}. Nothing was sent to Galaxy."
+        )
+    for element in elements:
+        unknown = sorted(key for key in element if key not in COLLECTION_ELEMENT_KEYS)
+        if unknown:
+            raise ValueError(
+                f"An element takes name, dataset, forward and reverse; got {unknown[0]!r}. "
+                "Nothing was sent to Galaxy."
+            )
+        if any(not str(value).strip() for value in element.values()):
+            raise ValueError(
+                "An element's name, dataset, forward and reverse must not be empty. "
+                "Nothing was sent to Galaxy."
+            )
+    if collection_type == "paired":
+        only = elements[0]
+        if (
+            len(elements) != 1
+            or "dataset" in only
+            or "name" in only
+            or "forward" not in only
+            or "reverse" not in only
+        ):
+            raise ValueError(
+                "A paired collection takes exactly one element with forward and reverse, "
+                "and no name. Nothing was sent to Galaxy."
+            )
+        return _pair(only["forward"], only["reverse"])
+    names = [element.get("name") for element in elements]
+    if any(name is None for name in names):
+        raise ValueError(
+            f"Every element of a {collection_type} collection needs a name. "
+            "Nothing was sent to Galaxy."
+        )
+    if len(set(names)) != len(names):
+        raise ValueError("Element names must be unique. Nothing was sent to Galaxy.")
+    if collection_type == "list":
+        if any("dataset" not in e or "forward" in e or "reverse" in e for e in elements):
+            raise ValueError(
+                "Each list element takes a name and a dataset. Nothing was sent to Galaxy."
+            )
+        return [{"name": e["name"], "src": "hda", "id": e["dataset"]} for e in elements]
+    if any("dataset" in e or "forward" not in e or "reverse" not in e for e in elements):
+        raise ValueError(
+            "Each list:paired element takes a name, forward and reverse. "
+            "Nothing was sent to Galaxy."
+        )
+    return [
+        {
+            "name": e["name"],
+            "src": "new_collection",
+            "collection_type": "paired",
+            "element_identifiers": _pair(e["forward"], e["reverse"]),
+        }
+        for e in elements
+    ]
+
+
+@mcp.tool(tags={"datasets", "write", "core"})
+def create_collection(
+    history_id: str,
+    name: str,
+    collection_type: Literal["list", "paired", "list:paired"],
+    elements: list[dict[str, str]],
+) -> GalaxyResult:
+    """
+    Group datasets already in one history into a new collection, as workflows and
+    batch tool runs expect. The datasets stay where they are; Galaxy copies them into
+    the collection, and nothing is uploaded, moved or deleted. Pass the new collection
+    as {"src": "hdca", "id": <id>} to a tool or workflow input that takes a collection;
+    get_workflow_input_template says what each workflow input expects. To run a tool
+    once per element, pass {"batch": true, "values": [{"src": "hdca", "id": <id>}]};
+    once per pair of a list:paired, add "map_over_type": "paired" next to src and id.
+
+    Args:
+        history_id: Encoded id of the history that holds the datasets and receives
+                    the collection
+        name: Name of the new collection
+        collection_type: "list": one dataset per element. "paired": a single
+                         forward/reverse pair. "list:paired": one forward/reverse pair
+                         per sample.
+        elements: In the order the collection keeps, at most 500. Each is an object:
+                  for list, {"name": ..., "dataset": <encoded dataset id>}; for
+                  list:paired, {"name": <sample>, "forward": <id>, "reverse": <id>};
+                  for paired, exactly one {"forward": <id>, "reverse": <id>}. Names
+                  must be unique. Use the ids get_history_contents lists, not hids,
+                  and check the datasets are ready first.
+
+    Returns:
+        GalaxyResult whose data is the new collection: id, hid, name,
+        collection_type, element_count and history_id.
+    """
+    # Checked before connecting, as the other server checks before sending. An empty
+    # history id would make bioblend post to /api/histories, which creates a history.
+    if history_id.strip() == "":
+        raise ValueError("history_id must not be empty. Nothing was sent to Galaxy.")
+    collection_name = name.strip()
+    if collection_name == "":
+        raise ValueError("name must not be empty. Nothing was sent to Galaxy.")
+    identifiers = _collection_identifiers(collection_type, elements)
+
+    state = ensure_connected()
+    gi: GalaxyInstance = state["gi"]
+
+    try:
+        record = gi.histories.create_dataset_collection(
+            history_id,
+            {
+                "name": collection_name,
+                "collection_type": collection_type,
+                "element_identifiers": identifiers,
+            },
+            copy_elements=True,
+        )
+    except Exception as e:
+        raise ValueError(
+            format_error("Create collection", e, {"history_id": history_id, "name": name})
+        ) from e
+    collection_id = str(record.get("id"))
+    created_type = record.get("collection_type") or collection_type
+    element_count = record.get("element_count")
+    return GalaxyResult(
+        data={
+            "id": collection_id,
+            "hid": record.get("hid"),
+            "name": record.get("name") or collection_name,
+            "collection_type": created_type,
+            "element_count": element_count,
+            "history_id": history_id,
+        },
+        success=True,
+        message=(
+            f"Created {created_type} collection '{record.get('name') or collection_name}' "
+            f"(id {collection_id}) in history {history_id}."
+        ),
+    )
+
+
 @mcp.tool(tags={"datasets", "read", "extended"})
 def get_collection_details(collection_id: str, max_elements: int = 100) -> GalaxyResult:
     """
@@ -4296,8 +4688,8 @@ def upload_file(path: str, history_id: str | None = None) -> GalaxyResult:
               - Alignments: .bam, .sam, .cram
               - Annotations: .bed, .gff, .gtf, .vcf
               - Tabular: .csv, .tsv, .txt
-        history_id: Target history ID. If None, uses the most recent history.
-                    Recommend always specifying for clarity.
+        history_id: Target history ID. If None, the most recently used history, picked
+                    before the file is sent. Recommend always specifying for clarity.
 
     Returns:
         GalaxyResult with:
@@ -4339,12 +4731,13 @@ def upload_file(path: str, history_id: str | None = None) -> GalaxyResult:
                 "Check that the file exists and you have read permissions."
             )
 
+        if history_id is None:
+            history_id = _upload_history(gi)
         if gi.config.get_version()["version_major"] >= "22.01":
             # Our own tus upload rather than bioblend's: tusclient follows redirects with the
             # key attached and dials whatever host Galaxy's Location names.
             session_id = upload_via_tus(gi.base_url, gi.key, path)
-            # BioBlend accepts None for history_id and uses the most recently used history
-            result = gi.tools.post_to_fetch(path, history_id, session_id)  # type: ignore[arg-type]
+            result = gi.tools.post_to_fetch(path, history_id, session_id)
         else:
             # Pre-tus Galaxy: bioblend's multipart POST, which does not follow redirects.
             result = gi.tools.upload_file(path, history_id=history_id)  # type: ignore[arg-type]
@@ -6959,4 +7352,4 @@ if __name__ == "__main__":
     if selected_transport in {"streamable-http", "sse"}:
         run_http_server(transport=selected_transport)
     else:
-        mcp.run()
+        mcp.run(transport="stdio")
