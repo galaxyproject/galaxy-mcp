@@ -184,6 +184,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the file. Before, it sent every byte and Galaxy's fetch API then refused the missing
   history. An account with no history, or whose most recent history is archived, is refused
   with nothing sent.
+- `download_dataset` no longer says that leaving out `file_path` returns the content. It never
+  did; the tool now points to `get_dataset_details`, which previews text datasets.
 
 ## [1.12.0] - 2026-10-19
 
