@@ -515,6 +515,7 @@ describe("get_invocations outcome", () => {
     ["scheduled", { ok: 2, paused: 1 }, "scheduled"],
     ["scheduled", { ok: 2, skipped: 1 }, "completed"],
     ["cancelled", { ok: 1 }, "cancelled"],
+    ["cancelling", { deleted: 2 }, "cancelling"],
     ["scheduled", { ok: 1, deleted: 1 }, "cancelled"],
     ["scheduled", { ok: 1, deleting: 1 }, "scheduled"],
     ["scheduled", { error: 1, deleted: 1 }, "failed"],
