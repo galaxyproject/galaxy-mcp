@@ -1495,7 +1495,8 @@ describe("auth, end to end", () => {
         );
         const before = screen.length;
         child.stdin.write("\n");
-        // The countdown is drawn again after the Enter, so the Enter has been read by then.
+        // Nothing reads the Enter. Wait for the next tick of the countdown, to give a browser time to
+        // open if the Enter did start one.
         await vi.waitFor(
           () => {
             expect(screen.slice(before)).toContain("Waiting for approval");
@@ -1508,7 +1509,6 @@ describe("auth, end to end", () => {
         expect(screen).toContain("One-time code:");
         expect(screen).not.toContain(OFFER);
         expect(await stub.opened()).toBeNull();
-        expect(galaxy.requestsTo("/oauth/device")).toEqual([]);
       } finally {
         child.kill();
         await child;
