@@ -348,7 +348,7 @@ class TestDatasetOperations:
             assert result.data["content_available"] is True
             assert result.data["file_size"] == len(mock_content)
             assert result.data["dataset_info"]["name"] == "test_data"
-            assert "memory" in result.data["note"]
+            assert "not in this result" in result.data["note"]
 
             # No file_ext on the record, so to_ext falls back to "dat" as the TS op does
             mock_galaxy_instance.make_get_request.assert_called_once_with(

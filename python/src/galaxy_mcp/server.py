@@ -2773,7 +2773,7 @@ def run_tool(
     - Check job status: get_job_details(output_dataset_id)
     - A failed job's logs: get_job_logs(job_id)
     - View outputs: get_history_contents(history_id)
-    - Download results: download_dataset(output_id)
+    - Download results: download_dataset(output_id, file_path=...)
 
     ERROR HANDLING:
     - "Tool not found": Verify tool_id with search_tools_by_name()
@@ -4577,14 +4577,16 @@ def download_dataset(
     require_ok_state: bool = True,
 ) -> GalaxyResult:
     """
-    Download a dataset from Galaxy to the local filesystem or memory
+    Download a dataset from Galaxy to the local filesystem
+
+    Without file_path the content is fetched and discarded, and the result describes the dataset
+    only. To read the start of a text dataset, use get_dataset_details.
 
     Args:
         dataset_id: Galaxy dataset ID - a hexadecimal hash string identifying the dataset
                    (a 16-character hex string)
         file_path: Local filesystem path where to save the downloaded file
                   (e.g., '/path/to/data.txt', requires write access to filesystem)
-                  If not provided, downloads to memory instead
         use_default_filename: Deprecated - use file_path for specific locations
                              (default: True, ignored when file_path not provided)
         require_ok_state: Only allow download if dataset processing state is 'ok'
@@ -4592,20 +4594,16 @@ def download_dataset(
 
     Returns:
         GalaxyResult with download information in data field:
-        - file_path: Path where file was saved (None if downloaded to memory)
+        - file_path: Path where file was saved (None without file_path)
         - suggested_filename: Recommended filename based on dataset name
         - content_available: Whether content was successfully downloaded
         - file_size: Size of downloaded content in bytes
         - dataset_info: Dataset metadata (name, extension, state, genome build)
-
-    IMPORTANT FOR LLMs: If you don't have filesystem write access (common in sandboxed
-    environments), omit the file_path parameter to download content to memory. Only
-    specify file_path if you can actually write files to the local filesystem.
     """
     if file_path:
         require_local_files(
             "download_dataset(file_path=...)",
-            "Omit file_path to receive the content in the response instead.",
+            "Use get_dataset_details to read the start of a text dataset.",
         )
     state = ensure_connected()
     gi: GalaxyInstance = state["gi"]
@@ -4643,7 +4641,7 @@ def download_dataset(
                 "content_available": True,
                 "file_size": file_size,  # Keep consistent with existing API
                 "note": (
-                    "Content downloaded to memory. Use file_path parameter to save to a location."
+                    "The content is not in this result."
                     if not file_path
                     else "File saved to specified path."
                 ),
