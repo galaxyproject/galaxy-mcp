@@ -2734,7 +2734,7 @@ def run_tool(
                  stays next to the result; a collection keeps one only from Galaxy
                  27.0, and the result message says how many outputs kept it. It is
                  kept in Galaxy: the analysis purpose only, no personal details.
-                 Optional.
+                 Give it for every analysis run.
 
     Returns:
         GalaxyResult with:

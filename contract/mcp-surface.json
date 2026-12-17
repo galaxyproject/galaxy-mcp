@@ -1747,7 +1747,7 @@
               }
             ],
             "default": null,
-            "description": "Why this run is submitted, as briefly as makes it clear, e.g. \"Check\n     read quality before trimming\"; one paragraph, at most 300 characters.\n     Saved as the annotation of the outputs Galaxy reports, so the reason\n     stays next to the result; a collection keeps one only from Galaxy\n     27.0, and the result message says how many outputs kept it. It is\n     kept in Galaxy: the analysis purpose only, no personal details.\n     Optional."
+            "description": "Why this run is submitted, as briefly as makes it clear, e.g. \"Check\n     read quality before trimming\"; one paragraph, at most 300 characters.\n     Saved as the annotation of the outputs Galaxy reports, so the reason\n     stays next to the result; a collection keeps one only from Galaxy\n     27.0, and the result message says how many outputs kept it. It is\n     kept in Galaxy: the analysis purpose only, no personal details.\n     Give it for every analysis run."
           }
         },
         "required": [

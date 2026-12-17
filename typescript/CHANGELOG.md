@@ -45,7 +45,8 @@ counts only when Galaxy keeps it (27.0 and newer). Leading and trailing whitespa
 and a blank purpose counts as none. One with a line break or other control character, or over
 300 characters for a run or 1000 for a history, is a `validation` failure before anything is
 sent. The message gives how many outputs kept the purpose, or whether the history did; a
-purpose that is not saved never fails the run or the creation.
+purpose that is not saved never fails the run or the creation. `run_tool` asks for a purpose on
+every analysis run, though it stays optional.
 
 ### Uploads go to a history that takes them, and requests ignore a query on the Galaxy URL
 
