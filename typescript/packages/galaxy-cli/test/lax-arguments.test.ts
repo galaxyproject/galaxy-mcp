@@ -93,6 +93,14 @@ describe("a numeric flag, decoded the way the other surface decodes it", () => {
     expect(asked.some((url) => url.includes("/api/pages"))).toBe(false);
   });
 
+  it("exits 64 for a JSON flag that is not JSON, without calling Galaxy", async () => {
+    const asked: string[] = [];
+    const run = await runCli(["create_collection", "h1", "Reads", "list", "--elements", "["], asked);
+    expect(run.exitCode).toBe(64);
+    expect(run.stderr).toContain("--elements is not valid JSON");
+    expect(asked).toEqual([]);
+  });
+
   it("takes a converted version through to the query string", async () => {
     const asked: string[] = [];
     const run = await runCli(["get_workflow_details", "w1", "--version", "3", "--format", "json"], asked);

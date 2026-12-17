@@ -4,6 +4,7 @@ Test dataset-related operations
 
 from unittest.mock import Mock, patch
 
+import bioblend
 import pytest
 
 from .test_helpers import (
@@ -61,6 +62,75 @@ class TestDatasetOperations:
                 mock_galaxy_instance.tools.post_to_fetch.assert_called_once_with(
                     "/path/to/test.txt", "test_history_1", "sess1"
                 )
+
+    def test_upload_file_without_a_history_picks_the_most_recent_first(self, mock_galaxy_instance):
+        mock_galaxy_instance.histories.get_most_recently_used_history.return_value = {"id": "h7"}
+        with (
+            patch.dict(galaxy_state, {"connected": True, "gi": mock_galaxy_instance}),
+            patch("os.path.exists", return_value=True),
+            patch("galaxy_mcp.server.upload_via_tus", return_value="sess1"),
+        ):
+            upload_file_fn("/path/to/test.txt")
+        mock_galaxy_instance.tools.post_to_fetch.assert_called_once_with(
+            "/path/to/test.txt", "h7", "sess1"
+        )
+
+    def test_upload_file_without_any_history_sends_nothing(self, mock_galaxy_instance):
+        # Galaxy answers 404 when the account has no history.
+        mock_galaxy_instance.histories.get_most_recently_used_history.side_effect = (
+            bioblend.ConnectionError("No accessible history found.", status_code=404)
+        )
+        with (
+            patch.dict(galaxy_state, {"connected": True, "gi": mock_galaxy_instance}),
+            patch("os.path.exists", return_value=True),
+            patch("galaxy_mcp.server.upload_via_tus") as tus,
+            pytest.raises(ValueError, match="no history to upload into"),
+        ):
+            upload_file_fn("/path/to/test.txt")
+        tus.assert_not_called()
+
+    def test_upload_file_into_an_archived_recent_history_sends_nothing(self, mock_galaxy_instance):
+        mock_galaxy_instance.histories.get_most_recently_used_history.return_value = {
+            "id": "h7",
+            "name": "Old run",
+            "archived": True,
+        }
+        with (
+            patch.dict(galaxy_state, {"connected": True, "gi": mock_galaxy_instance}),
+            patch("os.path.exists", return_value=True),
+            patch("galaxy_mcp.server.upload_via_tus") as tus,
+            pytest.raises(ValueError, match="'Old run', is archived"),
+        ):
+            upload_file_fn("/path/to/test.txt")
+        tus.assert_not_called()
+
+    def test_upload_file_keeps_other_history_lookup_failures(self, mock_galaxy_instance):
+        mock_galaxy_instance.histories.get_most_recently_used_history.side_effect = (
+            bioblend.ConnectionError("Server error", status_code=500)
+        )
+        with (
+            patch.dict(galaxy_state, {"connected": True, "gi": mock_galaxy_instance}),
+            patch("os.path.exists", return_value=True),
+            patch("galaxy_mcp.server.upload_via_tus") as tus,
+            pytest.raises(ValueError, match="Server error"),
+        ):
+            upload_file_fn("/path/to/test.txt")
+        tus.assert_not_called()
+
+    def test_upload_file_history_lookup_with_no_reply(self, mock_galaxy_instance):
+        # bioblend's text for a GET that got no reply, as the TypeScript server words it too.
+        mock_galaxy_instance.histories.get_most_recently_used_history.side_effect = (
+            bioblend.ConnectionError("Connection refused, 0 attempts left", body="")
+        )
+        with (
+            patch.dict(galaxy_state, {"connected": True, "gi": mock_galaxy_instance}),
+            patch("os.path.exists", return_value=True),
+            patch("galaxy_mcp.server.upload_via_tus") as tus,
+            pytest.raises(ValueError) as raised,
+        ):
+            upload_file_fn("/path/to/test.txt")
+        assert str(raised.value) == "Failed to upload file: Connection refused, 0 attempts left: "
+        tus.assert_not_called()
 
     def test_upload_file_not_found(self, mock_galaxy_instance):
         """Test upload with non-existent file"""

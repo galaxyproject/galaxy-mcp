@@ -237,10 +237,12 @@ class ToolVisibilityMiddleware(Middleware):
         get_session_state: SessionStateFn,
         include_tags: set[str] | None = None,
         exclude_tags: set[str] | None = None,
+        exclude_names: set[str] | None = None,
     ) -> None:
         self._get_session_state = get_session_state
         self._include_tags = set(include_tags) if include_tags else None
         self._exclude_tags = set(exclude_tags) if exclude_tags else set()
+        self._exclude_names = set(exclude_names) if exclude_names else set()
         self._admin_cache: dict[tuple[str, str], bool] = {}
         self._user_tools_cache: dict[str, bool] = {}
 
@@ -281,6 +283,8 @@ class ToolVisibilityMiddleware(Middleware):
             return None
 
     def _is_visible(self, tool: Tool, hidden_tags: set[str]) -> bool:
+        if tool.name in self._exclude_names:
+            return False
         tags = set(tool.tags or ())
         if self._exclude_tags & tags:
             return False

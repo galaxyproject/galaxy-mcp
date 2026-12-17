@@ -15,9 +15,9 @@ const SUBMISSION = {
 };
 
 describe("run_tool", () => {
-  it("has parity name run_tool and the other server's four parameters", () => {
+  it("has parity name run_tool and the other server's five parameters", () => {
     expect(runToolOp.name).toBe("run_tool");
-    expect(Object.keys(runToolOp.input).sort()).toEqual(["historyId", "inputs", "toolId", "toolVersion"]);
+    expect(Object.keys(runToolOp.input).sort()).toEqual(["historyId", "inputs", "purpose", "toolId", "toolVersion"]);
   });
 
   it("submits to the classic tools endpoint and hands back what Galaxy said", async () => {

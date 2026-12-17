@@ -9,6 +9,7 @@
  */
 import { z, type ZodRawShape } from "zod";
 import type { GalaxyContext } from "@galaxyproject/galaxy-ops";
+import { TOOL_TAGS } from "./visibility.js";
 
 export const SERVER_PARAMETER = "server";
 
@@ -108,19 +109,12 @@ const OFF_GALAXY = new Set([
 ]);
 
 /**
- * Tools whose only change is on this machine. download_dataset can overwrite a local file, so it
- * is not read-only to a client, but it only reads Galaxy.
+ * What a tool does with Galaxy: `read`, `write` (tagged so) or `none`. That is what the selection
+ * rule asks, and contract/server-selection.json lists it for every tool; the tests hold this to it.
  */
-const LOCAL_WRITES = new Set(["download_dataset"]);
-
-/**
- * What a tool does with Galaxy, which is what the selection rule asks: a write is a change to
- * Galaxy, not anything a client's read-only hint covers. contract/server-selection.json lists
- * every tool, and the tests hold this to it.
- */
-export function galaxyUse(tool: string, readOnly: boolean): GalaxyUse {
+export function galaxyUse(tool: string): GalaxyUse {
   if (OFF_GALAXY.has(tool)) return "none";
-  return readOnly || LOCAL_WRITES.has(tool) ? "read" : "write";
+  return TOOL_TAGS[tool]?.[1] === "write" ? "write" : "read";
 }
 
 /** Which connection one call uses, or the sentence that refuses it. */

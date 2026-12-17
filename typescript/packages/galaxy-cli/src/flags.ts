@@ -9,8 +9,12 @@ const WRAPPERS = new Set(["optional", "nullable", "default"]);
 function unwrap(schema: ZodTypeAny): ZodTypeAny {
   // Zod v4 exposes the def under `.def`; optional/nullable/default each wrap an innerType, and
   // .nullish() stacks two of them, so this has to keep peeling rather than peel once.
-  const def = (schema as unknown as { def?: { type?: string; innerType?: ZodTypeAny } }).def;
+  const def = (schema as unknown as { def?: { type?: string; innerType?: ZodTypeAny; in?: ZodTypeAny; out?: ZodTypeAny } })
+    .def;
   if (def && def.type && WRAPPERS.has(def.type) && def.innerType) return unwrap(def.innerType);
+  // z.preprocess is a pipe from a transform: it takes what the schema after it describes.
+  const first = (def?.in as unknown as { def?: { type?: string } } | undefined)?.def?.type;
+  if (def?.type === "pipe" && first === "transform" && def.out) return unwrap(def.out);
   return schema;
 }
 function typeTag(schema: ZodTypeAny): string | undefined {
@@ -34,6 +38,11 @@ const takesJson = (schema: ZodTypeAny): boolean => {
   return tag === "record" || tag === "object" || isJsonObjectSchema(unwrap(schema));
 };
 
+const listsObjects = (schema: ZodTypeAny): boolean => {
+  const element = (unwrap(schema) as unknown as { def?: { element?: ZodTypeAny } }).def?.element;
+  return element !== undefined && takesJson(element);
+};
+
 export function classifyField(schema: ZodTypeAny): FieldKind {
   const tag = typeTag(schema);
   if (takesJson(schema)) return "json";
@@ -41,6 +50,9 @@ export function classifyField(schema: ZodTypeAny): FieldKind {
   // `--inputs @file.json` stops reading the file and hands the op the literal "@file.json".
   if (unionMembers(schema)?.some(takesJson)) return "json";
   if (tag === "boolean") return "boolean";
+  // A list of objects cannot be spelled one flag value per element, so it is one JSON flag
+  // holding the whole list: create_collection's elements, `--elements '[{"name": ...}]'`.
+  if (tag === "array" && listsObjects(schema)) return "json";
   // A list is a repeatable flag whether it is required or not. As a positional it could only
   // ever arrive as one string, which every array schema here refuses -- so an op that takes
   // one had no working command line at all.
@@ -167,7 +179,17 @@ export function buildInput(
         error: { message: `${key} was given twice, as the positional argument and as --${flag}; give it once` },
       };
     }
-    raw[key] = kind === "json" ? readJsonArg(String(val), takesString(schema as ZodTypeAny)) : val;
+    if (kind !== "json") {
+      raw[key] = val;
+      continue;
+    }
+    try {
+      raw[key] = readJsonArg(String(val), takesString(schema as ZodTypeAny));
+    } catch (err) {
+      // Bad JSON is the caller's to fix, so it is a usage error like any other refused flag.
+      if (!(err instanceof SyntaxError)) throw err;
+      return { success: false, error: { message: `--${flag} is not valid JSON: ${err.message}` } };
+    }
   }
   const parsed = z.object(shape).safeParse(laxenLikePydantic(shape, raw));
   return parsed.success
