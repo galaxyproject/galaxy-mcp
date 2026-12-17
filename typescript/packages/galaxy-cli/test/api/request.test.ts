@@ -242,7 +242,14 @@ describe("apiUrl", () => {
     ["api/..%5Cx", BASE],
     ["..%2F..%2Fother/x", PREFIXED],
     ["/api/histories/..%2F..%2F..%2Fother", PREFIXED],
-  ])("refuses %j, which climbs out of /api/ once a proxy decodes the slash", (target, base) => {
+    // Encoded twice, for two proxies, or one that decodes twice.
+    ["..%252F..%252Fother", BASE],
+    ["api/%252e%252e%252fx", BASE],
+    ["api/..%255Cx", BASE],
+    // Decoded twice this stays under /api/, but decoded once it does not.
+    ["/api/a%252Fb%2F..%2F..%2Fother", BASE],
+    [`${BASE}/api/..%252Fx`, BASE],
+  ])("refuses %j, which can climb out of /api/ once a proxy decodes it", (target, base) => {
     expect(refusal(() => apiUrl(base, target)).message).toContain("leads outside");
   });
 
@@ -328,6 +335,9 @@ describe("apiUrl", () => {
         "@",
         ":",
         "..%2F..",
+        "..%252F..",
+        "%252e%252e%2f",
+        "a%252Fb%2F..",
         "%2f",
         "%5C..",
       ),
@@ -347,9 +357,17 @@ describe("apiUrl", () => {
         expect(url.origin).toBe(b.origin);
         expect(url.pathname === root || url.pathname.startsWith(`${root}/`)).toBe(true);
         expect(url.username + url.password).toBe("");
-        // Read as a proxy that decodes an encoded slash would read it, too.
-        const decoded = new URL(`${b.origin}${url.pathname.replace(/%2f|%5c/gi, "/")}`).pathname;
-        expect(decoded === root || decoded.startsWith(`${root}/`)).toBe(true);
+        // And as two proxies would read it, each decoding slashes, backslashes and dots, and then
+        // resolving `..`.
+        let seen = url.pathname;
+        for (let hop = 0; hop < 2; hop++) {
+          const path = seen
+            .replace(/%2f|%5c/gi, "/")
+            .replace(/%2e/gi, ".")
+            .replace(/%25/g, "%");
+          seen = new URL(`${b.origin}${path}`).pathname;
+          expect(seen === root || seen.startsWith(`${root}/`)).toBe(true);
+        }
         expect(touchesApiKey(url.pathname)).toBe(false);
       }),
       { numRuns: 2000 },

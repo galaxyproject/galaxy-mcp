@@ -148,15 +148,7 @@ export function apiUrl(baseUrl: string, target: string): URL {
   }
   url.hash = "";
   const underApi = (path: string) => path === `${prefix}/api` || path.startsWith(`${prefix}/api/`);
-  // A proxy in front of Galaxy may decode an encoded slash (`%2F`, or `%5C` for a backslash) and
-  // only then resolve `..`, so `..%2F..%2Fother` would reach another application on the same host,
-  // key and all. The path must stay under /api/ read that way too. An encoded slash is not refused
-  // outright: Galaxy's tool ids hold slashes, and `/api/tools/<id>` takes them encoded.
-  // Read only once the origin is the Galaxy's, and with that origin put in front rather than given
-  // as a base, so a path that decodes to `//host/...` is still a path and not a host.
-  const decoded = () => new URL(`${base.origin}${url.pathname.replace(/%2f|%5c/gi, "/")}`).pathname;
-  const inside = url.origin === base.origin && underApi(url.pathname) && underApi(decoded());
-  if (!inside) {
+  if (url.origin !== base.origin || !underApi(url.pathname)) {
     throw new ApiArgError(
       hasScheme(target)
         ? `${describePath(url)} is not under ${root}/, the API of the Galaxy in use, so nothing was sent. Give a path such as /api/histories, and --url to use another Galaxy.`
@@ -168,18 +160,19 @@ export function apiUrl(baseUrl: string, target: string): URL {
       "api does not call Galaxy's api_key routes, which print, replace or delete your API key, so nothing was sent. Manage keys in Galaxy's user preferences.",
     );
   }
+  if (hidesDotDot(url.pathname)) {
+    throw new ApiArgError(
+      `${hasScheme(target) ? describePath(url) : sanitize(target)} has an encoded ".." in it. A proxy could read that as a path that leads outside ${root}/, so nothing was sent.`,
+    );
+  }
   return url;
 }
 
 /**
- * Whether `pathname` reaches one of Galaxy's `/api/users/<id>/api_key` routes, which print the
- * user's key (into an agent's transcript), replace it or delete it. They are refused for every
- * spelling: the path is percent-decoded until nothing changes (Galaxy decodes once, a proxy in
- * front of it may again, so `api%5Fkey` and `api%255Fkey` count), then read as a URL is, so a
- * backslash is a slash and `..` is resolved. Any segment named `api_key`, in any case, counts.
- * Galaxy 26.1 has no other route with such a segment.
+ * `pathname` percent-decoded until nothing changes. Galaxy decodes a path once, and each proxy in
+ * front of it may decode it again, so `%2F` and `%252F` can both end up as a slash.
  */
-export function touchesApiKey(pathname: string): boolean {
+function fullyDecoded(pathname: string): string {
   let path = pathname;
   for (let i = 0; i < 8; i++) {
     const next = path.replace(/%([0-9a-f]{2})/gi, (_, hex: string) =>
@@ -188,6 +181,32 @@ export function touchesApiKey(pathname: string): boolean {
     if (next === path) break;
     path = next;
   }
+  return path;
+}
+
+/**
+ * Whether `pathname`, from a parsed URL, has a `..` that shows only once it is decoded. The URL
+ * parser has already resolved every plain `..`, but not one beside an encoded slash: a proxy that
+ * decodes `/api/..%2F..%2Fother` and then resolves it would send the key to another application on
+ * the same host.
+ *
+ * Any such `..` is refused, even one that seems to stay under `/api/`, because where it leads
+ * depends on how many times the path is decoded. An encoded slash alone is fine: Galaxy's tool ids
+ * hold slashes, and `/api/tools/<id>` takes them encoded.
+ */
+export function hidesDotDot(pathname: string): boolean {
+  return fullyDecoded(pathname).split(/[\\/]/).includes("..");
+}
+
+/**
+ * Whether `pathname` reaches one of Galaxy's `/api/users/<id>/api_key` routes, which print the
+ * user's key (into an agent's transcript), replace it or delete it. They are refused for every
+ * spelling: the path is fully decoded (so `api%5Fkey` and `api%255Fkey` count), then read as a URL
+ * is, so a backslash is a slash and `..` is resolved. Any segment named `api_key`, in any case, counts.
+ * Galaxy 26.1 has no other route with such a segment.
+ */
+export function touchesApiKey(pathname: string): boolean {
+  const path = fullyDecoded(pathname);
   let resolved: string;
   try {
     // Put after an origin rather than given a base, so a path that decodes to `//host/...` stays a path.

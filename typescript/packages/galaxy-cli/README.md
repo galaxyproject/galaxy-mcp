@@ -384,9 +384,9 @@ gxy api /api/datasets/<id>/display > dataset.tsv   # the bytes as Galaxy sent th
   once there's a way to keep them off an agent's easy path.
 - **The path** is under the Galaxy's `/api/`. `histories`, `/api/histories` and a URL copied from a
   browser (`https://usegalaxy.org/api/histories`) all name the same route. A path that climbs out of
-  `/api/` (with `..`, `%2e%2e`, a backslash, or an encoded slash such as `..%2F` that a proxy might
-  decode), or a URL for anything else, is refused with exit 64 before anything is sent. To call
-  another Galaxy, choose it with `--url`.
+  `/api/` (with `..`, `%2e%2e` or a backslash), or a URL for anything else, is refused with exit 64
+  before anything is sent. So is a `..` beside an encoded slash, such as `..%2F` or `..%252F`,
+  because a proxy might decode it. To call another Galaxy, choose it with `--url`.
 - **Galaxy's `api_key` routes are refused** (`/api/users/<id>/api_key` and below), however the path
   is spelled, because they print your key. Manage keys in Galaxy's user preferences.
 - **Fields** go in the query string, in the order given and with repeats kept (Galaxy's `q` and `qv`
