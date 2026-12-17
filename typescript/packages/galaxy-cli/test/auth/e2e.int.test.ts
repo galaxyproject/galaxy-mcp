@@ -776,6 +776,8 @@ describe("auth, end to end", () => {
       // Its token is in the keyring, which is off, so there is none to hand out.
       const token = await run(["auth", "token", "--host", galaxy.baseUrl]);
       expect(token.exitCode, token.stderr).toBe(77);
+      // 77 is also "not logged in", so check that this is the keyring being off.
+      expect(token.stderr).toContain("GXY_NO_KEYRING");
       expect(token.stdout).toBe("");
       expect(galaxy.pendingCodes()).toEqual([]);
       expect(galaxy.requests).toEqual([]);
