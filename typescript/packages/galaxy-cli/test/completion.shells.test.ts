@@ -301,8 +301,15 @@ drive() {
  * replaces, and drops any other break character, which the script has to allow for.) It needs
  * python3, to drive the terminal.
  */
-describe(installed("python3") ? bashTitle + " in a pseudo-terminal" : "bash in a pseudo-terminal (skipped: python3 is not installed)", { timeout: 60_000 }, () => {
-  const ok = bashOk && installed("python3");
+// Python's `pty` module is Unix-only, so on Windows there is no terminal to drive.
+const ptyTitle =
+  process.platform === "win32"
+    ? "bash in a pseudo-terminal (skipped: Python's pty module is Unix-only)"
+    : installed("python3")
+      ? bashTitle + " in a pseudo-terminal"
+      : "bash in a pseudo-terminal (skipped: python3 is not installed)";
+describe(ptyTitle, { timeout: 60_000 }, () => {
+  const ok = bashOk && installed("python3") && process.platform !== "win32";
   const helper = fileURLToPath(new URL("./support/readline-bash.py", import.meta.url));
   /** Type `typed` (a `\t` is TAB) into an interactive bash that has sourced the script. */
   async function type(typed: string, setup = "") {

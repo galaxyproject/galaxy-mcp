@@ -142,6 +142,20 @@ export function classifyHttp(status: number, errorBody: unknown): GalaxyError {
 }
 
 /**
+ * A 400 from a write as a validation failure: Galaxy refused what the call named (an id it
+ * cannot decode, a hid that is not a collection), so the caller has to change the call. As
+ * `connection` an agent would retry it and the CLI would exit 69 for a usage error. The
+ * reply's facts stay on the error so the surface words it like every other failure.
+ */
+export function refusedAsValidation(err: unknown): unknown {
+  if (!(err instanceof GalaxyError) || err.http?.status !== 400) return err;
+  const refused = new GalaxyValidationError(err.message, { cause: err });
+  refused.http = err.http;
+  if (err.errCode !== undefined) refused.errCode = err.errCode;
+  return refused;
+}
+
+/**
  * What an unfollowed redirect says, on every surface.
  *
  * Its own text rather than the library's quote of the reply: a proxy's 301 body is HTML, and

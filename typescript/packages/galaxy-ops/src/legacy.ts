@@ -58,3 +58,13 @@ export async function legacyDelete<T>(ctx: GalaxyContext, path: string, init?: u
   if (answeredWithAFailure(response) || error) throw httpError(response, error);
   return data as T;
 }
+
+/** PUT variant of {@link legacyGet} -- for history item updates the bindings type too narrowly. */
+export async function legacyPut<T>(ctx: GalaxyContext, path: string, init?: unknown): Promise<T> {
+  const put = ctx.client.PUT as unknown as Verb;
+  const { data, error, response } = await put(path, init);
+  if (answeredWithAFailure(response) || error || data == null) {
+    throw httpError(response, error);
+  }
+  return data as T;
+}

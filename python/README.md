@@ -229,9 +229,13 @@ export GALAXY_MCP_INCLUDE_TAGS="core,histories"   # show only tools carrying one
 export GALAXY_MCP_EXCLUDE_TAGS="write"            # then drop any tool carrying one of these
 ```
 
+To hide single tools, list them by name in `GALAXY_MCP_EXCLUDE_TOOLS`, for example `list_history_ids,get_tool_panel`. It applies after the tag filters, and a name the server has no tool for stops it at startup. The TypeScript server checks this list against its own tools, so `connect`, which only this server has, stops it at startup.
+
+For a leaner catalog, set only `GALAXY_MCP_EXCLUDE_TAGS=pages` and `GALAXY_MCP_EXCLUDE_TOOLS=get_tool_panel,list_history_ids,get_iwc_workflows`. This hides Galaxy Pages, tool-panel browsing, and two listings already covered: `get_histories` returns history ids, and `search_iwc_workflows` finds IWC workflows.
+
 The middleware also hides the `admin` and `user_tools` tags from callers that cannot use them, probing the connected Galaxy for `is_admin` and for `enable_unprivileged_tools`. Mind the cache scope: the middleware is constructed once when the server module loads, so those answers are cached for the life of the process, not per session -- the admin answer keyed by URL and API key, the `user_tools` answer by URL alone, and so shared across every key on that server. No tool currently carries either tag, so this half is inert until tools are labelled for it.
 
-The code-mode meta-tools are added by FastMCP's transform and carry no tags at all, so tag filtering and `--discovery-mode code` do not combine: with `GALAXY_MCP_INCLUDE_TAGS` set, all three meta-tools are hidden.
+The code-mode meta-tools are added by FastMCP's transform and carry no tags at all, so tag filtering and `--discovery-mode code` do not combine: with `GALAXY_MCP_INCLUDE_TAGS` set, all three meta-tools are hidden. `GALAXY_MCP_EXCLUDE_TOOLS` still applies in code mode: `get_schema` does not describe a named tool and `run_galaxy_tool` cannot call it.
 
 ## Available MCP Tools
 
@@ -278,13 +282,14 @@ editable markdown, which is what it is for.
 - `list_history_ids`: A compact id-and-name list, for when you just need an id; 100 per page
 - `get_history_details`: One history's metadata and item counts, without its contents
 - `get_history_contents`: The datasets and collections inside a history
-- `create_history`: Create a history
+- `create_history`: Create a history; an optional `purpose` is saved as its annotation
 - `update_history`: Rename, annotate, tag, delete, or publish a history
 
 ### Datasets, collections, and jobs
 
 - `get_dataset_details`: Dataset metadata, optionally with a short content preview
 - `get_collection_details`: A dataset collection and its elements
+- `create_collection`: Group datasets already in a history into a new `list`, `paired` or `list:paired` collection, to pass to a workflow or a batch tool run
 - `get_job_details`: A job's record by its `job_id`, or the job that produced a `dataset_id` (state, exit code, tool, params, inputs and outputs; no logs)
 - `get_job_logs`: A job's stdout and stderr by `job_id`, each cut to `log_bytes` (default 4096) on line boundaries with a line saying how much was omitted; `0` returns them uncut
 - `list_jobs`: A page of jobs, filtered by history, state and update time, newest first (an unknown history is an empty page, not a 404)
@@ -301,7 +306,7 @@ editable markdown, which is what it is for.
 - `get_tool_citations`: How to cite a tool
 - `get_tool_run_examples`: The tool's own XML test definitions, as written -- good for seeing how inputs are shaped, but some expect failure and their input files are test fixtures
 - `get_tool_input_template`: A ready-to-fill `inputs` skeleton plus a compact schema; call this before `run_tool` when the shape is unclear
-- `run_tool`: Run a Galaxy tool in a history
+- `run_tool`: Run a Galaxy tool in a history; an optional `purpose` is saved as the annotation of its outputs
 - `recommend_biocontainer`: Resolve a verified `quay.io/biocontainers` image for a set of conda packages. Registered **only** when the `container-recommend` extra is installed
 
 ### User-defined tools

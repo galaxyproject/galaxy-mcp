@@ -10,6 +10,7 @@
     "get_page_revision",
     "revert_page_revision",
     "get_collection_details",
+    "create_collection",
     "create_user_tool",
     "list_user_tools",
     "delete_user_tool",
@@ -17,6 +18,10 @@
     "run_user_tool"
   ],
   "uncovered": [
+    {
+      "tool": "create_collection",
+      "reason": "No live scenario yet: building one needs datasets uploaded into the run's history and read back by id first, and none has been written or run against the test Galaxy. The golden envelopes pin its answer and its refusals on both servers until one is."
+    },
     {
       "tool": "run_user_tool",
       "reason": "Running one needs a Galaxy with enable_beta_tool_formats on, a user holding the user_tool_execute role, and a container runtime on the job runner; the test Galaxy has none of the three, and a refusal-only scenario would claim the tool without ever running one."

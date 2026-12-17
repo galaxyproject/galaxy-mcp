@@ -63,7 +63,8 @@ export function uploadPathIn(location: string, prefix: string): string | undefin
 export function tusUploadFile(opts: TusUploadOptions): Promise<string> {
   return new Promise((resolve, reject) => {
     const { apiKey, path, signal } = opts;
-    const baseUrl = opts.baseUrl.replace(/\/+$/, "");
+    // Without a query or fragment, which would end up in the middle of the upload's path.
+    const baseUrl = opts.baseUrl.split(/[?#]/, 1)[0]!.replace(/\/+$/, "");
     const file = basename(path);
     const data = readFileSync(path);
     const size = statSync(path).size;

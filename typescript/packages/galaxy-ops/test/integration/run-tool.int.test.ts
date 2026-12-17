@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { createGalaxyContext, getUser, runTool } from "../../src/index";
+import { legacyGet } from "../../src/legacy";
 
 const URL = process.env.GALAXY_URL;
 const KEY = process.env.GALAXY_API_KEY;
@@ -23,5 +24,32 @@ run("integration: runTool submits on a real Galaxy", () => {
     // jobs in whatever state Galaxy started them in.
     expect(Array.isArray(result.jobs)).toBe(true);
     expect((result.jobs as unknown[]).length).toBeGreaterThan(0);
+  }, 120_000);
+
+  it("saves a purpose as the annotation of the datasets the run reports", async () => {
+    const ctx = createGalaxyContext({ baseUrl: URL!, apiKey: KEY! });
+    // Galaxy's upload tool takes pasted text and needs no dataset, so the run stands on its own.
+    const result = await runTool(
+      {
+        toolId: "upload1",
+        historyId: HISTORY!,
+        inputs: {
+          file_type: "txt",
+          dbkey: "?",
+          "files_0|type": "upload_dataset",
+          "files_0|url_paste": "purpose check\n",
+          "files_0|NAME": "purpose-check.txt",
+        },
+        purpose: "Check the integration test",
+      },
+      ctx,
+    );
+    const outputs = (result.outputs ?? []) as { id: string }[];
+    expect(outputs.length).toBeGreaterThan(0);
+    const shown = await legacyGet<{ annotation?: unknown }>(
+      ctx,
+      `/api/histories/${encodeURIComponent(HISTORY!)}/contents/${encodeURIComponent(outputs[0]!.id)}`,
+    );
+    expect(shown.annotation).toBe("AI assistant: Check the integration test");
   }, 120_000);
 });

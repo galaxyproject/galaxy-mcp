@@ -119,7 +119,8 @@ async function run(_in: Record<string, never>, ctx: GalaxyContext): Promise<Serv
         .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     : [];
   const info: ServerInfo = {
-    url: ctx.baseUrl ?? "",
+    // Without a query or fragment, which can carry a secret and are not part of where requests go.
+    url: (ctx.baseUrl ?? "").split(/[?#]/, 1)[0]!,
     // A supplied version was never fetched, so there is no payload to hand back -- but it is
     // the version being enforced, and answering "version ?" for one we know is worse than
     // answering with the one field we can honestly fill.

@@ -5,6 +5,7 @@ import { describe, it, expect } from "vitest";
 import { z, type ZodTypeAny } from "zod";
 import { Command } from "commander";
 import {
+  createCollectionOp,
   getInvocationsOp,
   getJobDetailsOp,
   importWorkflowOp,
@@ -33,6 +34,15 @@ describe("flags mapping", () => {
     // which no array schema here accepts.
     expect(classifyField(z.array(z.string()))).toBe("array");
     expect(classifyField(z.array(z.string()).optional())).toBe("array");
+    // A list of objects has no one-value-per-flag spelling, so the whole list is one JSON flag.
+    expect(classifyField(z.array(z.object({ name: z.string() })))).toBe("json");
+    expect(classifyField(createCollectionOp.input.elements as ZodTypeAny)).toBe("json");
+  });
+
+  it("reads a list of objects from one JSON flag", () => {
+    const shape = { elements: z.array(z.object({ name: z.string(), dataset: z.string() })) };
+    const parsed = buildInput(shape, [], { elements: '[{"name": "s1", "dataset": "d1"}]' });
+    expect(parsed.success && parsed.data).toEqual({ elements: [{ name: "s1", dataset: "d1" }] });
   });
 
   it("collects a repeated list flag into an array the schema accepts", () => {
@@ -97,7 +107,9 @@ describe("flags mapping", () => {
     }
     // JSON is still parsed, and a field that takes only an object still refuses what is not JSON.
     expect(buildInput(shape, [], { definition: '{"a":1}' })).toEqual({ success: true, data: { definition: { a: 1 } } });
-    expect(() => buildInput({ inputs: z.record(z.string(), z.unknown()) }, [], { inputs: "a: 1" })).toThrow(SyntaxError);
+    const refused = buildInput({ inputs: z.record(z.string(), z.unknown()) }, [], { inputs: "a: 1" });
+    expect(refused.success).toBe(false);
+    expect(!refused.success && refused.error.message).toMatch(/^--inputs is not valid JSON: /);
   });
 
   /**

@@ -13,11 +13,11 @@ if (gatedNames.length === 0) throw new Error("no op declares a requirement -- th
  * A context over a stub server. `version` decides what /api/version answers on each call, so a
  * test can make the server change its mind between one request and the next.
  */
-function serverThatSays(version: (nth: number) => { body: unknown; status: number }) {
+function serverThatSays(version: (nth: number) => { body: unknown; status: number }, baseUrl = "https://g.example") {
   const paths: string[] = [];
   let nth = 0;
   const ctx = createGalaxyContext({
-    baseUrl: "https://g.example",
+    baseUrl,
     apiKey: "K",
     fetchImpl: (async (req: Request) => {
       const path = new URL(req.url).pathname;
@@ -48,6 +48,14 @@ describe("get_server_info", () => {
     expect(out.url).toBe("https://g.example");
     expect((out.version as { version_major?: string }).version_major).toBe("26.0");
     expect((out.config as { brand?: string }).brand).toBe("Test");
+  });
+
+  it("reports the URL without a query or fragment, which can carry a secret", async () => {
+    const { ctx } = serverThatSays(always("26.0"), "https://g.example/sub/?key=s3cret#frag");
+    const out = await runWithEnvelope(getServerInfoOp, {}, ctx);
+    expect(out.data).toMatchObject({ url: "https://g.example/sub/" });
+    expect(out.message).toBe("Retrieved server info for https://g.example/sub/");
+    expect(JSON.stringify(out)).not.toContain("s3cret");
   });
 
   it("names the ops a 26.0 server cannot run", async () => {
