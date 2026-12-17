@@ -1,10 +1,16 @@
-"""Purpose notes: run_tool's, run_user_tool's and create_history's purpose."""
+"""Purpose notes: run_tool's, run_user_tool's and create_history's purpose, and update_purpose."""
 
 from unittest.mock import patch
 
 import pytest
 
-from .test_helpers import create_history_fn, galaxy_state, run_tool_fn, run_user_tool_fn
+from .test_helpers import (
+    create_history_fn,
+    galaxy_state,
+    run_tool_fn,
+    run_user_tool_fn,
+    update_purpose_fn,
+)
 
 NOTE = "AI assistant: Check read quality before trimming"
 
@@ -227,3 +233,37 @@ class TestCreateHistoryPurpose:
             result = create_history_fn("A", purpose=purpose)
         mock_galaxy_instance.histories.update_history.assert_not_called()
         assert result.message == "Created history 'A'"
+
+
+class TestUpdatePurpose:
+    def test_leaves_a_note_a_person_wrote(self, mock_galaxy_instance):
+        mock_galaxy_instance.make_get_request.return_value.json.return_value = [
+            {"id": "d1", "annotation": None},
+            {"id": "d2", "annotation": "Rerun this one"},
+            {"id": "d3", "annotation": "AI assistant: Trim reads"},
+        ]
+        with _connected(mock_galaxy_instance):
+            result = update_purpose_fn(
+                "h1", "Check read quality before trimming", ["d1", "d2", "d3"]
+            )
+        assert mock_galaxy_instance.make_put_request.call_args.kwargs["payload"] == {
+            "items": [
+                {"history_content_type": "dataset", "id": "d1"},
+                {"history_content_type": "dataset", "id": "d3"},
+            ],
+            "annotation": NOTE,
+        }
+        assert result.data == {"updated": ["d1", "d3"], "kept": ["d2"], "missing": []}
+        assert (
+            result.message == 'Updated 2 note(s). Left 1 that did not start with "AI assistant: ".'
+        )
+
+    def test_a_persons_history_note_is_not_replaced(self, mock_galaxy_instance):
+        mock_galaxy_instance.make_get_request.return_value.json.return_value = {
+            "id": "h1",
+            "annotation": "My thesis data",
+        }
+        with _connected(mock_galaxy_instance):
+            result = update_purpose_fn("h1", "RNA-seq of sample A")
+        mock_galaxy_instance.make_put_request.assert_not_called()
+        assert result.data == {"updated": [], "kept": ["h1"], "missing": []}

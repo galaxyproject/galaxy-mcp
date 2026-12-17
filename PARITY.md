@@ -28,13 +28,13 @@ Two differences with that server are recorded once here rather than as a row per
 
 | Status | Differences |
 | --- | --- |
-| `intentional` | `15` |
+| `intentional` | `16` |
 | `pending-port` | `0` |
 | `pending-decision` | `4` |
 | `unreviewed-gap` | `57` |
-| **total** | `76` |
+| **total** | `77` |
 
-These are counted apart and ratcheted apart -- at 57 -- because they are not this repository's to close on its own: each one is a rename, an addition or a removal somebody has to agree with galaxyproject/galaxy. 19 have been ruled on so far; the rest have not.
+These are counted apart and ratcheted apart -- at 57 -- because they are not this repository's to close on its own: each one is a rename, an addition or a removal somebody has to agree with galaxyproject/galaxy. 20 have been ruled on so far; the rest have not.
 
 ## What each surface is missing
 
@@ -44,7 +44,7 @@ Every tool any surface has, against the surfaces that do not have it. A name her
 
 **Missing from TypeScript** (5): `connect`, `get_invocation_details`, `get_job_status`, `list_file_source_templates`, `list_user_file_sources`
 
-**Missing from Built-in** (13): `create_collection`, `extract_workflow_from_history`, `get_galaxy_connections`, `get_iwc_workflows`, `get_job_logs`, `get_tool_input_template`, `get_user_tool`, `get_workflow_input_template`, `import_workflow`, `list_jobs`, `recommend_iwc_workflows`, `update_history`, `upload_file`
+**Missing from Built-in** (14): `create_collection`, `extract_workflow_from_history`, `get_galaxy_connections`, `get_iwc_workflows`, `get_job_logs`, `get_tool_input_template`, `get_user_tool`, `get_workflow_input_template`, `import_workflow`, `list_jobs`, `recommend_iwc_workflows`, `update_history`, `update_purpose`, `upload_file`
 
 ## Tools
 
@@ -167,6 +167,7 @@ A row per tool, then a row per parameter the surfaces disagree about. `--` means
 | `update_page` | `expect_hash` |  | `type=string required=false default=none` | `type=string required=false default=none` | -- | `vs built-in: missing-builtin-param` | `pending-decision` | Ours can replace one section by its heading and refuse a write whose expect_hash no longer matches the page, both with Galaxy's own section and hash rules (sectionDiffUtils.ts, page_assistant.py); the built-in update_page writes the whole page unconditionally. Whether it should take them is galaxyproject/galaxy's call. |
 | `update_page` | `section_content` |  | `type=string required=false default=none` | `type=string required=false default=none` | -- | `vs built-in: missing-builtin-param` | `pending-decision` | Ours can replace one section by its heading and refuse a write whose expect_hash no longer matches the page, both with Galaxy's own section and hash rules (sectionDiffUtils.ts, page_assistant.py); the built-in update_page writes the whole page unconditionally. Whether it should take them is galaxyproject/galaxy's call. |
 | `update_page` | `section_heading` |  | `type=string required=false default=none` | `type=string required=false default=none` | -- | `vs built-in: missing-builtin-param` | `pending-decision` | Ours can replace one section by its heading and refuse a write whose expect_hash no longer matches the page, both with Galaxy's own section and hash rules (sectionDiffUtils.ts, page_assistant.py); the built-in update_page writes the whole page unconditionally. Whether it should take them is galaxyproject/galaxy's call. |
+| `update_purpose` |  | `4` | `write (tag)` | `write (hint)` | -- | `vs built-in: missing-builtin-tool` | `intentional` | Only here: it rewrites the notes that the purpose of create_history, run_tool and run_user_tool leaves, which Galaxy's server does not write. |
 | `upload_file` |  | `2` | `write (tag)` | `write (hint)` | -- | `vs built-in: missing-builtin-tool` | `unreviewed-gap` | Only here. Galaxy's server uploads only from a URL; there is no tool for a local path (the tus upload). |
 | `upload_file_from_url` |  | `0` | `write (tag)` | `write (hint)` | `write (mcp default)` |  |  |  |
 | `upload_file_from_url` | `history_id` |  | `type=string required=false default=none` | `type=string required=false default=none` | `type=string required=true default=none` | `vs built-in: required-mismatch` | `unreviewed-gap` | Galaxy's requires the target history; ours takes it optionally and uploads into the current one when it is left out. |

@@ -371,6 +371,7 @@ exit code comes from (see [Output and exit codes](#output-and-exit-codes)). A Ty
 | `get_history_contents` | List the datasets and collections in a history |
 | `create_history` *(write)* | Create a new history; `--purpose` is saved as its annotation |
 | `update_history` *(write)* | Update history metadata (name, annotation, tags, deleted, published) |
+| `update_purpose` *(write)* | Rewrite the note on a history or its `--dataset-ids`, leaving notes that do not start with `AI assistant: ` |
 
 ### Datasets & collections
 | Operation | What it does |

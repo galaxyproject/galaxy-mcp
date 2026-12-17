@@ -1,0 +1,46 @@
+{
+  "$comment": "Canned Galaxy replies -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. Matched by method and path; where a route declares a query, every declared parameter must match, and the most specific matching route wins. Where a route declares json, the request's JSON body has to carry each of those keys with that value, and a declared key counts toward specificity like a query parameter.",
+  "baseUrl": "https://galaxy.example/",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/histories/h0000new/contents",
+      "query": {},
+      "status": 200,
+      "headers": {},
+      "body": [
+        {
+          "id": "d0000001",
+          "annotation": null
+        },
+        {
+          "id": "d0000002",
+          "annotation": "Rerun this one"
+        }
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/histories/h0000new/contents",
+      "query": {
+        "keys": "id"
+      },
+      "json": {
+        "items": [
+          {
+            "history_content_type": "dataset",
+            "id": "d0000001"
+          }
+        ],
+        "annotation": "AI assistant: Reads pass QC"
+      },
+      "status": 200,
+      "headers": {},
+      "body": [
+        {
+          "id": "d0000001"
+        }
+      ]
+    }
+  ]
+}

@@ -3160,6 +3160,79 @@ def update_history(
         raise ValueError(format_error("Update history", e)) from e
 
 
+@mcp.tool(tags={"histories", "write", "core"})
+def update_purpose(
+    history_id: str, purpose: str, dataset_ids: list[str] | None = None
+) -> GalaxyResult:
+    """
+    Rewrite the note on a history or its datasets, e.g. to add what was found.
+
+    Use it when the plan changes or the analysis ends, and for datasets that have no note. A
+    note that does not start with "AI assistant: " is left as it is.
+
+    Args:
+        history_id: Encoded id of the history
+        purpose: The new note, in place of the old one: what the history or dataset is for
+            and, once known, what was found. One paragraph, at most 1000 characters for a
+            history and 300 for datasets. No personal details
+        dataset_ids: Encoded ids of datasets in that history, not collections, to write the
+            note on them instead of the history
+
+    Returns:
+        GalaxyResult with the ids in data.updated, data.kept (the note was left) and
+        data.missing (no such dataset in this history)
+    """
+    named = list(dict.fromkeys(dataset_ids)) if dataset_ids else None
+    note = _purpose_note(purpose, ITEM_PURPOSE_MAX_CHARS if named else HISTORY_PURPOSE_MAX_CHARS)
+    if note is None:
+        raise ValueError("purpose is empty. Nothing was sent to Galaxy.")
+    gi: GalaxyInstance = ensure_connected()["gi"]
+    history_url = f"{gi.url}/histories/{history_id}"
+    params: dict[str, Any] = {"keys": "id,annotation"}
+    try:
+        if named:
+            params |= {
+                "v": "dev",
+                "limit": len(named),
+                "q": ["type_id-in"],
+                "qv": [",".join(f"dataset-{dataset_id}" for dataset_id in named)],
+            }
+            response = gi.make_get_request(f"{history_url}/contents", params=params)
+        else:
+            response = gi.make_get_request(history_url, params=params)
+        response.raise_for_status()
+        items = response.json() if named else [response.json()]
+        notes = {item["id"]: item.get("annotation") or "" for item in items}
+        asked = named or list(notes)
+        updated = [
+            item_id
+            for item_id in asked
+            if item_id in notes
+            and (not notes[item_id] or notes[item_id].startswith(PURPOSE_NOTE_PREFIX))
+        ]
+        if updated and named:
+            contents = [{"history_content_type": "dataset", "id": item_id} for item_id in updated]
+            gi.make_put_request(
+                f"{history_url}/contents",
+                payload={"items": contents, "annotation": note},
+                params={"keys": "id"},
+            )
+        elif updated:
+            gi.make_put_request(history_url, payload={"annotation": note}, params={"keys": "id"})
+    except Exception as e:
+        raise ValueError(format_error("Update purpose", e, {"history_id": history_id})) from e
+    kept = [item_id for item_id in asked if item_id in notes and item_id not in updated]
+    missing = [item_id for item_id in asked if item_id not in notes]
+    message = f"Updated {len(updated)} note(s)."
+    if kept:
+        message += f' Left {len(kept)} that did not start with "{PURPOSE_NOTE_PREFIX}".'
+    if missing:
+        message += f" Not in this history: {len(missing)}."
+    return GalaxyResult(
+        data={"updated": updated, "kept": kept, "missing": missing}, success=True, message=message
+    )
+
+
 @mcp.tool(tags={"connection", "read", "core"})
 def get_server_info() -> GalaxyResult:
     """

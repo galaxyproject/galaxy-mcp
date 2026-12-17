@@ -315,6 +315,7 @@ const EXIT_CODES: Record<string, number> = {
   "update_history/every_field_null": 64,
   "update_history/nothing_to_update": 64,
   "update_history/refused_by_galaxy": 64,
+  "update_purpose/empty_purpose": 64,
   "update_page/directive_id_not_encoded": 64,
   "update_page/half_a_section_edit": 64,
   "update_page/section_heading_spans_lines": 64,
@@ -353,6 +354,7 @@ const EXIT_CODES: Record<string, number> = {
   "list_page_revisions/not_found": 66,
   "revert_page_revision/not_found": 66,
   "update_page/not_found": 66,
+  "update_purpose/no_such_history": 66,
   "update_page/read_not_found": 66,
   "update_page/section_on_html": 64,
   // EX_UNAVAILABLE 69 -- connection: the server answered something we cannot act on

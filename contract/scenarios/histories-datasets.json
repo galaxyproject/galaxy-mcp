@@ -8,6 +8,7 @@
     "get_history_details",
     "get_history_contents",
     "update_history",
+    "update_purpose",
     "upload_file",
     "upload_file_from_url",
     "download_dataset",
@@ -485,6 +486,50 @@
             {"path": "deleted", "equals": false},
             {"path": "name", "equals": "${run.tag}-renamed"}
           ]
+        }
+      ]
+    },
+    {
+      "id": "histories.update.purpose",
+      "note": "update_purpose writes a dataset's first note and then replaces it, and leaves a history note it did not write.",
+      "fixtures": [
+        {"as": "h", "history": {}},
+        {"as": "d", "dataset": {"history": "${h.id}", "content": "a\n"}}
+      ],
+      "steps": [
+        {
+          "call": "update_purpose",
+          "args": {"history_id": "${h.id}", "purpose": "Test input", "dataset_ids": ["${d.id}"]},
+          "expect": [
+            {"path": "data.updated.0", "equals": "${d.id}"},
+            {"path": "message", "equals": "Updated 1 note(s)."}
+          ]
+        },
+        {
+          "verify": {"dataset": "${d.id}"},
+          "expect": [{"path": "annotation", "equals": "AI assistant: Test input"}]
+        },
+        {
+          "call": "update_purpose",
+          "args": {"history_id": "${h.id}", "purpose": "One line", "dataset_ids": ["${d.id}"]},
+          "expect": [{"path": "data.updated.0", "equals": "${d.id}"}]
+        },
+        {
+          "verify": {"dataset": "${d.id}"},
+          "expect": [{"path": "annotation", "equals": "AI assistant: One line"}]
+        },
+        {
+          "call": "update_history",
+          "args": {"history_id": "${h.id}", "annotation": "written by a person"}
+        },
+        {
+          "call": "update_purpose",
+          "args": {"history_id": "${h.id}", "purpose": "Live test"},
+          "expect": [{"path": "data.kept.0", "equals": "${h.id}"}]
+        },
+        {
+          "verify": {"history": "${h.id}"},
+          "expect": [{"path": "annotation", "equals": "written by a person"}]
         }
       ]
     },

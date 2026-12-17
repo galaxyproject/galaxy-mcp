@@ -128,6 +128,7 @@
       "show_histories": "read",
       "show_history": "read",
       "update_history": "write",
+      "update_purpose": "write",
       "update_page": "write",
       "upload_file": "write",
       "upload_file_from_url": "write"

@@ -1,0 +1,17 @@
+{
+  "data": {
+    "updated": [
+      "d0000001"
+    ],
+    "kept": [
+      "d0000002"
+    ],
+    "missing": [
+      "d0000003"
+    ]
+  },
+  "success": true,
+  "message": "Updated 1 note(s). Left 1 that did not start with \"AI assistant: \". Not in this history: 1.",
+  "count": null,
+  "pagination": null
+}

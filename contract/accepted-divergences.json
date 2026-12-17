@@ -643,6 +643,14 @@
         "reason": "Only here. Galaxy's server can create a history and read it, but cannot rename, annotate, tag, publish or delete one."
       },
       {
+        "tool": "update_purpose",
+        "param": null,
+        "kind": "missing-builtin-tool",
+        "observed": "python=write (tag) params=[dataset_ids type=array&items<string> required=false default=none; history_id type=string required=true default=none; purpose type=string required=true default=none]",
+        "status": "intentional",
+        "reason": "Only here: it rewrites the notes that the purpose of create_history, run_tool and run_user_tool leaves, which Galaxy's server does not write."
+      },
+      {
         "tool": "update_page",
         "param": "expect_hash",
         "kind": "missing-builtin-param",
