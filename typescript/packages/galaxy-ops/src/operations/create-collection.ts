@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { GalaxyContext } from "../context";
-import { GalaxyValidationError, refusedAsValidation } from "../errors";
+import { GalaxyValidationError } from "../errors";
 import { legacyPost } from "../legacy";
 import { comparePyStrings, pyRepr, pyStrip } from "../python-str";
 import { pyStr } from "../python-values";
@@ -139,26 +139,21 @@ async function run(i: In, ctx: GalaxyContext): Promise<CreatedCollection> {
   const name = pyStrip(i.name);
   if (name === "") throw new GalaxyValidationError("name must not be empty. Nothing was sent to Galaxy.");
   const identifiers = collectionElementIdentifiers(i.collectionType, i.elements);
-  let record: Record<string, unknown>;
-  try {
-    // What bioblend's histories.create_dataset_collection posts: Galaxy copies the datasets
-    // into the collection, and the originals stay as they are.
-    record = await legacyPost<Record<string, unknown>>(
-      ctx,
-      `/api/histories/${encodeURIComponent(i.historyId)}/contents`,
-      {
-        body: {
-          name,
-          type: "dataset_collection",
-          collection_type: i.collectionType,
-          element_identifiers: identifiers,
-          copy_elements: true,
-        },
+  // What bioblend's histories.create_dataset_collection posts: Galaxy copies the datasets
+  // into the collection, and the originals stay as they are.
+  const record = await legacyPost<Record<string, unknown>>(
+    ctx,
+    `/api/histories/${encodeURIComponent(i.historyId)}/contents`,
+    {
+      body: {
+        name,
+        type: "dataset_collection",
+        collection_type: i.collectionType,
+        element_identifiers: identifiers,
+        copy_elements: true,
       },
-    );
-  } catch (err) {
-    throw refusedAsValidation(err);
-  }
+    },
+  );
   const recordedName = typeof record["name"] === "string" && record["name"] ? record["name"] : name;
   const recordedType =
     typeof record["collection_type"] === "string" && record["collection_type"] ? record["collection_type"] : i.collectionType;

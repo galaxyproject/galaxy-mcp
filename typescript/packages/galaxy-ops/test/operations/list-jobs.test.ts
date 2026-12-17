@@ -164,7 +164,7 @@ describe("list_jobs", () => {
     await expect(listJobs({ historyId: "nope" }, ctxWith(forbidden))).rejects.toBeInstanceOf(GalaxyAuthError);
     const malformed = mockClient({ GET: () => ({ error: {}, response: { status: 400 } }) });
     await expect(listJobs({ historyId: "not-an-id" }, ctxWith(malformed))).rejects.toBeInstanceOf(
-      GalaxyConnectionError,
+      GalaxyValidationError,
     );
     // A 404 is not something this index says about a history, but the classifier still holds.
     const missing = mockClient({ GET: () => ({ error: {}, response: { status: 404 } }) });
