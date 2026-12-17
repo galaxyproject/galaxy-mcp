@@ -56,6 +56,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `create_collection` groups datasets already in a history into a new `list`, `paired` or
+  `list:paired` collection (`POST /api/histories/{id}/contents`), so reads uploaded one file
+  at a time can go to a workflow or a batch tool run as one input. Each element is an object:
+  `{name, dataset}` for a list, `{name, forward, reverse}` per sample for `list:paired`, one
+  `{forward, reverse}` for `paired`. Galaxy copies the datasets into the collection and the
+  originals stay as they are. An element the collection type cannot take, a missing or
+  repeated name, or more than 500 elements is refused before anything is sent.
+- `run_tool` and `create_history` take an optional `purpose`: why the run was submitted, or
+  what the history is for, saved as an annotation so the reason stays next to the result in
+  Galaxy. A run's purpose goes on the output datasets, in one batch update, and collections
+  Galaxy's reply lists; a collection's counts only when Galaxy keeps it, which it does from
+  27.0. A history's is written straight after it is made, which works on any Galaxy. The
+  annotation is prefixed `AI assistant: `. Leading and trailing whitespace is trimmed, and a
+  blank purpose counts as none. One with a line break or other control character, or over 300
+  characters for a run or 1000 for a history, is refused before anything is sent. The message
+  gives how many outputs kept the purpose, or whether the history did; a purpose that is not
+  saved never fails the run or the creation.
+- `GALAXY_MCP_EXCLUDE_TOOLS` hides tools by name, after the tag filters, from both the list
+  and direct calls. A name the server has no tool for stops it at startup.
 - `import_workflow` imports a workflow from its definition: a `.ga` or Format2 dict, the
   same as a JSON object string, or Format2 YAML text. It posts to `POST /api/workflows`,
   with `fill_defaults` (default false) passed through, and answers with `missing_tools`:
@@ -97,7 +116,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `get_invocations` given an invocation id adds `job_states` and `outcome` (`failing`,
   `failed`, `cancelled`, `completed`), read from its jobs summary with one more request:
   Galaxy's `state` describes scheduling and reports `completed` for a run whose jobs
-  failed. Listings are unchanged.
+  failed. An invocation Galaxy marks failed is `failing` while its jobs still run, and one
+  whose jobs someone deleted, with no failure, is `cancelled`. Listings are unchanged.
 - `invoke_workflow(version=...)` runs a specific stored version of the workflow instead of the
   latest. Versions are numbered from 0, oldest first, which is the `version` that
   `get_workflow_details` reports and accepts. The input preflight reads that version's slots
@@ -161,6 +181,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   single-character word finds no more.
 - The code-mode instructions' `search_tools_by_name` example passed `name`; the parameter
   is `query`, so a model copying the example got a validation error.
+- `upload_file` without a `history_id` picks the most recently used history before sending
+  the file. Before, it sent every byte and Galaxy's fetch API then refused the missing
+  history. An account with no history, or whose most recent history is archived, is refused
+  with nothing sent.
 
 ## [1.12.0] - 2026-10-19
 

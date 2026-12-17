@@ -5,6 +5,7 @@ import { legacyPost } from "../legacy";
 import { enrichedRunFailure } from "../tool-input-error";
 import { preflightToolInputs, toolCredentialsContext } from "../tool-preflight";
 import { envelopeFact, readFact, recordFact } from "./envelope-facts";
+import { ITEM_PURPOSE_MAX_CHARS, purposeClause, purposeGiven, purposeNote, saveRunPurpose } from "./purpose";
 import { register, runOperation } from "./registry";
 import type { AnyOperation, Operation } from "./types";
 
@@ -41,6 +42,15 @@ const input = {
       "with '|', e.g. \"reference_source|ref_file\" -- not nested objects.",
   ),
   toolVersion: z.string().nullish().describe("Optional explicit tool version"),
+  purpose: z
+    .string()
+    .nullish()
+    .describe(
+      'Why this run is submitted, as briefly as makes it clear, e.g. "Check read quality before trimming"; one ' +
+        "paragraph, at most 300 characters. Saved as the annotation of the outputs Galaxy reports, so the reason " +
+        "stays next to the result; a collection keeps one only from Galaxy 27.0, and the result message says how " +
+        "many outputs kept it. It is kept in Galaxy: the analysis purpose only, no personal details. Optional.",
+    ),
 };
 
 type RunToolInput = {
@@ -48,6 +58,7 @@ type RunToolInput = {
   historyId: string;
   inputs: Record<string, unknown>;
   toolVersion?: string | null;
+  purpose?: string | null;
 };
 
 /**
@@ -69,8 +80,12 @@ type RunToolInput = {
 const uncheckedInputs = envelopeFact<string>("run_tool.unchecked_inputs");
 /** Whether stored credentials were found and sent with the run. */
 const withCredentials = envelopeFact<boolean>("run_tool.with_credentials");
+/** How many outputs took the purpose, when a purpose was given. */
+const purposeSaved = envelopeFact<number>("run_tool.purpose_saved");
 
 async function run(i: RunToolInput, ctx: GalaxyContext): Promise<ToolSubmission> {
+  // Refused before anything else is asked, as the other server refuses it before connecting.
+  const note = purposeNote(i.purpose, ITEM_PURPOSE_MAX_CHARS);
   // Before anything is sent, and in this order, because that is the order over there: the
   // schema read only when an input looks like a dataset, then the credentials lookup, then
   // the run. The first two both decide a clause of the sentence the run answers with.
@@ -90,8 +105,9 @@ async function run(i: RunToolInput, ctx: GalaxyContext): Promise<ToolSubmission>
   };
   if (i.toolVersion != null) body["tool_version"] = i.toolVersion;
   if (credentials !== null) body["credentials_context"] = credentials;
+  let submission: ToolSubmission;
   try {
-    return await legacyPost<ToolSubmission>(ctx, "/api/tools", { body });
+    submission = await legacyPost<ToolSubmission>(ctx, "/api/tools", { body });
   } catch (err) {
     // A refused run gets the other server's two enriched sentences where they apply: a
     // failure that mentions credentials, and a 400, which is the status Galaxy refuses a
@@ -105,6 +121,8 @@ async function run(i: RunToolInput, ctx: GalaxyContext): Promise<ToolSubmission>
       toolVersion: i.toolVersion,
     });
   }
+  if (note !== null) recordFact(ctx, purposeSaved, await saveRunPurpose(ctx, i.historyId, submission, note));
+  return submission;
 }
 
 /**
@@ -160,10 +178,11 @@ export const runToolOp: Operation<typeof input, ToolSubmission> = {
     const credentials = readFact(facts, withCredentials) ? " (with credentials)" : "";
     const unchecked = readFact(facts, uncheckedInputs);
     const notChecked = unchecked ? ` (inputs not pre-checked: ${unchecked})` : "";
+    const purpose = purposeGiven(i.purpose) ? purposeClause(readFact(facts, purposeSaved) ?? 0) : "";
     return {
       message:
         `Started tool '${i.toolId}'${version} in history ` +
-        `'${i.historyId}'${credentials}${notChecked}`,
+        `'${i.historyId}'${credentials}${notChecked}${purpose}`,
     };
   },
   // server.py, run_tool: the run is a bioblend write. A 400 is the status Galaxy rejects a
