@@ -36,17 +36,17 @@ name, type, element count and history. On the CLI a list of objects is one JSON 
 `--elements`, now exits 64 with `--<flag> is not valid JSON: …` when its value is not JSON,
 instead of throwing a SyntaxError; a flag that also takes text still passes it through.
 
-### Purpose notes: `run_tool` and `create_history` take a `purpose`
+### Purpose notes: `run_tool`, `run_user_tool` and `create_history` take a `purpose`
 
-On both servers, `run_tool` and `create_history` take an optional `purpose`, saved in Galaxy
-as an annotation prefixed `AI assistant: `: on the output datasets, in one batch update, and
-collections a run's reply lists, or on the history straight after it is made. A collection's
-counts only when Galaxy keeps it (27.0 and newer). Leading and trailing whitespace is trimmed,
-and a blank purpose counts as none. One with a line break or other control character, or over
-300 characters for a run or 1000 for a history, is a `validation` failure before anything is
-sent. The message gives how many outputs kept the purpose, or whether the history did; a
-purpose that is not saved never fails the run or the creation. `run_tool` asks for a purpose on
-every analysis run, though it stays optional.
+On both servers, `run_tool`, `run_user_tool` and `create_history` take an optional `purpose`,
+saved in Galaxy as an annotation prefixed `AI assistant: `: on the output datasets, in one batch
+update, and collections a run's reply lists, or on the history straight after it is made. A
+collection's counts only when Galaxy keeps it (27.0 and newer). Leading and trailing whitespace
+is trimmed, and a blank purpose counts as none. One with a line break or other control
+character, or over 300 characters for a run or 1000 for a history, is a `validation` failure
+before anything is sent. The message gives how many outputs kept the purpose, or whether the
+history did; a purpose that is not saved never fails the run or the creation. `run_tool` and
+`run_user_tool` ask for a purpose on every analysis run, though it stays optional.
 
 ### Uploads go to a history that takes them, and requests ignore a query on the Galaxy URL
 
