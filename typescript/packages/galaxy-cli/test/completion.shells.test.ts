@@ -488,7 +488,10 @@ foreach ($c in @(${lines.map(([id, line]) => `[pscustomobject]@{ id = '${id}'; l
 `;
     const file = join(work, `driver-${Math.random().toString(36).slice(2)}.ps1`);
     writeFileSync(file, script);
-    const r = await execa(shell, ["-NoProfile", "-NonInteractive", "-File", file], { cwd: work, env: env(), reject: false });
+    // Windows PowerShell 5.1 runs no script files by default on Windows 10 and 11. This allows them
+    // for this one process. A Group Policy still wins.
+    const policy = shell === "powershell" ? ["-ExecutionPolicy", "Bypass"] : [];
+    const r = await execa(shell, ["-NoProfile", "-NonInteractive", ...policy, "-File", file], { cwd: work, env: env(), reject: false });
     expect(r.stderr).toBe("");
     expect(r.exitCode).toBe(0);
     return blocks(r.stdout);
