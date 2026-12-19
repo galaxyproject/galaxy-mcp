@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { GalaxyContext } from "../context";
-import { GalaxyValidationError, refusedAsValidation } from "../errors";
+import { GalaxyValidationError } from "../errors";
 import { legacyPost } from "../legacy";
 import { register, runOperation } from "./registry";
 import type { AnyOperation, InputOf, Operation } from "./types";
@@ -139,12 +139,7 @@ export function extractWorkflowPayload(i: In): ExtractWorkflowPayload {
 
 async function run(i: In, ctx: GalaxyContext): Promise<ExtractWorkflowResult> {
   const body = extractWorkflowPayload(i);
-  let record: ExtractedWorkflowRecord;
-  try {
-    record = await legacyPost<ExtractedWorkflowRecord>(ctx, "/api/workflows", { body });
-  } catch (err) {
-    throw refusedAsValidation(err);
-  }
+  const record = await legacyPost<ExtractedWorkflowRecord>(ctx, "/api/workflows", { body });
   const workflowId = String(record.id);
   return {
     workflow_id: workflowId,
