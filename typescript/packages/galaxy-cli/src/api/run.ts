@@ -62,8 +62,9 @@ export interface ApiDeps extends Readers {
  * - **stderr.** Only our own lines: a failure (`✗`, with Galaxy's `err_msg`), and the notes an
  *   operation prints about where its key came from.
  * - **Exit codes.** 0 for a 2xx. Otherwise the code an operation exits with for the same answer:
- *   77 for 401 and 403, 66 for 404, 69 for any other status or no answer, 64 for a redirect or
- *   anything wrong with what was typed, 66 for a file that cannot be read, 130 for Ctrl-C.
+ *   77 for 401 and 403, 66 for 404, 69 for a 5xx, 408, 429 or no answer, 64 for any other status,
+ *   a redirect or anything wrong with what was typed, 66 for a file that cannot be read, 130 for
+ *   Ctrl-C.
  */
 export async function apiCommand(target: string, opts: ApiOptions, deps: ApiDeps): Promise<number> {
   const say = sayer(deps);

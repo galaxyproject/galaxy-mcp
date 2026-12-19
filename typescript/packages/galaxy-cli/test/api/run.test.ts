@@ -170,12 +170,13 @@ describe("gxy api on a terminal", () => {
 
 describe("gxy api: Galaxy says no", () => {
   const cases: [status: number, code: number][] = [
-    [400, 69],
+    [400, 64],
     [401, 77],
     [403, 77],
     [404, 66],
-    [409, 69],
-    [422, 69],
+    [408, 69],
+    [409, 64],
+    [422, 64],
     [429, 69],
     [500, 69],
     [502, 69],
@@ -237,7 +238,7 @@ describe("gxy api: Galaxy says no", () => {
       body: JSON.stringify({ err_msg: `${line}\n${line}\nsecond\r\n`, err_code: 400008 }),
     });
     const h = apiHarness({ baseUrl: galaxy.baseUrl });
-    expect(await h.run("/api/histories", { fields: [["-f", "limit=abc"]] })).toBe(69);
+    expect(await h.run("/api/histories", { fields: [["-f", "limit=abc"]] })).toBe(64);
     expect(h.err.text).toBe(
       `✗ Galaxy answered HTTP 400 (Bad Request) to GET /api/histories: ${line}; second\n`,
     );

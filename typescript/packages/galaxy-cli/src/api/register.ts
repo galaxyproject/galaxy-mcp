@@ -48,8 +48,8 @@ It only reads: every request is a GET. To change something in Galaxy, use an ope
 
 stdout is the body as Galaxy sent it, byte for byte (on a terminal, JSON is indented and control
 characters are removed). Errors go to stderr. Exit codes are the ones an operation has for the same
-answer: 0 for 2xx, 77 for 401 or 403, 66 for 404, 69 for any other status or no answer, 64 for a
-redirect or a bad argument, 66 for a file that cannot be read.
+answer: 0 for 2xx, 77 for 401 or 403, 66 for 404, 69 for a 5xx, 408, 429 or no answer, 64 for any
+other status, a redirect or a bad argument, 66 for a file that cannot be read.
 
 Examples:
   ${bin} api /api/histories -f limit=5

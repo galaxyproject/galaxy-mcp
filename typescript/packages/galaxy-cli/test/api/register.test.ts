@@ -79,7 +79,9 @@ describe("the api command", () => {
     expect(help).toContain("redirects are not followed");
     expect(help).toContain("It only reads: every request is a GET.");
     expect(help).toContain("Galaxy's api_key routes are refused");
-    expect(help).toContain("77 for 401 or 403, 66 for 404, 69 for any other status or no answer");
+    expect(help).toContain(
+      "77 for 401 or 403, 66 for 404, 69 for a 5xx, 408, 429 or no answer, 64 for any",
+    );
     expect(help).toContain("Use -f for ids");
   });
 
