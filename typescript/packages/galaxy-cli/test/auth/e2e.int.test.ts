@@ -1595,6 +1595,77 @@ describe("auth, end to end", () => {
       }
     }, 60_000);
 
+    // Typed at a terminal, Ctrl-C is a SIGINT to the whole foreground process group, so gxy and
+    // its keyring helper both get it (the signal tests below send it to gxy alone). The key comes
+    // from a here-document, as `gxy auth login --with-token < key` at a prompt: stdin is not the
+    // terminal, so nothing turns the Ctrl-C into a character. stderr is, so the keyring gets the
+    // 60 s a person needs to type its password, and only the Ctrl-C ends the wait. `exec` makes
+    // gxy the process `script` waits for. The exit status alone proves little, as `script` reports
+    // 130 for a child that SIGINT killed too: "Cancelled" is what says gxy handled it.
+    test("--with-token: Ctrl-C typed while a piped key waits for the keyring exits 130 at once, and the key is stored nowhere", async ({
+      galaxy,
+      home,
+      configDir,
+      cliEnv,
+      skip,
+      onTestFinished,
+    }) => {
+      const bus = await silentBus(onTestFinished);
+      if (!bus) skip(); // no unix sockets here
+      const token = galaxy.issueToken({ accessToken: CANARY });
+      const gxy = quoted(
+        process.execPath,
+        bins.gxy,
+        "auth",
+        "login",
+        "--host",
+        galaxy.baseUrl,
+        "--with-token",
+      );
+      const child = onTerminal(
+        `exec ${gxy} <<'KEY'\n${token}\nKEY\n`,
+        home,
+        cliEnv({ GXY_NO_KEYRING: "", DBUS_SESSION_BUS_ADDRESS: bus! }),
+      );
+      let screen = "";
+      child.stdout.on("data", (d: Buffer) => (screen += d.toString()));
+      let helpers: number[] = [];
+      try {
+        // Galaxy has been asked about the key, so the helper now running is the one keeping it.
+        await vi.waitFor(
+          async () => {
+            expect(galaxy.requestsTo("/api/users/current")).not.toEqual([]);
+            helpers = await keyringHelpersUnder(child.pid!);
+            expect(helpers).not.toEqual([]);
+          },
+          { timeout: 15_000, interval: 20 },
+        );
+        const sent = Date.now();
+        child.stdin.write("\x03");
+        const r = await child;
+        expect(r.exitCode, screen).toBe(130);
+        expect(Date.now() - sent, "the login waited for the keyring").toBeLessThan(5_000);
+        expect(screen).toContain("Cancelled");
+        expect(screen).not.toMatch(/plain ?text/i);
+        expect(screen).not.toContain("Logged in");
+        expect(screen).not.toContain(token);
+        await expect(readFile(join(configDir, "hosts.yml"), "utf8")).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+        expect(await filesHolding(home, token), "files under HOME holding the key").toEqual([]);
+        await vi.waitFor(
+          async () => {
+            for (const h of helpers) expect(await isRunning(h), `helper ${h}`).toBe(false);
+          },
+          { timeout: 2_000, interval: 20 },
+        );
+      } finally {
+        for (const h of helpers) if (await isRunning(h)) process.kill(h, "SIGKILL");
+        child.kill();
+        await child;
+      }
+    }, 60_000);
+
     // A key typed at the prompt, with a slip corrected by Backspace: what is stored is the key, and
     // neither it nor the slip is ever shown.
     test("--with-token: a key typed at the prompt, with a backspace, is stored as meant and never shown", async ({
@@ -1765,9 +1836,101 @@ describe("auth, end to end", () => {
           }
         },
       );
+
+      // A login is the keyring call that writes. gxy kills the helper on its way out, and a helper
+      // that dies without answering is also what a broken keyring looks like, which sends a key to
+      // the plaintext file. A cancel must not do that: the key Galaxy has just accepted is stored
+      // nowhere. Unlike `auth token` above, a login handles the signal, so it exits with 128 plus
+      // the signal's number where the read dies of the signal.
+      test.for([
+        ["SIGINT", 130],
+        ["SIGTERM", 143],
+      ] as const)(
+        "%s to gxy alone while a login waits for the keyring: exit %i, the helper goes too, and the key is stored nowhere",
+        { timeout: 20_000 },
+        async ([sig, code], { galaxy, run, home, configDir, transcript, skip, onTestFinished }) => {
+          const bus = await silentBus(onTestFinished);
+          if (!bus) skip(); // no unix sockets here
+          const token = galaxy.issueToken({ accessToken: CANARY });
+          const child = run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
+            input: `${token}\n`,
+            env: { GXY_NO_KEYRING: "", DBUS_SESSION_BUS_ADDRESS: bus! },
+          });
+          const gxyPid = child.pid!;
+          let helpers: number[] = [];
+          try {
+            // Galaxy has been asked about the key, so the helper now running is the one keeping
+            // it. Well inside the 5 s the helper gets when stderr is not a terminal.
+            await vi.waitFor(
+              async () => {
+                expect(galaxy.requestsTo("/api/users/current")).not.toEqual([]);
+                helpers = await childrenOf(gxyPid);
+                expect(helpers).not.toEqual([]);
+              },
+              { timeout: 4_000, interval: 20 },
+            );
+            const sent = Date.now();
+            process.kill(gxyPid, sig);
+            const r = await child;
+            expect(r.signal, r.stderr).toBeUndefined(); // handled, not killed by the signal
+            expect(r.exitCode, r.stderr).toBe(code);
+            // At once: a helper left running would hold the login until its 5 s were up.
+            expect(Date.now() - sent, "the login waited for the helper").toBeLessThan(3_000);
+            expect(r.stderr).toContain("Cancelled");
+            expect(r.stderr).not.toMatch(/plain ?text/i);
+            expect(r.stderr).not.toContain("Logged in");
+            await expect(readFile(join(configDir, "hosts.yml"), "utf8")).rejects.toMatchObject({
+              code: "ENOENT",
+            });
+            await expectTokenOnlyWhereAllowed(token, { home, files: [], galaxy, transcript });
+            await vi.waitFor(
+              async () => {
+                for (const h of helpers) expect(await isRunning(h), `helper ${h}`).toBe(false);
+              },
+              { timeout: 2_000, interval: 20 },
+            );
+          } finally {
+            for (const h of helpers) if (await isRunning(h)) process.kill(h, "SIGKILL");
+            child.kill("SIGKILL");
+            await child;
+          }
+        },
+      );
     },
   );
 });
+
+/**
+ * A session bus that accepts a connection and never answers it, which is what blocks the native
+ * keyring module for ever (keyring-node#156). Returns the address for `DBUS_SESSION_BUS_ADDRESS`,
+ * or nothing where there are no unix sockets. It is closed and removed when the test ends.
+ */
+async function silentBus(
+  onTestFinished: (cleanup: () => Promise<void>) => void,
+): Promise<string | undefined> {
+  const dir = await mkdtemp(join(process.env.GXY_TEST_ROOT ?? tmpdir(), "gxy-bus-"));
+  const sockets = new Set<Socket>();
+  const server = createServer((c) => {
+    sockets.add(c);
+    c.on("data", () => {});
+    c.on("error", () => {});
+  });
+  onTestFinished(async () => {
+    for (const c of sockets) c.destroy();
+    server.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const sock = join(dir, "bus.sock");
+  try {
+    await new Promise<void>((res, rej) => {
+      server.once("error", rej);
+      server.listen(sock, res);
+    });
+  } catch {
+    return undefined;
+  }
+  return `unix:path=${sock}`;
+}
 
 /** The pids whose parent is `pid`, from /proc (Linux). */
 async function childrenOf(pid: number): Promise<number[]> {
@@ -1778,6 +1941,17 @@ async function childrenOf(pid: number): Promise<number[]> {
     // "pid (comm) state ppid ...": comm may hold spaces and parentheses, so read after the last ")".
     const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
     if (ppid === pid) found.push(Number(entry));
+  }
+  return found;
+}
+
+/** The keyring helpers (`keyring-child.js`) among the descendants of `pid`, from /proc (Linux). */
+async function keyringHelpersUnder(pid: number): Promise<number[]> {
+  const found: number[] = [];
+  for (const child of await childrenOf(pid)) {
+    const cmdline = await readFile(`/proc/${child}/cmdline`, "utf8").catch(() => "");
+    if (cmdline.includes("keyring-child")) found.push(child);
+    found.push(...(await keyringHelpersUnder(child)));
   }
   return found;
 }
