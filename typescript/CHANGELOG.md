@@ -319,6 +319,12 @@ guards: it binds to loopback unless `--allow-unauthenticated` is given, checks t
 command-line arguments are now refused rather than ignored, and an address that cannot be
 listened on (a port in use, say) is reported in one line instead of a stack trace.
 
+### galaxy-mcp's over-HTTP refusal of `download_dataset` points to `get_dataset_details`
+
+When galaxy-mcp refuses `download_dataset(file_path=...)` over HTTP, it no longer says that leaving
+out `file_path` returns the content. It never did; the sentence now points to
+`get_dataset_details`, which previews text datasets.
+
 ### `invoke_workflow` takes a workflow `version`
 
 All three surfaces take an optional `version` (`--version` on the CLI) to run one stored

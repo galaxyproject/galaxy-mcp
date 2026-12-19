@@ -322,7 +322,7 @@ class TestDatasetOperations:
         assert [p.name for p in tmp_path.iterdir()] == ["test_download.txt"]
 
     def test_download_dataset_default_filename(self, mock_galaxy_instance):
-        """Test dataset download to memory (no file path specified)"""
+        """Test dataset download without a file path"""
         dataset_id = "dataset123"
 
         mock_dataset_info = {
