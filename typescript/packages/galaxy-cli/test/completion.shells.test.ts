@@ -589,8 +589,9 @@ foreach ($c in @(${lines.map(([id, line]) => `[pscustomobject]@{ id = '${id}'; l
   });
 
   // On Windows a path is typed with a backslash, and what is offered keeps it, in every form
-  // PowerShell lets an @file through; after a backslash it is offered quoted. Elsewhere a backslash
-  // is part of a name, not a separator.
+  // PowerShell lets an @file through. Typed bare or quoted, it is offered quoted; after `=`, as
+  // the whole `--inputs=@...` word, unquoted. Elsewhere a backslash is part of a name, not a
+  // separator.
   it.skipIf(!ok || process.platform !== "win32")("lists @files after a backslash, keeping it", async () => {
     const got = await run("gxy", [
       ["bare", "gxy invoke_workflow wf --inputs @data\\inp"],
