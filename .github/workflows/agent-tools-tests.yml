@@ -71,9 +71,10 @@ jobs:
         run: pnpm format:check
 
       # The completion tests run the generated scripts in real shells and skip a shell that
-      # is not installed. ubuntu-latest has bash and pwsh, but not zsh or fish.
-      - name: Install zsh and fish
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh fish
+      # is not installed. ubuntu-latest has bash and pwsh, but not zsh or fish. nginx is for
+      # galaxy-cli's nginx.test.ts, which skips without it.
+      - name: Install zsh, fish and nginx
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh fish nginx
 
       - name: Test
         run: pnpm -r test
