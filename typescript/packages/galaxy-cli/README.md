@@ -418,9 +418,9 @@ alike:
 | Exit | When |
 | --- | --- |
 | 0 | A 2xx answer. |
-| 64 | A bad argument (`-X` with anything but GET included), a path outside `/api/` or to `api_key`, a redirect, or no credentials at all. |
+| 64 | Any other 4xx (400, 409, 422), a bad argument (`-X` with anything but GET included), a path outside `/api/` or to `api_key`, a redirect, or no credentials at all. |
 | 66 | A 404, or a file named by `-F key=@file` that cannot be read. |
-| 69 | No answer, an answer that stopped part way, or any other status (400, 409, 422, 5xx). |
+| 69 | No answer, an answer that stopped part way, a 5xx, a 408 or a 429. |
 | 77 | A 401 or 403, or an expired login. |
 | 130 | Ctrl-C. |
 
