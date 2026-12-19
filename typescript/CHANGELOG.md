@@ -17,6 +17,21 @@ text in `error`. No token is sent, as before. Plain `gxy auth login` already exi
 the OAuth metadata and offered `--with-token`; when all of the Galaxy is down it now says that
 instead. `gxy doctor` no longer blames an ignored proxy when the Galaxy answers its login check with
 a 5xx or a 429.
+
+### A request Galaxy refuses is `validation`, not `connection`
+
+Most 4xx replies other than 401, 403, 404, 408 and 429 (a 400, 409 or 422, say) are now
+`validation` failures: the caller has to change the request, and retrying it cannot help. They used
+to be `connection`, which told an agent to back off and retry. On the CLI they exit 64 instead of 69,
+and `errorKind` in the `--format json` output changes the same way, as it does in the envelope
+galaxy-ops callers get from `runWithEnvelope`. A 408 or 429 stays `connection` (exit 69), as does
+a 5xx. Among the cases that move: `refused_by_galaxy` for `create_page`, `create_history`,
+`create_user_tool`, `import_workflow`, `import_workflow_from_iwc`, `invoke_workflow` and
+`update_history`; `version_out_of_range` for `invoke_workflow` and `get_workflow_input_template`;
+and a malformed history id for `list_jobs`. Lookups by job or invocation id still treat a
+400 as `not_found` and exit 66, such as `get_job_details`, `get_job_logs` and `get_invocations` for
+a single invocation. The exit-code table that `gxy skill` prints has been updated.
+
 ### `create_collection`: datasets in a history, as one collection
 
 A new write operation on both servers over `POST /api/histories/{id}/contents`, the request

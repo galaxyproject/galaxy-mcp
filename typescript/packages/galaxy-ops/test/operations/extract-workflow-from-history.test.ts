@@ -10,7 +10,7 @@ import {
   extractWorkflowFromHistory,
   extractWorkflowPayload,
 } from "../../src/operations/extract-workflow-from-history";
-import { GalaxyConnectionError, GalaxyValidationError, GalaxyAuthError } from "../../src/errors";
+import { GalaxyValidationError, GalaxyAuthError } from "../../src/errors";
 import { mockClient } from "../util/mock-client";
 import { DEFAULT_POLL } from "../../src/context";
 import type { GalaxyContext } from "../../src/context";
@@ -168,7 +168,7 @@ describe("extract_workflow_from_history", () => {
     expect(err.message).toBe("hid 12 does not appear to be a collection");
     expect(err.errCode).toBe(400008);
     expect(err.http?.status).toBe(400);
-    expect(err.cause).toBeInstanceOf(GalaxyConnectionError);
+    expect(err.status).toBe(400);
   });
 
   it("leaves any other failure as it was classified", async () => {

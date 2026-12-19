@@ -43,6 +43,8 @@ export class GalaxyNotFoundError extends GalaxyError {
  */
 export class GalaxyValidationError extends GalaxyError {
   readonly kind = "validation" as const;
+  // The HTTP status, when Galaxy refused the request (a 4xx)
+  status?: number;
 }
 
 export class GalaxyConnectionError extends GalaxyError {
@@ -136,23 +138,13 @@ export function classifyHttp(status: number, errorBody: unknown): GalaxyError {
   let error: GalaxyError;
   if (status === 401 || status === 403) error = new GalaxyAuthError(errMsg ?? `Unauthorized (${status})`);
   else if (status === 404) error = new GalaxyNotFoundError(errMsg ?? "Not found (404)");
-  else error = new GalaxyConnectionError(errMsg ?? `HTTP ${status}`, status);
+  else if (status !== 429 && status !== 408 && status >= 400 && status < 500) {
+    const refused = new GalaxyValidationError(errMsg ?? `HTTP ${status}`);
+    refused.status = status;
+    error = refused;
+  } else error = new GalaxyConnectionError(errMsg ?? `HTTP ${status}`, status);
   if (errCode !== undefined) error.errCode = errCode;
   return error;
-}
-
-/**
- * A 400 from a write as a validation failure: Galaxy refused what the call named (an id it
- * cannot decode, a hid that is not a collection), so the caller has to change the call. As
- * `connection` an agent would retry it and the CLI would exit 69 for a usage error. The
- * reply's facts stay on the error so the surface words it like every other failure.
- */
-export function refusedAsValidation(err: unknown): unknown {
-  if (!(err instanceof GalaxyError) || err.http?.status !== 400) return err;
-  const refused = new GalaxyValidationError(err.message, { cause: err });
-  refused.http = err.http;
-  if (err.errCode !== undefined) refused.errCode = err.errCode;
-  return refused;
 }
 
 /**
