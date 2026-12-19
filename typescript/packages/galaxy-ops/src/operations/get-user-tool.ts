@@ -21,7 +21,7 @@ const USER_TOOL_UUID_HEX = /^[0-9a-fA-F]{32}$/;
  * Galaxy 26.0+ validates the path value with `uuid.UUID` and answers a 400 "Invalid UUID
  * format" for anything it refuses (older Galaxies bound it straight to the UUID column and
  * answered a 500 from the database driver). Neither is a 404 -- a 400 would classify as a
- * connection error here -- so the check is repeated and a malformed value reads as not found.
+ * validation error here -- so the check is repeated and a malformed value reads as not found.
  * The spellings `uuid.UUID` accepts all compare on the same 32 hex digits, so the hyphenated
  * form list_user_tools reports, the bare 32-digit form, the braced form and `urn:uuid:` all
  * find the same tool. The same normalization as server.py's _is_user_tool_uuid, so both

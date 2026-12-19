@@ -3,7 +3,7 @@ import { createPageOp, createPage } from "../../src/operations/create-page";
 import { runWithEnvelope } from "../../src/operations/registry";
 import { mockClient } from "../util/mock-client";
 import { DEFAULT_POLL } from "../../src/context";
-import { GalaxyConnectionError } from "../../src/errors";
+import { GalaxyValidationError } from "../../src/errors";
 import type { GalaxyContext } from "../../src/context";
 
 const ctxWith = (client: any): GalaxyContext => ({ client, poll: DEFAULT_POLL });
@@ -68,7 +68,7 @@ describe("create_page", () => {
     }));
     await expect(
       createPage({ title: "My Report" }, ctxWith(mockClient({ POST }))),
-    ).rejects.toBeInstanceOf(GalaxyConnectionError);
+    ).rejects.toBeInstanceOf(GalaxyValidationError);
     expect(POST).toHaveBeenCalledOnce();
   });
 
@@ -76,7 +76,7 @@ describe("create_page", () => {
     const POST = vi.fn(() => ({ error: { err_msg: "title is required" }, response: { status: 400 } }));
     await expect(
       createPage({ slug: "my-report" }, ctxWith(mockClient({ POST }))),
-    ).rejects.toBeInstanceOf(GalaxyConnectionError);
+    ).rejects.toBeInstanceOf(GalaxyValidationError);
     expect(POST).toHaveBeenCalledOnce();
   });
 
@@ -97,7 +97,7 @@ describe("create_page", () => {
       ctxWith(client),
     );
     expect(r.success).toBe(false);
-    expect(r.errorKind).toBe("connection");
+    expect(r.errorKind).toBe("validation");
     expect(r.message).toContain("slug already in use");
   });
 });
