@@ -24,6 +24,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test:fast": "vitest run --exclude '**/*.int.test.ts'",
+    "test:keyring": "vitest run test/auth/keyring-contract.int.test.ts",
     "lint": "eslint --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
