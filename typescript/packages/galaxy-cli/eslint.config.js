@@ -1,21 +1,22 @@
-// Lint and format cover the `gxy auth` code only: src/auth, test/auth and test/support. The
-// other files here are not listed in any `files` glob, so ESLint never looks at them.
+// Lint and format cover the `gxy auth` and `gxy api` code only: src/auth, src/api, src/connect.ts
+// (which both use), test/auth, test/api and test/support. The other files here are not listed in
+// any `files` glob, so ESLint never looks at them.
 import tseslint from "typescript-eslint";
 import regexp from "eslint-plugin-regexp";
 import nodePlugin from "eslint-plugin-n";
 import vitest from "@vitest/eslint-plugin";
 
-// The auth scope is listed here and in .prettierignore (which alone sets Prettier's scope). ESLint
-// has no way to read that file, so a new auth directory needs an entry in both.
-const authSource = ["src/auth/**/*.ts"];
-const authTests = ["test/auth/**/*.ts", "test/support/**/*.ts"];
-const authFiles = [...authSource, ...authTests];
+// The scope is listed here and in .prettierignore (which alone sets Prettier's scope). ESLint has
+// no way to read that file, so a new directory needs an entry in both.
+const checkedSource = ["src/auth/**/*.ts", "src/api/**/*.ts", "src/connect.ts"];
+const checkedTests = ["test/auth/**/*.ts", "test/api/**/*.ts", "test/support/**/*.ts"];
+const checkedFiles = [...checkedSource, ...checkedTests];
 
 // The one file that legitimately reads the real process environment: the wiring that builds
 // `deps.env`. Commands take `deps.env`. The few helpers whose default parameter is the real
 // environment (browser.ts, store.ts, keyring-store.ts) carry an `eslint-disable-next-line` at that
 // parameter instead, so a new `process.env` read in those files is still an error.
-const mayReadProcessEnv = ["src/auth/deps.ts"];
+const mayReadProcessEnv = ["src/auth/deps.ts", "src/api/deps.ts"];
 
 export default tseslint.config(
   { ignores: ["dist/**", "node_modules/**"] },
@@ -25,7 +26,7 @@ export default tseslint.config(
 
   // Type-aware strict rules.
   {
-    files: authFiles,
+    files: checkedFiles,
     extends: [
       tseslint.configs.strictTypeChecked,
       regexp.configs["flat/recommended"],
@@ -68,7 +69,7 @@ export default tseslint.config(
 
   // Commands write through `deps.io` and read `deps.env`.
   {
-    files: authSource,
+    files: checkedSource,
     rules: {
       "no-console": "error",
       "no-restricted-properties": [
@@ -85,7 +86,7 @@ export default tseslint.config(
 
   // Tests.
   {
-    files: authTests,
+    files: checkedTests,
     extends: [vitest.configs.recommended],
     rules: {
       // Fakes that stand in for an async interface are `async` without awaiting anything, so

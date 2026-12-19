@@ -116,6 +116,20 @@ export type VersionMode = "ok" | "redirect" | "html";
 export type MetadataMode =
   "ok" | "not-found" | "not-json" | "malformed" | "wrong-issuer" | "unavailable";
 
+/**
+ * What a route added with `setRoute` answers. `body` is sent as it is (a string as UTF-8), with
+ * `content-type: application/json` unless `headers` names another. `hang` never answers, and
+ * `truncate` sends the headers and the first half of the body, promising all of it, then drops the
+ * connection, as a Galaxy that dies mid-download does.
+ */
+export interface RouteAnswer {
+  status?: number;
+  body?: string | Uint8Array;
+  headers?: Record<string, string>;
+  hang?: boolean;
+  truncate?: boolean;
+}
+
 export interface FakeGalaxy {
   /** `http://127.0.0.1:<port><pathPrefix>`: the Galaxy base URL and the issuer. */
   readonly baseUrl: string;
@@ -181,6 +195,16 @@ export interface FakeGalaxy {
   setUsersCurrentStatus(status: number | null): void;
   /** Make `/api/users/current` never answer, so a test can cancel a login while its whoami is out. */
   hangUsersCurrent(on: boolean): void;
+  /**
+   * Answer `method` requests for `path` (under the path prefix, query ignored) with `answer`, or
+   * with what `answer` returns for the request as recorded; `null` removes the route. For `gxy api`,
+   * which can call any route. Checked after `setRedirect` and before every built-in route.
+   */
+  setRoute(
+    method: string,
+    path: string,
+    answer: RouteAnswer | ((req: RecordedRequest) => RouteAnswer) | null,
+  ): void;
   /** Issue a token as a finished device login would, without running the flow. */
   issueToken(options?: Approval): string;
   /** Tokens issued so far, in order, revoked or not. */
@@ -227,6 +251,7 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
   let tokenOverride: { status: number; body: string; contentType?: string } | null = null;
   let slowDowns = 0;
   const redirects = new Map<string, { location: string; status: number }>();
+  const routes = new Map<string, RouteAnswer | ((req: RecordedRequest) => RouteAnswer)>();
 
   const requests: RecordedRequest[] = [];
   const devices = new Map<string, DeviceEntry>(); // by user code
@@ -297,13 +322,14 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
     if ((req.headers["content-type"] ?? "").includes("application/x-www-form-urlencoded")) {
       for (const [k, v] of new URLSearchParams(body)) form[k] = v;
     }
-    requests.push({
+    const recorded: RecordedRequest = {
       method: req.method ?? "GET",
       url: req.url ?? "",
       headers: { ...req.headers },
       body,
       form,
-    });
+    };
+    requests.push(recorded);
 
     const path = new URL(req.url ?? "/", "http://x").pathname;
     const method = req.method ?? "GET";
@@ -313,6 +339,25 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
         res.writeHead(r.status, { location: r.location });
         return void res.end();
       }
+    }
+
+    const route = routes.get(`${method} ${path}`);
+    if (route) {
+      const a = typeof route === "function" ? route(recorded) : route;
+      if (a.hang) return;
+      const bytes = Buffer.from(a.body ?? "");
+      res.writeHead(a.status ?? 200, {
+        "content-type": "application/json",
+        "content-length": String(bytes.length),
+        ...a.headers,
+      });
+      if (a.truncate) {
+        res.write(bytes.subarray(0, Math.floor(bytes.length / 2)));
+        // Flushed first, so the client has the half before the connection goes.
+        setTimeout(() => req.socket.destroy(), 20);
+        return;
+      }
+      return void res.end(bytes);
     }
 
     if (method === "GET" && path === `/.well-known/oauth-authorization-server${prefix}`) {
@@ -563,6 +608,11 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
     setMetadataOverrides: (f) => void (metadataOverrides = f ?? {}),
     setUsersCurrentStatus: (c) => void (usersCurrentStatus = c),
     hangUsersCurrent: (on) => void (usersCurrentHang = on),
+    setRoute(method, path, answer) {
+      const key = `${method.toUpperCase()} ${prefix}${path}`;
+      if (answer === null) routes.delete(key);
+      else routes.set(key, answer);
+    },
     setRedirect(suffix, location, status = 302) {
       if (location === null) redirects.delete(suffix);
       else redirects.set(suffix, { location, status });
