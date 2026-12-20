@@ -2,8 +2,8 @@
  * `gxy auth` against a real Galaxy: the opt-in live check, like `bin.smoke.int.test.ts`, and run
  * the same way (`pnpm build` first). Every other auth test talks to the fake Galaxy in
  * `test/support`, so this is the one that would notice the fake and a real Galaxy drifting apart:
- * what `/api/users/current` answers to an API key, the URL a real server reports, what `get_user`
- * gets back with a stored login.
+ * what `/api/version` answers to the check made before a key is sent, what `/api/users/current`
+ * answers to an API key, what `get_user` gets back with a stored login.
  *
  * It runs when GALAXY_URL and GALAXY_API_KEY (or GXY_LIVE_URL and GXY_LIVE_API_KEY) are set,
  * read through `inject("gxyLive")` as global-setup.ts explains. Point it at a test Galaxy and a
