@@ -66,8 +66,14 @@ run("gxy auth against a real Galaxy", () => {
         NO_COLOR: "1",
       };
       if (process.env.SystemRoot) env.SystemRoot = process.env.SystemRoot;
+      // The key in any form a log or a header would carry it.
+      const forms = [key, Buffer.from(key).toString("base64"), encodeURIComponent(key)];
+      // What gxy printed, as an assertion may show it on failure. The checks at the end catch the
+      // key in the output, but an earlier assertion that fails prints the output first, into a CI
+      // log or a terminal, so every one of them gets it with the key taken out.
+      const masked = (s: string) => forms.reduce((t, form) => t.replaceAll(form, "<the key>"), s);
       /** What every command printed, but `auth token`'s stdout, whose job is to print the key. */
-      const printed: string[] = [];
+      const printed: { what: string; text: string }[] = [];
       const gxy = async (args: string[], input?: string, keepStdout = true) => {
         const r = await execa(process.execPath, [bin, ...args], {
           cwd: work,
@@ -77,9 +83,11 @@ run("gxy auth against a real Galaxy", () => {
           timeout: 60_000,
           ...(input === undefined ? { stdin: "ignore" as const } : { input }),
         });
-        printed.push(r.stderr);
-        if (keepStdout) printed.push(r.stdout);
-        return r;
+        printed.push({ what: `${args.join(" ")} (stderr)`, text: r.stderr });
+        if (keepStdout) printed.push({ what: `${args.join(" ")} (stdout)`, text: r.stdout });
+        // `auth token`'s stdout is returned as it is, for the check that it is the key.
+        const stdout = keepStdout ? masked(r.stdout) : r.stdout;
+        return { exitCode: r.exitCode, stdout, stderr: masked(r.stderr) };
       };
 
       const me = await currentUser(base, key);
@@ -108,12 +116,12 @@ run("gxy auth against a real Galaxy", () => {
       // Logout forgets a pasted key and does not revoke it: it may be in use elsewhere.
       expect((await currentUser(base, key)).id, "the key still works after logout").toBe(me.id);
 
-      // The key in any form a log or a header would carry it, in anything printed or left behind.
-      for (const form of [key, Buffer.from(key).toString("base64"), encodeURIComponent(key)]) {
+      // The key, in any of its forms, in anything printed or left behind.
+      for (const form of forms) {
         expect(
-          printed.some((p) => p.includes(form)),
-          "the key was printed",
-        ).toBe(false);
+          printed.filter((p) => p.text.includes(form)).map((p) => p.what),
+          "commands that printed the key",
+        ).toEqual([]);
         expect(await filesHolding(work, form), "files holding the key after logout").toEqual([]);
       }
     } finally {
