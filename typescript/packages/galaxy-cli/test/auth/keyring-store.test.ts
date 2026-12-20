@@ -302,7 +302,9 @@ describe("KeyringStore after an unlock prompt is dismissed", () => {
     kr.mode = "dismiss";
     const s = new KeyringStore(kr, 30);
     await s.get(baseUrl, "a").catch(() => undefined);
-    await expect(s.get(baseUrl, "a")).rejects.toMatchObject({ timedOut: false });
+    const e = await s.get(baseUrl, "a").catch((err: unknown) => err);
+    expect(e).toMatchObject({ timedOut: false });
+    expect(String(e)).not.toMatch(/did not answer/);
   });
 
   it("is not set off by an error that is not a dismissed prompt", async () => {
