@@ -1,6 +1,12 @@
 # Sourced in a session bus of its own: start KDE's wallet (ksecretd) and make and open its one
 # wallet, kdewallet, with the password in $1, as pam_kwallet does at login: the password's hash on
 # ksecretd's pamOpen. Without it, the first write starts the new-wallet wizard instead.
+# shellcheck shell=bash
+# On a runner only: it deletes every wallet in ~/.local/share/kwalletd, which on a desktop are yours.
+if [ -z "${GITHUB_ACTIONS:-}" ]; then
+  echo "kde-wallet.sh is for CI: it deletes ~/.local/share/kwalletd" >&2
+  return 1
+fi
 rm -rf "$HOME/.local/share/kwalletd"
 mkdir -p "$HOME/.local/share/kwalletd"
 ksecretd >/tmp/ksecretd.log 2>&1 &
