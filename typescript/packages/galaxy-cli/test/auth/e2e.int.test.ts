@@ -1581,7 +1581,13 @@ describe("auth, end to end", () => {
           },
           { timeout: 15_000, interval: 20 },
         );
-        child.stdin.write("fake-part\x03");
+        // The part key and the Ctrl-C go in two writes. In one, a terminal left echoing would show
+        // the part key and then drop it from the screen unread, as a Ctrl-C there flushes what is
+        // waiting to be shown, so the check below could not fail. The pause only gives the echo
+        // time to be read: a slow machine can make the check miss an echo, never fail on none.
+        child.stdin.write("fake-part");
+        await new Promise((r) => setTimeout(r, 300));
+        child.stdin.write("\x03");
         const r = await child;
         expect(r.exitCode, screen).toBe(130);
         expect(screen).not.toContain("fake-part");
