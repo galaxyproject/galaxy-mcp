@@ -1640,6 +1640,15 @@ describe("auth, end to end", () => {
           },
           { timeout: 15_000, interval: 20 },
         );
+        // The notice a person sees while the keyring waits (after 1.5 s), which names the 60 s:
+        // with stderr not taken for a terminal the wait would be 5 s and no notice is shown.
+        await vi.waitFor(
+          () => {
+            expect(screen).toContain("Waiting for the system keyring");
+            expect(screen).toContain("gives up after 60 s");
+          },
+          { timeout: 15_000, interval: 20 },
+        );
         const sent = Date.now();
         child.stdin.write("\x03");
         const r = await child;
