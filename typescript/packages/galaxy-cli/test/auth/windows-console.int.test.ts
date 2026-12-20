@@ -49,9 +49,7 @@ const PROMPT = "Paste your Galaxy API key:";
 const WAITING = /Waiting for approval \(code expires in (\d+:\d\d)\)/g;
 
 interface OnConsole {
-  /** Everything the console has written so far, escape codes and all. */
-  raw(): string;
-  /** The same with the escape codes removed. */
+  /** Everything the console has written so far, with the escape codes removed. */
   text(): string;
   type(keys: string): void;
   exited: Promise<number>;
@@ -114,7 +112,6 @@ const test = base.extend<{
         if (!done) p.kill();
       });
       return {
-        raw: () => raw,
         text: () => stripVTControlCharacters(raw),
         type: (keys) => {
           p.write(keys);
@@ -154,18 +151,20 @@ describe.skipIf(!ON)("on a Windows console (a pseudo console, through node-pty)"
   });
 
   // At the key prompt the console is in raw mode, so Ctrl-C arrives as a character, not as a
-  // control event, and gxy must still take it as a cancel.
+  // control event, and gxy must still take it as a cancel. What is typed is a key the fake accepts,
+  // so if Ctrl-C ended the line as Enter does, the key would be sent and stored.
   test("--with-token: Ctrl-C typed at the key prompt exits 130, and nothing is sent or stored", async ({
     galaxy,
     configDir,
     gxyOnConsole,
   }) => {
+    const token = galaxy.issueToken({ accessToken: "fake-console-3f8a2b61d9e0" });
     const c = gxyOnConsole("auth", "login", "--host", galaxy.baseUrl, "--with-token");
     await waitFor(c, PROMPT);
-    c.type("fake-part");
+    c.type(token);
     c.type("\x03");
     expect(await c.exited, c.text()).toBe(130);
-    expect(c.text()).not.toContain("fake-part");
+    expect(c.text()).not.toContain(token.slice(0, 8));
     expect(galaxy.requestsTo("/api/users/current")).toEqual([]);
     await expect(readFile(join(configDir, "hosts.yml"), "utf8")).rejects.toMatchObject(ENOENT);
   }, 60_000);
@@ -210,10 +209,10 @@ describe.skipIf(!ON)("on a Windows console (a pseudo console, through node-pty)"
 
   // During the wait for approval the console is not raw, so Ctrl-C is a console control event,
   // which Node turns into SIGINT. The SIGINT test in e2e.int.test.ts is skipped on Windows, where a
-  // process cannot be sent one: this is the only check that Ctrl-C cancels a login there.
-  test('Ctrl-C during the wait for approval exits 130, says "Cancelled.", and stores nothing', async ({
+  // process cannot be sent one: this is the only check that Ctrl-C cancels a login there. Nothing
+  // is approved, so there is no token that could be stored.
+  test('Ctrl-C during the wait for approval exits 130 and says "Cancelled."', async ({
     galaxy,
-    configDir,
     gxyOnConsole,
   }) => {
     const c = gxyOnConsole("auth", "login", "--host", galaxy.baseUrl, "--no-browser");
@@ -221,12 +220,12 @@ describe.skipIf(!ON)("on a Windows console (a pseudo console, through node-pty)"
     c.type("\x03");
     expect(await c.exited, c.text()).toBe(130);
     expect(c.text()).toContain("Cancelled.");
-    await expect(readFile(join(configDir, "hosts.yml"), "utf8")).rejects.toMatchObject(ENOENT);
   }, 60_000);
 
   // On a terminal the countdown is one line, redrawn each second. That needs gxy to see the console
-  // as a terminal, and the console to take `\r` and erase-line as a terminal does.
-  test("the approval countdown is redrawn in place, once a second", async ({
+  // as a terminal, and the console to take `\r` and erase-line as a terminal does. Three frames in
+  // 15 s is what this asks for; it does not time them.
+  test("the approval countdown is redrawn in place, not printed a line at a time", async ({
     galaxy,
     gxyOnConsole,
   }) => {
@@ -240,10 +239,14 @@ describe.skipIf(!ON)("on a Windows console (a pseudo console, through node-pty)"
     );
     galaxy.approve(galaxy.pendingCodes()[0]!, { expiresIn: 3600 });
     expect(await c.exited, c.text()).toBe(0);
-    // Each frame on its own line would put a line break between two of them.
-    const raw = c.raw();
-    const first = raw.search(WAITING);
-    const last = raw.lastIndexOf("Waiting for approval");
-    expect(JSON.stringify(raw.slice(first, last))).not.toContain("\\n");
+    // Each frame on its own line would put a line break between two of them. On the text, not the
+    // raw output: an escape code inside a frame would hide it from the search, and the slice would
+    // be empty. Taking the codes out leaves the line breaks.
+    const text = c.text();
+    const first = text.search(WAITING);
+    const last = text.lastIndexOf("Waiting for approval");
+    expect(first).toBeGreaterThanOrEqual(0);
+    expect(last).toBeGreaterThan(first);
+    expect(JSON.stringify(text.slice(first, last))).not.toContain("\\n");
   }, 60_000);
 });
