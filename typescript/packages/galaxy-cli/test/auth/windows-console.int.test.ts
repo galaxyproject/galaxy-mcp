@@ -135,6 +135,25 @@ async function waitFor(c: OnConsole, what: string | RegExp, timeout = 15_000): P
   );
 }
 
+/**
+ * The exit code, or a failure that shows the console when the command is still running after
+ * `timeout`. Without it a hang (a Ctrl-C that is not taken, say) ends as the test's own timeout,
+ * with nothing to say what gxy was doing.
+ */
+async function exitOf(c: OnConsole, timeout = 20_000): Promise<number> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`Still running after ${timeout / 1000} s. The console shows:\n${c.text()}`));
+    }, timeout);
+  });
+  try {
+    return await Promise.race([c.exited, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const ENOENT = { code: "ENOENT" };
 
 describe.skipIf(!ON)("on a Windows console (a pseudo console, through node-pty)", () => {
@@ -163,7 +182,7 @@ describe.skipIf(!ON)("on a Windows console (a pseudo console, through node-pty)"
     await waitFor(c, PROMPT);
     c.type(token);
     c.type("\x03");
-    expect(await c.exited, c.text()).toBe(130);
+    expect(await exitOf(c), c.text()).toBe(130);
     expect(c.text()).not.toContain(token.slice(0, 8));
     expect(galaxy.requestsTo("/api/users/current")).toEqual([]);
     await expect(readFile(join(configDir, "hosts.yml"), "utf8")).rejects.toMatchObject(ENOENT);
@@ -181,7 +200,7 @@ describe.skipIf(!ON)("on a Windows console (a pseudo console, through node-pty)"
     await waitFor(c, PROMPT);
     const cut = token.length - 4;
     c.type(`${token.slice(0, cut)}X\x7f${token.slice(cut)}\r`);
-    expect(await c.exited, c.text()).toBe(0);
+    expect(await exitOf(c), c.text()).toBe(0);
     expect(galaxy.requestsTo("/api/users/current").at(-1)!.headers["x-api-key"]).toBe(token);
     const hosts = parseYaml(await readFile(join(configDir, "hosts.yml"), "utf8")) as {
       hosts: Record<string, { token?: string }>;
@@ -202,7 +221,7 @@ describe.skipIf(!ON)("on a Windows console (a pseudo console, through node-pty)"
     // cmd does the redirection. `/s` takes the outer quotes off the command and leaves the rest as is.
     const line = `"${process.execPath}" "${gxy}" auth login --host ${galaxy.baseUrl} --with-token 2>"${errFile}"`;
     const c = onConsole(process.env.ComSpec ?? "cmd.exe", `/d /s /c "${line}"`);
-    expect(await c.exited, c.text()).toBe(64);
+    expect(await exitOf(c), c.text()).toBe(64);
     expect(await readFile(errFile, "utf8")).toContain("stdin is a terminal but stderr is not");
     expect(galaxy.requests).toEqual([]);
   }, 60_000);
@@ -218,7 +237,7 @@ describe.skipIf(!ON)("on a Windows console (a pseudo console, through node-pty)"
     const c = gxyOnConsole("auth", "login", "--host", galaxy.baseUrl, "--no-browser");
     await waitFor(c, "Waiting for approval");
     c.type("\x03");
-    expect(await c.exited, c.text()).toBe(130);
+    expect(await exitOf(c), c.text()).toBe(130);
     expect(c.text()).toContain("Cancelled.");
   }, 60_000);
 
@@ -238,7 +257,7 @@ describe.skipIf(!ON)("on a Windows console (a pseudo console, through node-pty)"
       { timeout: 15_000, interval: 50 },
     );
     galaxy.approve(galaxy.pendingCodes()[0]!, { expiresIn: 3600 });
-    expect(await c.exited, c.text()).toBe(0);
+    expect(await exitOf(c), c.text()).toBe(0);
     // Each frame on its own line would put a line break between two of them. On the text, not the
     // raw output: an escape code inside a frame would hide it from the search, and the slice would
     // be empty. Taking the codes out leaves the line breaks.
