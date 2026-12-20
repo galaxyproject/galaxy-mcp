@@ -92,7 +92,12 @@ run("gxy auth against a real Galaxy", () => {
 
       const me = await currentUser(base, key);
 
-      const login = await gxy(["auth", "login", "--host", base, "--with-token"], key);
+      // `--insecure-storage`, because the keyring is off and gxy keeps an admin's key only in the
+      // keyring unless told the file will do, and a test Galaxy's key may well be an admin's.
+      const login = await gxy(
+        ["auth", "login", "--host", base, "--with-token", "--insecure-storage"],
+        key,
+      );
       expect(login.exitCode, login.stderr).toBe(0);
       expect(login.stderr).toContain(`as ${me.username}`);
 
