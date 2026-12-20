@@ -16,9 +16,9 @@
  * `safe-env.ts` clears `DBUS_SESSION_BUS_ADDRESS` and `DISPLAY` and points HOME at a temp directory
  * in every test file. Here the session bus comes in as `GXY_KEYRING_CONTRACT_BUS`, the display as
  * `GXY_KEYRING_CONTRACT_DISPLAY` and the real home from `os.userInfo()`, which does not read the
- * environment. The config directory is still a temp
- * directory: only the keyring is real. Every test logs in to its own fake Galaxy, whose port
- * makes the entry's name (`gxy:<url>`) its own, and logs out of it again when it ends.
+ * environment. The config directory is still a temp directory: only the keyring is real. Every
+ * test logs in to its own fake Galaxy, whose port makes the entry's name (`gxy:<url>`) its own,
+ * and logs out of it again when it ends.
  */
 import { afterAll, beforeAll, describe, expect, test as base } from "vitest";
 import { execa } from "execa";
@@ -526,8 +526,12 @@ describe.skipIf(!ON)("gxy against the system's real keyring", () => {
           await tool("xdotool", ["key", "Return"]);
         } else await tool("xdotool", ["key", "Escape"]);
       };
-      /** Escape on whatever dialog is still up, and wait until none is. */
-      const noneLeft = async (tool: Tool) => {
+      /**
+       * Escape on whatever dialog is still up, and wait until none is: a clean screen for the next
+       * step, not a check on gxy. A dialog gxy gave up on can outlive it (on GNOME it does: killing
+       * the helper does not take the prompt down), and this closes that one too.
+       */
+      const closeDialogs = async (tool: Tool) => {
         for (let i = 0; i < 25; i++) {
           const up = await dialogs(tool);
           if (up.length === 0) return true;
@@ -537,8 +541,10 @@ describe.skipIf(!ON)("gxy against the system's real keyring", () => {
         return false;
       };
       /**
-       * Run `running` to its end, counting the times a dialog comes up (a window that stays up
-       * counts once) and handing each to `onShown`.
+       * Run `running` to its end, counting the dialogs that come up and handing each to `onShown`.
+       * A dialog is a window not seen before: one asked for again is a new window, and can come up
+       * within a poll of the last one closing, so a count of "no window, then a window" would miss
+       * it (it did, with #301's fix taken out). Windows that turn up together count once.
        */
       const watch = async (
         tool: Tool,
@@ -550,15 +556,15 @@ describe.skipIf(!ON)("gxy against the system's real keyring", () => {
         const ended = running.finally(() => {
           state.done = true;
         });
+        const seen = new Set<string>();
         let shown = 0;
-        let up = false;
         while (!state.done) {
-          const ids = await dialogs(tool);
-          if (ids.length > 0 && !up) {
+          const fresh = (await dialogs(tool)).filter((id) => !seen.has(id));
+          for (const id of fresh) seen.add(id);
+          if (fresh.length > 0) {
             shown += 1;
-            await onShown?.(shown, ids[0]!);
+            await onShown?.(shown, fresh[0]!);
           }
-          up = ids.length > 0;
           await sleep(200);
         }
         return { ran: await ended, shown };
@@ -628,7 +634,7 @@ describe.skipIf(!ON)("gxy against the system's real keyring", () => {
         expect(over.ran.stdout).toContain("may still be in the system keyring");
         expect(over.ran.stdout).toContain(`"gxy:${a.baseUrl}"`);
         expect((await hostsFile(configDir)).hosts[a.baseUrl]?.storage).toBe("file");
-        expect(await noneLeft(tool), "no dialog left").toBe(true);
+        expect(await closeDialogs(tool), "every dialog closed").toBe(true);
 
         // Doctor looks before it reads: the logins check warns, and no dialog comes up.
         const doctor = await watch(tool, run(["doctor", "--json", "--host", b.baseUrl]));
@@ -652,7 +658,7 @@ describe.skipIf(!ON)("gxy against the system's real keyring", () => {
         expect(left.ran.stderr).toMatch(/did not answer a \w+ within 5000 ms/);
         expect(left.ran.stderr).toContain("saved in plain text");
         expect(left.ran.stderr).not.toContain("Waiting for the system keyring");
-        expect(await noneLeft(tool), "no dialog left").toBe(true);
+        expect(await closeDialogs(tool), "every dialog closed").toBe(true);
 
         // A first login at a terminal, and the password typed into the dialog: the keyring is
         // unlocked and the token goes into it, as if it had been open all along.
@@ -673,7 +679,7 @@ describe.skipIf(!ON)("gxy against the system's real keyring", () => {
           .poll(() => stored(tool, env, d.baseUrl, "fake-user"), { timeout: 5_000 })
           .toBe(token);
         expect(await locked(tool), "unlocked by the typed password").toBe(false);
-        expect(await noneLeft(tool), "no dialog left").toBe(true);
+        expect(await closeDialogs(tool), "every dialog closed").toBe(true);
 
         // The old entry the Escape left behind, now that the keyring is open again.
         await tool("secret-tool", [
