@@ -51,11 +51,20 @@ const test = base.extend<{ galaxy: FakeGalaxy; env: Record<string, string | unde
 
 /**
  * The approval page, with a query whose `&` a shell (`cmd /c start`) would take as the end of the
- * command, and a space that has to stay encoded. Each test has a fake Galaxy, and so a port, of its
- * own, so a page a slow browser opens late cannot pass for another test's.
+ * command, and a value with an encoded `&` and space in it. A browser sends `%26` and `%20` as they
+ * are, so they arrive unchanged only if nothing on the way decoded them (a decoded `%26` reaches the
+ * fake as a bare `&`) or encoded them again (`%2526`). Each test has a fake Galaxy, and so a port, of
+ * its own, so a page a slow browser opens late cannot pass for another test's.
  */
 const page = (galaxy: FakeGalaxy) =>
-  `${galaxy.baseUrl}/oauth/device?user_code=FAKE-0001&from=gxy%20test`;
+  `${galaxy.baseUrl}/oauth/device?user_code=FAKE-0001&from=gxy%20%26%20test`;
+
+/**
+ * A browser's User-Agent: `Mozilla/5.0`, then a rendering engine (`AppleWebKit/` for Chrome, Edge
+ * and Safari, `Gecko/` for Firefox). PowerShell's `Invoke-WebRequest` also starts with
+ * `Mozilla/5.0`, so the prefix alone is not enough; it names no engine.
+ */
+const BROWSER_AGENT = /^Mozilla\/5\.0 \(.*\) (AppleWebKit|Gecko)\/\d/;
 
 /** Wait for a browser to ask the fake Galaxy for exactly `url`, and return its User-Agent. */
 async function browserVisit(galaxy: FakeGalaxy, url: string): Promise<string> {
@@ -80,8 +89,7 @@ describe.skipIf(!ON)("the system's opener and default browser", () => {
     async ({ galaxy, env }) => {
       const url = page(galaxy);
       expect(await openBrowser(url, { ...env, BROWSER: undefined })).toBe(true);
-      // Every browser's User-Agent starts so; curl, PowerShell and the fake's own client's do not.
-      expect(await browserVisit(galaxy, url)).toMatch(/^Mozilla\/5\.0 /);
+      expect(await browserVisit(galaxy, url)).toMatch(BROWSER_AGENT);
     },
   );
 
@@ -91,7 +99,7 @@ describe.skipIf(!ON)("the system's opener and default browser", () => {
     async (browser, { galaxy, env }) => {
       const url = page(galaxy);
       expect(await openBrowser(url, { ...env, BROWSER: browser })).toBe(true);
-      expect(await browserVisit(galaxy, url)).toMatch(/^Mozilla\/5\.0 /);
+      expect(await browserVisit(galaxy, url)).toMatch(BROWSER_AGENT);
     },
   );
 });
