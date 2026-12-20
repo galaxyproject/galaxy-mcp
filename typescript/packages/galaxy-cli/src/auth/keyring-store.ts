@@ -337,6 +337,7 @@ export class KeyringStore {
         this.opts.debug?.log("keyring", `${what} timed out (limit ${timeoutMs} ms)`);
       } else if (isDismissed(err)) {
         this.dismissed = true;
+        this.opts.debug?.log("keyring", `${what}: its unlock prompt was dismissed`);
       }
       throw err;
     } finally {
