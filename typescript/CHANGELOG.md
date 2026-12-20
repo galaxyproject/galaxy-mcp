@@ -6,6 +6,17 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `gxy auth`: an unlock dialog you dismiss is not raised again
+
+When the system keyring is locked, gxy's keyring calls raise its unlock dialog. Escape or Cancel on
+it now ends the keyring's part of the command: the calls after it fail at once with "the system
+keyring's unlock prompt was dismissed, so a write was not tried", as they already did after a
+keyring that never answered. Before, each call asked again. A login over a keyring login raised the
+dialog up to three times (its read, its write and the old entry's delete), and an Escape on the
+first left the next one up, holding the command for a minute before it fell back to the file. The
+login still falls back to the plain-text file, and still names an old entry it could not remove.
+Seen on GNOME and KDE (Secret Service).
+
 ### A request Galaxy refuses is `validation`, not `connection`
 
 Most 4xx replies other than 401, 403, 404, 408 and 429 (a 400, 409 or 422, say) are now

@@ -282,6 +282,40 @@ describe("KeyringStore after a timeout", () => {
   });
 });
 
+// An Escape on the unlock dialog is an answer: asking again raises the dialog again, and one the
+// person leaves alone holds the command for the whole interactive timeout.
+describe("KeyringStore after an unlock prompt is dismissed", () => {
+  it("fails the rest of its calls at once without asking the backend again", async () => {
+    const kr = new FakeKeyring();
+    kr.mode = "dismiss";
+    const s = new KeyringStore(kr, 30);
+    await expect(s.get(baseUrl, "a")).rejects.toThrow(/failed a read.*unlock prompt was dismissed/);
+    await expect(s.set(baseUrl, "a", "x")).rejects.toThrow(
+      "The system keyring's unlock prompt was dismissed, so a write was not tried.",
+    );
+    await expect(s.delete(baseUrl, "a")).rejects.toThrow(/dismissed, so a delete was not tried/);
+    expect(kr.calls).toEqual(["get"]);
+  });
+
+  it("is not a timeout, so the error does not say the keyring did not answer", async () => {
+    const kr = new FakeKeyring();
+    kr.mode = "dismiss";
+    const s = new KeyringStore(kr, 30);
+    await s.get(baseUrl, "a").catch(() => undefined);
+    await expect(s.get(baseUrl, "a")).rejects.toMatchObject({ timedOut: false });
+  });
+
+  it("is not set off by an error that is not a dismissed prompt", async () => {
+    const kr = new FakeKeyring();
+    kr.mode = "throw";
+    const s = new KeyringStore(kr, 30);
+    await s.get(baseUrl, "a").catch(() => undefined);
+    kr.mode = "ok";
+    expect(await s.get(baseUrl, "a")).toBeNull();
+    expect(kr.calls).toEqual(["get", "get"]);
+  });
+});
+
 // A backend can report a delete that did not happen (a locked collection, a different item
 // matched). `FakeKeyring` in "undeletable" mode does exactly that: it answers true and keeps the
 // secret. A token that quietly stays after `logout` is the outcome the read-back exists to prevent.
