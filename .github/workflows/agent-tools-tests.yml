@@ -161,3 +161,85 @@ jobs:
             GXY_KEYRING_CONTRACT=locked GXY_KEYRING_CONTRACT_BUS="$DBUS_SESSION_BUS_ADDRESS" \
               pnpm --filter @galaxyproject/galaxy-cli test:keyring
           '
+
+  # The same on desktops a person uses, with a display, so the keyring's unlock dialog really comes
+  # up and is answered: typed into, escaped, or left. KDE's wallet (ksecretd) runs the contract too,
+  # as no runner has it otherwise. Xvfb is the display and metacity gives the dialogs focus. The
+  # image is pinned: the dialogs are the distribution's, and change with its release.
+  keyring-desktop:
+    name: keyring (${{ matrix.desktop }} desktop)
+    runs-on: ubuntu-26.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        desktop: [gnome, kde]
+
+    env:
+      DISPLAY: ":99"
+      QT_QPA_PLATFORM: xcb
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: typescript/package.json
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: pnpm
+          cache-dependency-path: typescript/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # KDE: no first-use wizard, one wallet, and its Secret Service on. The wallet is made and
+      # opened over D-Bus below, as pam_kwallet does at login.
+      - name: Install the keyring and a display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus dbus-x11 libsecret-tools xvfb xdotool metacity
+          if [ "${{ matrix.desktop }}" = kde ]; then
+            sudo apt-get install -y --no-install-recommends kwallet6 libqca-qt6-plugins qt6-qpa-plugins
+            mkdir -p ~/.config
+            printf '%s\n' '[Wallet]' 'Default Wallet=kdewallet' 'Enabled=true' 'First Use=false' \
+              'Launch Manager=false' 'Prompt on Open=false' 'Use One Wallet=true' '' \
+              '[org.freedesktop.secrets]' 'apiEnabled=true' > ~/.config/kwalletrc
+          else
+            sudo apt-get install -y --no-install-recommends gnome-keyring gcr
+          fi
+          Xvfb :99 -screen 0 1280x800x24 &
+          sleep 2
+          metacity --replace &
+
+      # Each step is a session bus of its own, with the keyring started and unlocked with a
+      # throwaway password. DISPLAY is set before the bus starts, so the dialogs it starts can show.
+      - name: Keyring contract (KDE)
+        if: matrix.desktop == 'kde'
+        run: |
+          # shellcheck disable=SC2016  # the inner bash expands these, in its session
+          dbus-run-session -- bash -euo pipefail -c '
+            . "$GITHUB_WORKSPACE/.github/scripts/kde-wallet.sh" throwaway
+            GXY_KEYRING_CONTRACT=1 GXY_KEYRING_CONTRACT_BUS="$DBUS_SESSION_BUS_ADDRESS" \
+              pnpm --filter @galaxyproject/galaxy-cli test:keyring
+          '
+
+      - name: Unlock dialogs
+        run: |
+          # shellcheck disable=SC2016  # the inner bash expands these, in its session
+          dbus-run-session -- bash -euo pipefail -c '
+            if [ "${{ matrix.desktop }}" = kde ]; then
+              . "$GITHUB_WORKSPACE/.github/scripts/kde-wallet.sh" throwaway
+            else
+              rm -f "$HOME"/.local/share/keyrings/*
+              echo -n throwaway | gnome-keyring-daemon --unlock
+            fi
+            GXY_KEYRING_CONTRACT=prompt GXY_KEYRING_CONTRACT_DESKTOP=${{ matrix.desktop }} \
+              GXY_KEYRING_CONTRACT_PASSWORD=throwaway \
+              GXY_KEYRING_CONTRACT_BUS="$DBUS_SESSION_BUS_ADDRESS" GXY_KEYRING_CONTRACT_DISPLAY="$DISPLAY" \
+              pnpm --filter @galaxyproject/galaxy-cli test:keyring
+          '

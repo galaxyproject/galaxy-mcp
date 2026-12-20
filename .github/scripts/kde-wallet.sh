@@ -1,0 +1,23 @@
+# Sourced in a session bus of its own: start KDE's wallet (ksecretd) and make and open its one
+# wallet, kdewallet, with the password in $1, as pam_kwallet does at login: the password's hash on
+# ksecretd's pamOpen. Without it, the first write starts the new-wallet wizard instead.
+rm -rf "$HOME/.local/share/kwalletd"
+mkdir -p "$HOME/.local/share/kwalletd"
+ksecretd >/tmp/ksecretd.log 2>&1 &
+for _ in $(seq 1 50); do
+  gdbus introspect --session --dest org.kde.ksecretd --object-path /ksecretd >/dev/null 2>&1 && break
+  sleep 0.2
+done
+hash=$(python3 - "$1" <<'PY'
+import hashlib, os, sys
+d = os.path.expanduser("~/.local/share/kwalletd")
+salt = os.urandom(56)
+open(os.path.join(d, "kdewallet.salt"), "wb").write(salt)
+key = hashlib.pbkdf2_hmac("sha512", sys.argv[1].encode(), salt, 50000, 56)
+print("[" + ",".join("0x%02x" % b for b in key) + "]")
+PY
+)
+gdbus call --session --dest org.kde.ksecretd --object-path /ksecretd \
+  --method org.kde.KWallet.pamOpen kdewallet "$hash" 0 >/dev/null
+gdbus call --session --dest org.kde.ksecretd --object-path /ksecretd \
+  --method org.kde.KWallet.isOpen kdewallet | grep -q true
