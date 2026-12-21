@@ -4755,9 +4755,31 @@ def client_upload_cases(add: AddCase) -> None:
             upload_held("12"),
             route(
                 "/api/tools/fetch",
+                # Galaxy answers a fetch as it answers any tool run.
                 {
-                    "outputs": [{"id": "d0000009", "name": "counts.tsv", "hid": 4}],
-                    "jobs": [{"id": "j0000009", "state": "new", "tool_id": "__DATA_FETCH__"}],
+                    "outputs": [
+                        {
+                            "model_class": "HistoryDatasetAssociation",
+                            "id": "d0000009",
+                            "hid": 4,
+                            "name": "counts.tsv",
+                            "state": "queued",
+                            "output_name": "output0",
+                        }
+                    ],
+                    "output_collections": [],
+                    "jobs": [
+                        {
+                            "model_class": "Job",
+                            "id": "j0000009",
+                            "state": "new",
+                            "tool_id": "__DATA_FETCH__",
+                            "tool_version": "0.1.0",
+                            "create_time": "2026-01-02T03:04:05.000000",
+                        }
+                    ],
+                    "implicit_collections": [],
+                    "produces_entry_points": False,
                 },
                 method="POST",
             ),
