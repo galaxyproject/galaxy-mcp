@@ -41,6 +41,16 @@ def test_start_opens_an_upload_and_keeps_the_key():
     )
 
 
+@responses.activate
+def test_start_keeps_the_query_on_the_address_but_not_in_the_session_id():
+    responses.post(ROUTE, status=201, headers={"Location": f"{ROUTE}{SESSION}?part=1#frag"})
+
+    result = start_file_upload_fn("counts.tsv", 12)
+
+    assert result.data["upload_url"] == f"{ROUTE}{SESSION}?part=1"
+    assert result.data["session_id"] == SESSION
+
+
 @pytest.mark.parametrize(
     "location",
     [

@@ -4883,7 +4883,7 @@ def start_file_upload(file_name: str, size: int) -> GalaxyResult:
     return GalaxyResult(
         data={
             "upload_url": f"{origin}{path}",
-            "session_id": path[len(prefix) :],
+            "session_id": path[len(prefix) :].partition("?")[0],
             "chunk_bytes": UPLOAD_CHUNK_SIZE,
         },
         success=True,

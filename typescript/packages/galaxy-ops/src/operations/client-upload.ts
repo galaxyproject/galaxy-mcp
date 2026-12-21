@@ -76,7 +76,7 @@ export const startFileUploadOp: Operation<typeof startInput, StartedUpload> = {
     if (path === undefined) {
       throw new GalaxyConnectionError("Galaxy answered with an address that is not an upload's. Try again.");
     }
-    return { upload_url: `${origin}${path}`, session_id: path.slice(prefix.length), chunk_bytes: CHUNK_BYTES };
+    return { upload_url: `${origin}${path}`, session_id: path.slice(prefix.length).split("?")[0]!, chunk_bytes: CHUNK_BYTES };
   },
   project: (_out, i) => ({
     message: `Opened an upload for ${i.fileName}. Send its ${i.size} bytes to upload_url, then call finish_file_upload.`,

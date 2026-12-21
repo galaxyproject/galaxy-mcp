@@ -41,6 +41,13 @@ describe("start_file_upload", () => {
     });
   });
 
+  it("keeps the query on the address but not in the session id", async () => {
+    const { ctx } = galaxy(opened(`${ROUTE}${SESSION}?part=1#frag`));
+    const answer = await startFileUpload(start, ctx);
+    expect(answer.upload_url).toBe(`${ROUTE}${SESSION}?part=1`);
+    expect(answer.session_id).toBe(SESSION);
+  });
+
   it.each(["https://attacker.example/steal", `${ROUTE}../../histories/h1`])("hands out only an upload's address, not %j", async (location) => {
     const { ctx } = galaxy(opened(location));
     await expect(startFileUpload(start, ctx)).rejects.toThrow("not an upload's");
