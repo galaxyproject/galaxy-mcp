@@ -358,6 +358,33 @@ describe("the history card's Upload file button", () => {
     expect(card.button("Retry")).toBeDefined();
   });
 
+  it("drops a page that arrives after an upload reopened the history", async () => {
+    const { card } = await open(shown, reply(404), reply(204));
+    const paged = { success: true, data: shown, pagination: { total_items: 9, has_next: true, next_offset: 2 }, server: "eu" };
+    await card.deliver({ method: "ui/notifications/tool-result", params: { content: [{ type: "text", text: JSON.stringify(paged) }] } });
+    void card.click("Show more");
+    const pageRequest = card.sent.at(-1)!.id;
+    await card.click("Upload file");
+    await card.pick(file);
+    await card.answer(toolResult({ upload_url: `${ROUTE}u1`, session_id: "u1", chunk_bytes: 100 }));
+    await card.answer(toolResult({ outputs: [{ id: "d9", hid: 3 }] }));
+    const added = { id: "d9", hid: 3, name: "counts.tsv", history_content_type: "dataset", extension: "tabular", state: "queued" };
+    await card.answer(toolResult({ ...shown, contents: [...contents, added] }));
+    const stale = { id: "d7", hid: 7, name: "stale.txt", history_content_type: "dataset" };
+    await card.deliver({ id: pageRequest, result: toolResult({ history_id: "h1", contents: [stale] }) });
+    expect(card.rows()).toEqual(["reads.fastq", "samples", "counts.tsv"]);
+  });
+
+  it("can page a new result that arrives while a page of the old one is on its way", async () => {
+    const { card } = await open(shown, reply(404));
+    const paged = { success: true, data: shown, pagination: { total_items: 9, has_next: true, next_offset: 2 }, server: "eu" };
+    const deliver = () => card.deliver({ method: "ui/notifications/tool-result", params: { content: [{ type: "text", text: JSON.stringify(paged) }] } });
+    await deliver();
+    void card.click("Show more");
+    await deliver();
+    expect(card.button("Show more")!.disabled).toBe(false);
+  });
+
   it("is there only for a history that takes uploads, on a Galaxy this frame can reach", async () => {
     expect((await open(shown, reply(404))).card.button("Upload file")).toBeDefined();
     expect((await open({ ...shown, history_uploadable: false })).card.button("Upload file")).toBeUndefined();

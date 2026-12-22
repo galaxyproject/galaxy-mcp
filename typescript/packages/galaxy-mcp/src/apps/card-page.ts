@@ -311,6 +311,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
 
   function show(result) {
     target = null;
+    loading = false; // a page still on its way belongs to the list this replaces
     try {
       const answer = follow(envelope(result));
       view = read(answer, kept);
@@ -353,20 +354,26 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     loading = true;
     failure = null;
     render();
+    // An upload can reopen the history meanwhile; then this page, or its failure, belongs to the old
+    // list, and the reopen has settled the card itself.
+    const was = view;
     try {
       const page = read(envelope(await request("tools/call", {
         name: PAGE_TOOL,
         arguments: { ...kept, limit: FETCH, offset: view.nextOffset },
       })), kept);
+      if (view !== was) return;
       view.items.push(...page.items);
       view.nextOffset = page.nextOffset;
       if (typeof page.total === "number") view.total = page.total;
       shown = Math.min(view.items.length, shown + STEP);
     } catch (error) {
-      failure = error.message;
+      if (view === was) failure = error.message;
     } finally {
-      loading = false;
-      render();
+      if (view === was) {
+        loading = false;
+        render();
+      }
     }
   }
 
