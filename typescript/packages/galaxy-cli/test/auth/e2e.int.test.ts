@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { createServer, type Socket } from "node:net";
 import { fileURLToPath } from "node:url";
+import { parse as parseYaml } from "yaml";
 import { screenOf } from "./harness";
 import { startFakeGalaxy, type Approval, type FakeGalaxy } from "../support/fake-galaxy";
 
@@ -121,6 +122,8 @@ const test = base.extend<{
     use((extra = {}) => ({
       PATH: process.env.PATH ?? "",
       HOME: home,
+      // Node's os.homedir() reads USERPROFILE on Windows, and without it the real profile.
+      USERPROFILE: home,
       GXY_CONFIG_DIR: configDir,
       GXY_NO_KEYRING: "1",
       ...extra,
@@ -182,6 +185,26 @@ const test = base.extend<{
 
 // The canary: a token no other value in the run resembles, so finding it anywhere is finding the secret.
 const CANARY = "fake-canary-6d3f0a9b2e71";
+
+/** `name` from this process's environment, matched case-blind, or nothing if it is unset. */
+function envVar(name: string): Record<string, string> {
+  const e = Object.entries(process.env).find(([k]) => k.toUpperCase() === name.toUpperCase());
+  return e?.[1] === undefined ? {} : { [e[0]]: e[1] };
+}
+
+/**
+ * The few variables a Windows program needs to start at all (SystemRoot above all), for a child
+ * that gets no other environment; none, elsewhere. Read case-blind, as Windows spells them its own way.
+ */
+function windowsSystemEnv(): Record<string, string> {
+  if (process.platform !== "win32") return {};
+  const wanted = new Set(["SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP"]);
+  return Object.fromEntries(
+    Object.entries(process.env).filter(
+      (e): e is [string, string] => wanted.has(e[0].toUpperCase()) && e[1] !== undefined,
+    ),
+  );
+}
 
 /**
  * Every file under `root` (as a path relative to it, sorted) whose bytes contain `needle`. It
@@ -345,6 +368,46 @@ describe("auth, end to end", () => {
     }
   }, 30_000);
 
+  test("auth status says a Galaxy is down, and --json calls it an error, not an invalid login", async ({
+    galaxy,
+    run,
+  }) => {
+    const login = await run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
+      input: `${galaxy.issueToken()}\n`,
+    });
+    expect(login.exitCode, login.stderr).toBe(0);
+    const lookups = galaxy.requestsTo("/api/users/current").length;
+    galaxy.setVersionOverride({ status: 503, body: '{"err_msg":"Switched off until 07:00."}' });
+
+    const said = `${galaxy.baseUrl} answered HTTP 503. It may be down or restarting; try again later. No token was sent. The server said: Switched off until 07:00.`;
+    const status = await run(["auth", "status"]);
+    expect(status.exitCode).toBe(1);
+    expect(status.stderr).toContain(`✗ ${said}`);
+    const json = await run(["auth", "status", "--json"]);
+    expect(json.exitCode).toBe(0);
+    expect(JSON.parse(json.stdout)).toMatchObject([{ status: "error", error: said }]);
+    expect(galaxy.requestsTo("/api/users/current")).toHaveLength(lookups);
+  }, 30_000);
+
+  test("a device login to a Galaxy that is down exits 69 with the server's message, not a key hint", async ({
+    galaxy,
+    run,
+  }) => {
+    galaxy.setMetadataMode("unavailable");
+    galaxy.setVersionOverride({ status: 503, body: '{"err_msg":"Switched off until 07:00."}' });
+    const down = await run(["auth", "login", "--host", galaxy.baseUrl]);
+    expect(down.exitCode, down.stderr).toBe(69);
+    expect(down.stderr).toContain("The server said: Switched off until 07:00.");
+    expect(down.stderr).not.toMatch(/--with-token|OAuth metadata/);
+
+    // Only the metadata path fails: a key is a way past that.
+    galaxy.setVersionOverride(null);
+    const up = await run(["auth", "login", "--host", galaxy.baseUrl]);
+    expect(up.exitCode, up.stderr).toBe(69);
+    expect(up.stderr).toContain("answered 503 when asked for its OAuth metadata");
+    expect(up.stderr).toContain("--with-token");
+  }, 30_000);
+
   describe("login --with-token", () => {
     test("stores an API key read from stdin", async ({ galaxy, run, home, transcript }) => {
       const token = galaxy.issueToken({ accessToken: CANARY });
@@ -375,6 +438,27 @@ describe("auth, end to end", () => {
       await expect(readFile(join(configDir, "hosts.yml"), "utf8")).rejects.toMatchObject({
         code: "ENOENT",
       });
+    }, 30_000);
+
+    test("exits 69 with the server's message when Galaxy is down, sending and storing nothing", async ({
+      galaxy,
+      run,
+      home,
+      transcript,
+    }) => {
+      const token = galaxy.issueToken({ accessToken: CANARY });
+      galaxy.setVersionOverride({ status: 503, body: '{"err_msg":"Switched off until 07:00."}' });
+      const login = await run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
+        input: `${token}\n`,
+        // A proxy that is ignored did not cause an answer, so it is not blamed for one.
+        env: { HTTPS_PROXY: "http://proxy.example:3128" },
+      });
+      expect(login.exitCode, login.stderr).toBe(69);
+      expect(login.stderr).toContain("answered HTTP 503");
+      expect(login.stderr).toContain("The server said: Switched off until 07:00.");
+      expect(login.stderr).not.toMatch(/does not look like|Check the address|HTTPS_PROXY/);
+      expect(galaxy.requestsTo("/api/users/current")).toHaveLength(0);
+      await expectTokenOnlyWhereAllowed(token, { home, files: [], galaxy, transcript });
     }, 30_000);
 
     test("refuses an admin key, storing nothing, when there is no keyring to keep it in", async ({
@@ -423,6 +507,41 @@ describe("auth, end to end", () => {
         transcript,
       });
     }, 30_000);
+
+    // A key piped in from PowerShell, as a person on Windows types it: Windows PowerShell 5.1 sends
+    // a native command its text in $OutputEncoding with CRLF line ends (on windows-latest, a UTF-8
+    // BOM first), PowerShell 7 in UTF-8. The key Galaxy is asked about and the key stored must both be exactly the key, with no CR, BOM or
+    // other byte added. The stored one is read from hosts.yml, not from `auth token`, whose final
+    // newline execa strips along with any CR before it. A shell that is not installed is skipped,
+    // and its test is named so.
+    for (const shell of ["powershell", "pwsh"]) {
+      const ok =
+        spawnSync(shell, ["-NoProfile", "-Command", "exit 0"], { stdio: "ignore" }).status === 0;
+      test.skipIf(!ok)(
+        `stores a key piped from ${shell} exactly as it was sent${ok ? "" : ` (skipped: ${shell} is not installed)`}`,
+        async ({ galaxy, home, configDir, cliEnv }) => {
+          const token = galaxy.issueToken({ accessToken: CANARY });
+          const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
+          // A bare string piped on sends what Write-Output would, without loading a module for it.
+          const script = `${q(token)} | & ${q(process.execPath)} ${q(bins.gxy)} auth login --host ${q(galaxy.baseUrl)} --with-token; exit $LASTEXITCODE`;
+          const login = await execa(shell, ["-NoProfile", "-NonInteractive", "-Command", script], {
+            cwd: home,
+            extendEnv: false,
+            // Without PSModulePath, Windows PowerShell takes about 18 s to start (0.2 s with it).
+            env: cliEnv({ ...windowsSystemEnv(), ...envVar("PSModulePath") }),
+            reject: false,
+            timeout: 60_000,
+          });
+          expect(login.exitCode, login.stderr).toBe(0);
+          expect(galaxy.requestsTo("/api/users/current").at(-1)!.headers["x-api-key"]).toBe(token);
+          const hosts = parseYaml(await readFile(join(configDir, "hosts.yml"), "utf8")) as {
+            hosts: Record<string, { token?: string }>;
+          };
+          expect(hosts.hosts[galaxy.baseUrl]?.token).toBe(token);
+        },
+        60_000,
+      );
+    }
   });
 
   test(
@@ -691,7 +810,7 @@ describe("auth, end to end", () => {
 
     // Every run here has GXY_NO_KEYRING set. A login recorded as kept in the keyring is then one
     // that login and logout must not touch: replacing or removing the record would orphan the token.
-    test("with GXY_NO_KEYRING set, login and logout over a keyring login exit 64 and change nothing", async ({
+    test("with GXY_NO_KEYRING set, login and logout over a keyring login exit 64, token exits 77, and nothing changes", async ({
       galaxy,
       run,
       configDir,
@@ -715,6 +834,12 @@ describe("auth, end to end", () => {
         expect(r.stderr, what).toContain("Rerun without GXY_NO_KEYRING");
         expect(r.stdout, what).toBe("");
       }
+      // Its token is in the keyring, which is off, so there is none to hand out.
+      const token = await run(["auth", "token", "--host", galaxy.baseUrl]);
+      expect(token.exitCode, token.stderr).toBe(77);
+      // 77 is also "not logged in", so check that this is the keyring being off.
+      expect(token.stderr).toContain("GXY_NO_KEYRING");
+      expect(token.stdout).toBe("");
       expect(galaxy.pendingCodes()).toEqual([]);
       expect(galaxy.requests).toEqual([]);
       expect(await readFile(path, "utf8")).toBe(before);
@@ -930,13 +1055,111 @@ describe("auth, end to end", () => {
     }, 60_000);
   });
 
+  // The whole of what a person reads, line for line, on whatever platform runs this. The command
+  // tests check each message by its parts; this is where a part's wording, its order and how a path
+  // is shown (`~/config/hosts.yml`, `~\\config\\hosts.yml` on Windows) meet. Only what changes from
+  // run to run is masked: timings, the countdown, the expiry date and the Node.js line.
+  describe("what a person reads, line for line", () => {
+    const hostsFile = ["~", "config", "hosts.yml"].join(sep);
+    const masked = (text: string) =>
+      text
+        .replace(/^✓ Node\.js: .*$/m, "✓ Node.js: <node>")
+        .replace(/answered in \d+ ms/g, "answered in N ms")
+        .replace(/within [\d.]+ s/g, "within N s")
+        .replace(/trying again in [\d.]+ s/g, "trying again in N s")
+        .replace(/expires in \d+:\d\d/g, "expires in M:SS")
+        .replace(/expires \d{4}-\d\d-\d\d \d\d:\d\d UTC/g, "expires <DATE> UTC")
+        .split("\n");
+
+    test("a pasted-key login", async ({ galaxy, run }) => {
+      const login = await run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
+        input: `${galaxy.issueToken()}\n`,
+      });
+      expect(login.exitCode, login.stderr).toBe(0);
+      expect(login.stdout).toBe("");
+      expect(masked(login.stderr)).toEqual([
+        `Logging in to ${galaxy.baseUrl}…`,
+        `! GXY_NO_KEYRING is set; token saved in plain text at ${hostsFile} (readable only by you)`,
+        `✓ Logged in to ${galaxy.baseUrl} as fake-user`,
+        "✓ Token stored (no expiry)",
+        "! This token has no expiry: it works until you revoke it in Galaxy's user preferences.",
+      ]);
+    }, 30_000);
+
+    test("logout of a pasted key", async ({ galaxy, run }) => {
+      const login = await run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
+        input: `${galaxy.issueToken()}\n`,
+      });
+      expect(login.exitCode, login.stderr).toBe(0);
+      const logout = await run(["auth", "logout", "--host", galaxy.baseUrl]);
+      expect(logout.exitCode, logout.stderr).toBe(0);
+      expect(logout.stdout).toBe("");
+      expect(masked(logout.stderr)).toEqual([
+        `✓ Removed the stored API key for ${galaxy.baseUrl} from ${hostsFile}`,
+        `! The key itself was not revoked, as it may be in use elsewhere. It still works until you revoke it in Galaxy's user preferences: ${galaxy.baseUrl}/user/api_key`,
+      ]);
+    }, 30_000);
+
+    test("a device login whose first poll gets a 503", async ({ galaxy, deviceLogin }) => {
+      galaxy.failTokenPolls(1, { status: 503 });
+      const login = await deviceLogin(galaxy);
+      expect(login.exitCode, login.stderr).toBe(0);
+      expect(login.stdout).toBe("");
+      expect(masked(login.stderr)).toEqual([
+        `Logging in to ${galaxy.baseUrl}…`,
+        "  Scopes  server default",
+        "",
+        "! Only approve this code if you ran this command yourself.",
+        "  One-time code: FAKE-0001",
+        `  Enter it at ${galaxy.baseUrl}/oauth/device`,
+        "Waiting for approval (code expires in M:SS)…",
+        `! ${galaxy.baseUrl} answered 503; trying again in N s (1 of 10).`,
+        `✓ ${galaxy.baseUrl} is answering again.`,
+        "✓ Approved.",
+        `! GXY_NO_KEYRING is set; token saved in plain text at ${hostsFile} (readable only by you)`,
+        `✓ Logged in to ${galaxy.baseUrl} as fake-user`,
+        "✓ Token stored (expires <DATE> UTC)",
+      ]);
+    }, 30_000);
+
+    // Windows has no POSIX modes, so doctor has no credential-file check to run there.
+    test("the doctor report", async ({ galaxy, run }) => {
+      const login = await run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
+        input: `${galaxy.issueToken()}\n`,
+      });
+      expect(login.exitCode, login.stderr).toBe(0);
+      const doctor = await run(["doctor", "--host", galaxy.baseUrl]);
+      expect(doctor.exitCode, doctor.stderr).toBe(0);
+      const hostPort = new URL(galaxy.baseUrl).host;
+      const windows = process.platform === "win32";
+      expect(masked(doctor.stdout + doctor.stderr)).toEqual([
+        "✓ Node.js: <node>",
+        `✓ Configuration: ${galaxy.baseUrl} (from --host); key from stored login`,
+        `✓ Stored logins: 1 stored (${hostPort})`,
+        `  ${hostPort}: user fake-user, plaintext file ${hostsFile} (readable only by you), pasted API key, no expiry`,
+        "  System keyring: off (GXY_NO_KEYRING is set)",
+        ...(windows ? [] : [`✓ Credential file: ${hostsFile} is private to you (mode 600)`]),
+        `✓ Galaxy: Galaxy 26.1.0 at ${galaxy.baseUrl}, answered in N ms over plain HTTP (not encrypted)`,
+        `  GET ${galaxy.baseUrl}/api/version -> HTTP 200`,
+        "✓ Clock: within N s of the Galaxy's clock",
+        "✓ Login: logged in as fake-user with the stored login",
+        `${windows ? 6 : 7} checks, 0 warnings, 0 problems`,
+      ]);
+    }, 30_000);
+  });
+
   // The command tests abort an `AbortController`; only a real process shows that a real SIGINT
   // reaches it. 130 is 128 plus SIGINT's 2, the shell's convention for a Ctrl-C. Not on Windows:
   // there `child.kill("SIGINT")` ends the process outright, so no handler can run.
   describe("Ctrl-C", () => {
-    test.skipIf(process.platform === "win32")(
-      'aborts the wait for approval: exit 130, "Cancelled.", nothing stored, and the process is gone',
-      async ({ galaxy, run, configDir }) => {
+    // SIGTERM is a cancel too (`timeout`, a service manager, `kill`), and exits 128 plus its 15.
+    test.skipIf(process.platform === "win32").for([
+      ["SIGINT", 130],
+      ["SIGTERM", 143],
+    ] as const)(
+      '%s aborts the wait for approval: exit %i, "Cancelled.", nothing stored, and the process is gone',
+      { timeout: 30_000 },
+      async ([sig, code], { galaxy, run, configDir }) => {
         const child = run(["auth", "login", "--host", galaxy.baseUrl]);
         try {
           await vi.waitFor(
@@ -946,10 +1169,10 @@ describe("auth, end to end", () => {
             },
             { timeout: 15_000, interval: 20 },
           );
-          child.kill("SIGINT");
+          child.kill(sig);
           const r = await child;
           expect(r.signal).toBeUndefined(); // handled, not killed by the signal
-          expect(r.exitCode).toBe(130);
+          expect(r.exitCode).toBe(code);
           expect(r.stderr).toContain("Cancelled.");
           await expect(readFile(join(configDir, "hosts.yml"), "utf8")).rejects.toMatchObject({
             code: "ENOENT",
@@ -959,7 +1182,6 @@ describe("auth, end to end", () => {
           await child;
         }
       },
-      30_000,
     );
 
     // The key is read from stdin, where a real SIGINT is not a character in raw mode but a signal,
@@ -1296,6 +1518,192 @@ describe("auth, end to end", () => {
         expect(r.exitCode, r.stdout).toBe(64);
         expect(await readFile(errFile, "utf8")).toContain("stdin is a terminal but stderr is not");
         expect(galaxy.requests).toEqual([]);
+      } finally {
+        child.kill();
+        await child;
+      }
+    }, 60_000);
+
+    // --no-browser is for a person who will open the page on another machine: the code is shown,
+    // nothing offers to open it, and Enter (typed anyway) opens nothing.
+    test("--no-browser shows the code and offers no browser, and Enter opens nothing", async ({
+      galaxy,
+      home,
+      cliEnv,
+    }) => {
+      const stub = await browserStub(home);
+      const child = onTerminal(
+        quoted(
+          process.execPath,
+          bins.gxy,
+          "auth",
+          "login",
+          "--host",
+          galaxy.baseUrl,
+          "--no-browser",
+        ),
+        home,
+        cliEnv({ BROWSER: stub.path }),
+      );
+      let screen = "";
+      child.stdout.on("data", (d: Buffer) => (screen += d.toString()));
+      try {
+        await vi.waitFor(
+          () => {
+            expect(screen).toContain("Waiting for approval");
+          },
+          { timeout: 15_000, interval: 20 },
+        );
+        const before = screen.length;
+        child.stdin.write("\n");
+        // Nothing reads the Enter. Wait for the next tick of the countdown, to give a browser time to
+        // open if the Enter did start one.
+        await vi.waitFor(
+          () => {
+            expect(screen.slice(before)).toContain("Waiting for approval");
+          },
+          { timeout: 15_000, interval: 20 },
+        );
+        galaxy.approve(galaxy.pendingCodes()[0]!, { expiresIn: 3600 });
+        const r = await child;
+        expect(r.exitCode, screen).toBe(0);
+        expect(screen).toContain("One-time code:");
+        expect(screen).not.toContain(OFFER);
+        expect(await stub.opened()).toBeNull();
+      } finally {
+        child.kill();
+        await child;
+      }
+    }, 60_000);
+
+    // With no --host at a terminal the URL is asked for, and nothing is offered for it: a stored
+    // login's Galaxy is not filled in or listed, so Enter cannot send anyone to it by accident.
+    test("with no --host, asks for the Galaxy URL with nothing filled in, and an empty answer exits 64", async ({
+      galaxy,
+      run,
+      home,
+      cliEnv,
+    }) => {
+      const seed = await run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
+        input: `${galaxy.issueToken()}\n`,
+      });
+      expect(seed.exitCode, seed.stderr).toBe(0);
+      const seen = galaxy.requests.length;
+      const child = onTerminal(quoted(process.execPath, bins.gxy, "auth", "login"), home, cliEnv());
+      let screen = "";
+      child.stdout.on("data", (d: Buffer) => (screen += d.toString()));
+      try {
+        await vi.waitFor(
+          () => {
+            expect(screen).toContain("Galaxy URL (for example");
+          },
+          { timeout: 15_000, interval: 20 },
+        );
+        child.stdin.write("\r");
+        const r = await child;
+        expect(r.exitCode, screen).toBe(64);
+        expect(screen).toContain("No Galaxy URL given");
+        expect(screen).not.toContain(new URL(galaxy.baseUrl).host);
+        expect(screen).not.toContain("Logging in");
+        expect(galaxy.requests.length).toBe(seen);
+      } finally {
+        child.kill();
+        await child;
+      }
+    }, 60_000);
+
+    // At the key prompt the terminal is raw, so Ctrl-C arrives as a character, not a signal: gxy
+    // has to see it and stop, with what was typed so far neither sent nor stored.
+    test("--with-token: Ctrl-C typed at the key prompt exits 130, and nothing is sent or stored", async ({
+      galaxy,
+      home,
+      configDir,
+      cliEnv,
+    }) => {
+      const child = onTerminal(
+        quoted(
+          process.execPath,
+          bins.gxy,
+          "auth",
+          "login",
+          "--host",
+          galaxy.baseUrl,
+          "--with-token",
+        ),
+        home,
+        cliEnv(),
+      );
+      let screen = "";
+      child.stdout.on("data", (d: Buffer) => (screen += d.toString()));
+      try {
+        await vi.waitFor(
+          () => {
+            expect(screen).toContain("Paste your Galaxy API key:");
+          },
+          { timeout: 15_000, interval: 20 },
+        );
+        // The part key and the Ctrl-C go in two writes. In one, a terminal left echoing would show
+        // the part key and then drop it from the screen unread, as a Ctrl-C there flushes what is
+        // waiting to be shown, so the check below could not fail. The pause only gives the echo
+        // time to be read: a slow machine can make the check miss an echo, never fail on none.
+        child.stdin.write("fake-part");
+        await new Promise((r) => setTimeout(r, 300));
+        child.stdin.write("\x03");
+        const r = await child;
+        expect(r.exitCode, screen).toBe(130);
+        expect(screen).not.toContain("fake-part");
+        expect(galaxy.requestsTo("/api/users/current")).toEqual([]);
+        await expect(readFile(join(configDir, "hosts.yml"), "utf8")).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+      } finally {
+        child.kill();
+        await child;
+      }
+    }, 60_000);
+
+    // A key typed at the prompt, with a slip corrected by Backspace: what is stored is the key, and
+    // neither it nor the slip is ever shown.
+    test("--with-token: a key typed at the prompt, with a backspace, is stored as meant and never shown", async ({
+      galaxy,
+      home,
+      configDir,
+      cliEnv,
+    }) => {
+      const token = galaxy.issueToken({ accessToken: CANARY });
+      const child = onTerminal(
+        quoted(
+          process.execPath,
+          bins.gxy,
+          "auth",
+          "login",
+          "--host",
+          galaxy.baseUrl,
+          "--with-token",
+        ),
+        home,
+        cliEnv(),
+      );
+      let screen = "";
+      child.stdout.on("data", (d: Buffer) => (screen += d.toString()));
+      try {
+        await vi.waitFor(
+          () => {
+            expect(screen).toContain("Paste your Galaxy API key:");
+          },
+          { timeout: 15_000, interval: 20 },
+        );
+        const cut = token.length - 4;
+        child.stdin.write(`${token.slice(0, cut)}X\x7f${token.slice(cut)}\r`);
+        const r = await child;
+        expect(r.exitCode, screen).toBe(0);
+        expect(galaxy.requestsTo("/api/users/current").at(-1)!.headers["x-api-key"]).toBe(token);
+        const hosts = parseYaml(await readFile(join(configDir, "hosts.yml"), "utf8")) as {
+          hosts: Record<string, { token?: string }>;
+        };
+        expect(hosts.hosts[galaxy.baseUrl]?.token).toBe(token);
+        expect(screen).not.toContain(token.slice(0, 8));
+        expect(screen).not.toContain(`${token.slice(cut - 2, cut)}X`);
       } finally {
         child.kill();
         await child;
