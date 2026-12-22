@@ -421,6 +421,13 @@ describe("a json route answers only a body that carries it", () => {
   });
 });
 
+/**
+ * Some upload cases need a file that exists, and name /etc/hosts, which Windows does not have. This
+ * test file stands in for it. The path is not in any answer these cases expect.
+ */
+const withRealFile = (input: Record<string, unknown>): Record<string, unknown> =>
+  input.path === "/etc/hosts" ? { ...input, path: fileURLToPath(import.meta.url) } : input;
+
 describe("the CLI's json failure says what the Python server's tool said", () => {
   it("has cases to check", () => {
     expect(failures.length).toBeGreaterThan(10);
@@ -444,7 +451,7 @@ describe("the CLI's json failure says what the Python server's tool said", () =>
       __clearRecommendationCacheForTest();
 
       const run = await runCli(
-        argvFor(op!, entry.input),
+        argvFor(op!, withRealFile(entry.input)),
         replies.baseUrl,
         replier(replies.baseUrl, replies.routes),
       );
