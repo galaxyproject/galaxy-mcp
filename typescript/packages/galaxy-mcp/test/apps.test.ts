@@ -346,6 +346,18 @@ describe("the history card's Upload file button", () => {
     expect(card.root.text).toContain("Galaxy may still add counts.tsv. Look in the history before you upload it again. Timed out.");
   });
 
+  it("shows the error and Retry when the reopen after an upload fails with a dataset open", async () => {
+    const { card } = await open(shown, reply(404), reply(204));
+    await card.root.all((n) => n.tag === "button" && n.className === "row")[0]!.listeners.click!();
+    await card.click("Upload file");
+    await card.pick(file);
+    await card.answer(toolResult({ upload_url: `${ROUTE}u1`, session_id: "u1", chunk_bytes: 100 }));
+    await card.answer(toolResult({ outputs: [{ id: "d9", hid: 3 }] }));
+    await card.deliver({ id: card.sent.at(-1)!.id, error: { code: -32001, message: "Request timed out" } });
+    expect(card.root.text).toContain("Request timed out");
+    expect(card.button("Retry")).toBeDefined();
+  });
+
   it("is there only for a history that takes uploads, on a Galaxy this frame can reach", async () => {
     expect((await open(shown, reply(404))).card.button("Upload file")).toBeDefined();
     expect((await open({ ...shown, history_uploadable: false })).card.button("Upload file")).toBeUndefined();

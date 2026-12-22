@@ -335,6 +335,8 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     try {
       show(await request("tools/call", { name: OPEN_TOOL, arguments: opening }));
     } catch (error) {
+      view = null;
+      opened = null;
       failure = error.message;
     } finally {
       loading = false;
