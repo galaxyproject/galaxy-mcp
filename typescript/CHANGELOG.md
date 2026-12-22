@@ -314,13 +314,14 @@ With `GALAXY_MCP_APPS=1` (or `buildServer(ctx, { apps: true })`), `galaxy-mcp` s
 Each card shows five rows and can show more, show less and collapse, and its rows open in
 place. A card names the Galaxy it shows under its title, and a dataset's row leads with its number
 in the history and a tile for its datatype. A card pages through the read tool with the arguments
-it was opened with.
+it was opened with. The history card has an Upload file button where the user can upload into the
+history and their browser can reach Galaxy's upload route.
 `@galaxyproject/galaxy-ops` exports the read behind `show_datasets` as `getSelectedDatasets`.
 That is a helper, not an operation, so it adds no tool. Cards are off by default, so the tool
 list and the parity report are unchanged unless they are turned on. With them on, a card's frame
 is declared to call only its reads (`get_histories`, `get_history_contents`, `show_history`,
-`show_datasets`); every other tool is advertised with `_meta.ui.visibility: ["model"]`, which
-hosts that honour it enforce.
+`show_datasets`) and the two upload tools; every other tool is advertised with
+`_meta.ui.visibility: ["model"]`, which hosts that honour it enforce.
 
 ### `extract_workflow_from_history`: the tools already run, as a workflow
 

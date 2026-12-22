@@ -8,6 +8,7 @@ import {
   getSelectedDatasets,
   MAX_SELECTED_DATASETS,
   runWithEnvelope,
+  uploadRouteOf,
   type GalaxyContext,
 } from "@galaxyproject/galaxy-ops";
 import { galaxyLabel, registerCard, type CardSpec } from "./apps/card-page.js";
@@ -198,14 +199,17 @@ const CARDS: { name: string; card: CardSpec }[] = [
 const cardCalls = (card: CardSpec): string[] =>
   [card.pageTool, card.openTool].filter((tool): tool is string => tool !== undefined);
 
+/** The tools behind a card's Upload file button, which it has only where both are served. */
+const UPLOAD_TOOLS = ["start_file_upload", "finish_file_upload"];
+
 /**
  * With the cards on, a card's frame can call this server's tools. A card only calls the reads its
- * own definition names, so every other tool is kept to the model: a fault in a card's page can
- * then reach nothing that writes. The list is read off the cards that are shown, so a hidden card
- * leaves its reads to the model too.
+ * own definition names and, if it takes uploads, the two upload tools, so every other tool is kept
+ * to the model: a fault in a card's page can then change nothing but add a file. The list is read
+ * off the cards that are shown, so a hidden card leaves its tools to the model too.
  */
 const cardCallable = (hidden: Set<string>): Set<string> =>
-  new Set(CARDS.filter(({ name }) => !hidden.has(name)).flatMap(({ card }) => cardCalls(card)));
+  new Set(CARDS.filter(({ name }) => !hidden.has(name)).flatMap(({ card }) => [...cardCalls(card), ...(card.upload ? UPLOAD_TOOLS : [])]));
 
 /**
  * The tools these options hide. Throws when the filter names a tool no server has, or, with the
@@ -336,9 +340,16 @@ export function buildServer(
     const origin = galaxies.named
       ? Object.fromEntries([...labels].map(([name, label]) => [name, shared(label) ? `${name} \u00b7 ${label}` : label]))
       : labelOf(galaxies.names[0]!);
+    const uploadTo: Record<string, string> = {};
+    for (const name of UPLOAD_TOOLS.some((tool) => hidden.has(tool)) ? [] : galaxies.names) {
+      const { baseUrl } = galaxies.contexts.get(name)!;
+      if (!baseUrl) continue;
+      const { origin, prefix } = uploadRouteOf(baseUrl);
+      uploadTo[galaxies.named ? name : ""] = `${origin}${prefix}`;
+    }
     for (const { name, operation, card, guidance, also } of readCards) {
       if (hidden.has(name)) continue;
-      registerCard(server, name, card, origin);
+      registerCard(server, name, card, origin, uploadTo);
       const op = allOperations.find((candidate) => candidate.name === operation)!;
       register(name, op, { guidance, _meta: { ui: { resourceUri: card.uri } }, ...(also && { also }) });
     }

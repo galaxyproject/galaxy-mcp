@@ -143,6 +143,7 @@ export {
   finishFileUpload,
   type StartedUpload,
 } from "./operations/client-upload";
+export { uploadRouteOf } from "./upload-route";
 export type { UploadResult } from "./operations/add-upload";
 export { listPagesOp, listPages } from "./operations/list-pages";
 export { getPageOp, getPage } from "./operations/get-page";

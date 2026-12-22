@@ -5,7 +5,8 @@ import { createGalaxyContext } from "@galaxyproject/galaxy-ops";
 import { cardPage, galaxyLabel } from "../src/apps/card-page";
 import { DATASETS_CARD_URI, HISTORIES_CARD_URI, HISTORY_CARD_URI, datasetsCard, historiesCard, historyCard } from "../src/apps/cards";
 import { buildServer, toolNames } from "../src/server";
-import { runCard } from "./card-host";
+import type { ToolFilter } from "../src/visibility";
+import { runCard, toolResult } from "./card-host";
 
 const histories = [
   { id: "h1", name: "RNA-seq", count: 4, update_time: "2026-10-21T12:00:00.000000" },
@@ -39,9 +40,9 @@ const ctx = createGalaxyContext({
   },
 });
 
-async function connect(apps: boolean): Promise<Client> {
+async function connect(apps: boolean, filter: ToolFilter = {}): Promise<Client> {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await buildServer(ctx, { apps }).connect(serverSide);
+  await buildServer(ctx, { apps, ...filter }).connect(serverSide);
   const client = new Client({ name: "apps-test", version: "0" });
   await client.connect(clientSide);
   return client;
@@ -81,10 +82,10 @@ describe("MCP Apps cards", () => {
     }
   });
 
-  it("let a card's frame call only its reads, keeping every other tool to the model", async () => {
+  it("let a card's frame call only its reads and the upload, keeping every other tool to the model", async () => {
     const { tools } = await (await connect(true)).listTools();
     const visibility = (name: string) => (tools.find((t) => t.name === name)!._meta?.ui as { visibility?: string[] } | undefined)?.visibility;
-    const callable = ["get_histories", "get_history_contents", "show_history", "show_datasets"];
+    const callable = ["get_histories", "get_history_contents", "show_history", "show_datasets", "start_file_upload", "finish_file_upload"];
     for (const name of callable) expect(visibility(name), name).toBeUndefined();
     for (const tool of tools.filter((t) => !callable.includes(t.name))) {
       expect(visibility(tool.name), tool.name).toEqual(["model"]);
@@ -98,9 +99,17 @@ describe("MCP Apps cards", () => {
     const client = await connect(true);
     for (const card of [historiesCard, historyCard, datasetsCard]) {
       const { contents: served } = await client.readResource({ uri: card.uri });
-      // Each page names the Galaxy this server is over.
-      expect(served).toEqual([expect.objectContaining({ uri: card.uri, mimeType: "text/html;profile=mcp-app", text: cardPage(card, "galaxy.invalid") })]);
+      // Each page names the Galaxy this server is over, and only the history card may reach it.
+      const text = cardPage(card, "galaxy.invalid", card === historyCard ? { "": "http://galaxy.invalid/api/upload/resumable_upload/" } : {});
+      const ui = { prefersBorder: false, ...(card === historyCard && { csp: { connectDomains: ["http://galaxy.invalid"] } }) };
+      expect(served).toEqual([{ uri: card.uri, mimeType: "text/html;profile=mcp-app", text, _meta: { ui } }]);
     }
+  });
+
+  it("leave out the upload where the server hides its tools", async () => {
+    const client = await connect(true, { excludeTools: ["finish_file_upload"] });
+    const { contents: served } = await client.readResource({ uri: historyCard.uri });
+    expect(served[0]).toMatchObject({ text: cardPage(historyCard, "galaxy.invalid"), _meta: { ui: { prefersBorder: false } } });
   });
 
   it("name a Galaxy by its host and the path it is served under", () => {
@@ -263,6 +272,85 @@ describe("the history card", () => {
       name: "get_history_contents",
       arguments: { history_id: "h1", deleted: true, visible: false, order: "name-asc", limit: 20, offset: 2 },
     });
+  });
+});
+
+describe("the history card's Upload file button", () => {
+  const ROUTE = "https://usegalaxy.eu/api/upload/resumable_upload/";
+  const shown = { history_id: "h1", history_name: "RNA-seq run", history_uploadable: true, contents };
+  const file = new File(["0123456789"], "counts.tsv");
+  const reply = (status: number, headers: Record<string, string> = { "Tus-Resumable": "1.0.0" }) => new Response(null, { status, headers });
+
+  /** The card on a history of usegalaxy.eu, which answers the card's requests in turn. */
+  async function open(data: object, ...replies: (Response | Error)[]) {
+    const seen: { method: string; url: string; offset: string | undefined; body: unknown }[] = [];
+    const card = runCard(cardPage(historyCard, { eu: "usegalaxy.eu" }, { eu: ROUTE }), async (url, init) => {
+      const offset = (init.headers as Record<string, string>)["Upload-Offset"];
+      seen.push({ method: init.method!, url, offset, body: init.body && (await (init.body as Blob).text()) });
+      const next = replies[seen.length - 1]!;
+      if (next instanceof Error) throw next;
+      return next;
+    });
+    await card.initialize();
+    await card.deliver({ method: "ui/notifications/tool-input", params: { arguments: { history_id: "h1", limit: 5 } } });
+    const text = JSON.stringify({ success: true, data, server: "eu" });
+    await card.deliver({ method: "ui/notifications/tool-result", params: { content: [{ type: "text", text }] } });
+    return { card, seen, call: () => card.sent.at(-1)!.params };
+  }
+
+  it("sends the file to Galaxy in chunks, adds it to the history and reopens the card", async () => {
+    const { card, seen, call } = await open(shown, reply(404), reply(204), reply(204));
+    await card.click("Upload file");
+    await card.pick(file);
+    expect(call()).toEqual({ name: "start_file_upload", arguments: { server: "eu", file_name: "counts.tsv", size: 10 } });
+    await card.answer(toolResult({ upload_url: `${ROUTE}u1`, session_id: "u1", chunk_bytes: 6 }));
+    expect(seen).toEqual([
+      { method: "HEAD", url: `${ROUTE}none`, offset: undefined, body: undefined },
+      { method: "PATCH", url: `${ROUTE}u1`, offset: "0", body: "012345" },
+      { method: "PATCH", url: `${ROUTE}u1`, offset: "6", body: "6789" },
+    ]);
+    expect(call()).toEqual({ name: "finish_file_upload", arguments: { server: "eu", history_id: "h1", session_id: "u1", file_name: "counts.tsv" } });
+    await card.answer(toolResult({ outputs: [{ id: "d9", hid: 3 }] }));
+    expect(card.root.text).toContain("Added 3: counts.tsv to RNA-seq run.");
+    expect(call()).toEqual({ name: "show_history", arguments: { history_id: "h1", limit: 5, server: "eu" } });
+  });
+
+  it("sends the file to the history it was picked for, though the card has moved on", async () => {
+    const { card, call } = await open(shown, reply(404), reply(204));
+    await card.click("Upload file");
+    await card.open({ history_id: "h2" }, { history_id: "h2", contents: [] }, null);
+    await card.pick(file);
+    await card.answer(toolResult({ upload_url: `${ROUTE}u1`, session_id: "u1", chunk_bytes: 100 }));
+    expect(call().arguments).toMatchObject({ server: "eu", history_id: "h1" });
+  });
+
+  it.each([
+    ["Galaxy refused the file (HTTP 413).", reply(413)],
+    ["The connection to Galaxy was lost.", new TypeError("Failed to fetch")],
+  ])("says when the file did not arrive: %s", async (said, answer) => {
+    const { card, call } = await open(shown, reply(404), answer);
+    await card.click("Upload file");
+    await card.pick(file);
+    await card.answer(toolResult({ upload_url: `${ROUTE}u1`, session_id: "u1", chunk_bytes: 100 }));
+    expect(card.root.text).toContain(`counts.tsv was not uploaded. ${said}`);
+    expect(call().name).toBe("start_file_upload");
+    expect(card.button("Upload file")!.disabled).toBe(false);
+  });
+
+  it("says to look in the history first when only adding the file failed", async () => {
+    const { card } = await open(shown, reply(404), reply(204));
+    await card.click("Upload file");
+    await card.pick(file);
+    await card.answer(toolResult({ upload_url: `${ROUTE}u1`, session_id: "u1", chunk_bytes: 100 }));
+    await card.answer({ isError: true, content: [{ type: "text", text: "Timed out." }] });
+    expect(card.root.text).toContain("Galaxy may still add counts.tsv. Look in the history before you upload it again. Timed out.");
+  });
+
+  it("is there only for a history that takes uploads, on a Galaxy this frame can reach", async () => {
+    expect((await open(shown, reply(404))).card.button("Upload file")).toBeDefined();
+    expect((await open({ ...shown, history_uploadable: false })).card.button("Upload file")).toBeUndefined();
+    expect((await open(shown, reply(404, {}))).card.button("Upload file")).toBeUndefined();
+    expect((await open(shown, new TypeError("Failed to fetch"))).card.button("Upload file")).toBeUndefined();
   });
 });
 

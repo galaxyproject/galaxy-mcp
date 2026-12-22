@@ -83,6 +83,7 @@ export const historyCard: CardSpec = {
         detail: ${datasetDetail},
       }`,
   empty: "Nothing in this history matches.",
+  upload: true,
 };
 
 export const datasetsCard: CardSpec = {
