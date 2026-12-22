@@ -6,6 +6,13 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `start_file_upload` and `finish_file_upload`: a client's own file, straight to Galaxy
+
+Two new write operations on both servers, for a file that the client has and an MCP server cannot
+read, such as one attached to a conversation. The first opens an upload on Galaxy and answers with
+its address, where the client sends the bytes itself; the second adds the file to a history once
+Galaxy has every byte.
+
 ### A request Galaxy refuses is `validation`, not `connection`
 
 Most 4xx replies other than 401, 403, 404, 408 and 429 (a 400, 409 or 422, say) are now
