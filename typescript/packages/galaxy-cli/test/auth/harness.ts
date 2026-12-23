@@ -134,9 +134,14 @@ export class FakeKeyring implements KeyringBackend {
   data = new Map<string, string>();
   /** Every call made to it, in order, as "get", "set" or "delete": a test can show it was never asked. */
   calls: ("get" | "set" | "delete")[] = [];
-  mode: "ok" | "throw" | "hang" | "lossy" | "wrong" | "undeletable" = "ok";
+  mode: "ok" | "throw" | "hang" | "lossy" | "wrong" | "undeletable" | "dismiss" = "ok";
   private gate() {
     if (this.mode === "throw") return Promise.reject(new Error("no secret service"));
+    // What the Secret Service answers when the person presses Escape on its unlock dialog.
+    if (this.mode === "dismiss")
+      return Promise.reject(
+        new Error("Couldn't access platform storage: Secret Service: unlock prompt was dismissed"),
+      );
     if (this.mode === "hang") return new Promise<never>(() => {});
     return undefined;
   }
@@ -325,9 +330,14 @@ export interface Harness {
   hooksSeen: { discover: (RequestHooks | undefined)[]; whoami: (RequestHooks | undefined)[] };
   /**
    * What a test flips after building: the live check's answer (or its `AuthError`), whether a
-   * browser can open, and discovery failing.
+   * browser can open, discovery failing, and the version probe failing.
    */
-  knobs: { whoami: WhoAmI | AuthError; browserAvailable: boolean; discoverError?: AuthError };
+  knobs: {
+    whoami: WhoAmI | AuthError;
+    browserAvailable: boolean;
+    discoverError?: AuthError;
+    probeError?: AuthError;
+  };
 }
 
 /**
@@ -374,6 +384,9 @@ export function harness(
       hooksSeen.discover.push(hooks);
       if (knobs.discoverError) throw knobs.discoverError;
       return server;
+    },
+    async probe() {
+      if (knobs.probeError) throw knobs.probeError;
     },
     async whoami(baseUrl, token, _signal, hooks) {
       whoamiCalls.push({ baseUrl, token });

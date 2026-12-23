@@ -1,0 +1,35 @@
+{
+  "description": "Where a Galaxy's uploads go, from its configured URL: the origin as a browser's new URL(url).origin spells it, and the path uploads live under. A few hosts and path escapes that Python's requests and a browser spell differently are left out; there, each server sends its uploads where its HTTP library sends every other Galaxy call.",
+  "cases": [
+    {
+      "galaxy_url": "https://UseGalaxy.ORG:443/galaxy/",
+      "origin": "https://usegalaxy.org",
+      "prefix": "/galaxy/api/upload/resumable_upload/"
+    },
+    {
+      "galaxy_url": "http://example.org:8080",
+      "origin": "http://example.org:8080",
+      "prefix": "/api/upload/resumable_upload/"
+    },
+    {
+      "galaxy_url": "https://user:pw@galaxy.example/sub",
+      "origin": "https://galaxy.example",
+      "prefix": "/sub/api/upload/resumable_upload/"
+    },
+    {
+      "galaxy_url": "https://bücher.example/my galaxy",
+      "origin": "https://xn--bcher-kva.example",
+      "prefix": "/my%20galaxy/api/upload/resumable_upload/"
+    },
+    {
+      "galaxy_url": "http://[::1]:8080/",
+      "origin": "http://[::1]:8080",
+      "prefix": "/api/upload/resumable_upload/"
+    },
+    {
+      "galaxy_url": "https://galaxy.example/a/../galaxy/",
+      "origin": "https://galaxy.example",
+      "prefix": "/galaxy/api/upload/resumable_upload/"
+    }
+  ]
+}

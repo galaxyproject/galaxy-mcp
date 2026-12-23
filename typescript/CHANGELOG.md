@@ -6,6 +6,33 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `gxy auth`: an unlock dialog you dismiss is not raised again
+
+When the system keyring is locked, gxy's keyring calls raise its unlock dialog. Escape or Cancel on
+it now ends the keyring's part of the command: the calls after it fail at once with "the system
+keyring's unlock prompt was dismissed, so a write was not tried", as they already did after a
+keyring that never answered. Before, each call asked again. A login over a keyring login raised the
+dialog up to three times (its read, its write and the old entry's delete), and an Escape on the
+first left the next one up, holding the command for a minute before it fell back to the file. The
+login still falls back to the plain-text file, and still names an old entry it could not remove.
+A logout dismissed at its read (of the token, to revoke it) asked again for its delete. Now it does
+not: it removes the login record and names the keyring entry it left, as it already did when the
+keyring would not confirm a delete. This covers the Secret Service (GNOME and KDE), where it was
+seen. A Cancel on the macOS Keychain's prompt is not recognised and still asks again, and Windows'
+Credential Manager has no unlock prompt.
+
+### `gxy` says when a Galaxy is down, and shows the server's message
+
+When a Galaxy, or a proxy in front of it, answers the `/api/version` check with 5xx,
+`gxy auth status` and `gxy auth login --with-token` say it may be down or restarting, where they used
+to say the address does not look like a Galaxy API. They add the `err_msg` from the reply, if it has
+one, as `The server said: …`, and so does `gxy doctor`. That login now exits 69 (try again later)
+instead of 76. `auth status` still exits 1, and `--json` still gives `status` as `error`, with the new
+text in `error`. No token is sent, as before. Plain `gxy auth login` already exited 69, but blamed
+the OAuth metadata and offered `--with-token`; when all of the Galaxy is down it now says that
+instead. `gxy doctor` no longer blames an ignored proxy when the Galaxy answers its login check with
+a 5xx or a 429.
+
 ### A request Galaxy refuses is `validation`, not `connection`
 
 Most 4xx replies other than 401, 403, 404, 408 and 429 (a 400, 409 or 422, say) are now

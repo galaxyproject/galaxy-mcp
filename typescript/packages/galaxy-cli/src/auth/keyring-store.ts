@@ -155,6 +155,24 @@ function isNoReply(e: unknown): boolean {
   return NO_REPLY.test(causeText(e));
 }
 
+/**
+ * The person dismissed the keyring's unlock prompt (Escape or Cancel on GNOME's or KDE's dialog).
+ * That is an answer, not a fault: every later call in the same command would raise the dialog
+ * again, and one they leave alone holds the command for the whole interactive timeout. Seen on
+ * both desktops: a login over a keyring login asked three times (its read, its write and the old
+ * entry's delete), and an Escape on the first left the second waiting a minute.
+ *
+ * The text is `dbus-secret-service`'s for every prompt that ends dismissed, not only an unlock: a
+ * dismissed prompt to create the keyring (GNOME, when there is none yet) reads the same. That crate
+ * also returns it when its D-Bus connection fails while a prompt is up. Only the Secret Service says
+ * it; the macOS Keychain's Cancel is not matched, and Windows' Credential Manager has no prompt.
+ */
+const DISMISSED = /unlock prompt was dismissed/i;
+
+function isDismissed(e: KeyringUnavailableError): boolean {
+  return !e.timedOut && DISMISSED.test(causeText(e));
+}
+
 function isTransientSessionError(e: unknown): boolean {
   if (!(e instanceof KeyringUnavailableError) || e.timedOut) return false;
   return TRANSIENT_SESSION_ERROR.test(causeText(e)) || isGarbledSecret(e);
@@ -179,13 +197,15 @@ interface KeyringStoreOptions {
  * One store lives for one command. After a call has timed out the rest fail at once: a keyring
  * that did not answer is not going to answer the next call either, and each further wait is
  * another timeout on a login (a failed write, then its cleanup) or a logout (a delete and its
- * check).
+ * check). The same after the person dismissed an unlock prompt (see `DISMISSED`): they were asked
+ * and said no.
  */
 export class KeyringStore {
   private readonly backend: KeyringBackend;
   private readonly timeoutMs: number;
   private readonly opts: KeyringStoreOptions;
   private wedged = false;
+  private dismissed = false;
   private noticed = false;
 
   // No parameter properties: the integration test runs this file as source under Node's type
@@ -275,6 +295,12 @@ export class KeyringStore {
         { timedOut: true },
       );
     }
+    if (this.dismissed) {
+      this.opts.debug?.log("keyring", `${what} skipped: its unlock prompt was dismissed`);
+      throw new KeyringUnavailableError(
+        `The system keyring's unlock prompt was dismissed, so a ${what} was not tried.`,
+      );
+    }
     const timeoutMs = this.opts.interactive
       ? (this.opts.interactiveTimeoutMs ?? KEYRING_INTERACTIVE_TIMEOUT_MS)
       : this.timeoutMs;
@@ -304,17 +330,21 @@ export class KeyringStore {
       });
       return await Promise.race([run, timeout]);
     } catch (e) {
-      if (e instanceof KeyringUnavailableError) {
-        if (e.timedOut) {
-          this.wedged = true;
-          this.opts.debug?.log("keyring", `${what} timed out (limit ${timeoutMs} ms)`);
-        }
-        throw e;
+      const err =
+        e instanceof KeyringUnavailableError
+          ? e
+          : new KeyringUnavailableError(
+              `The system keyring failed a ${what}: ${e instanceof Error ? e.message : String(e)}`,
+              { cause: e },
+            );
+      if (err.timedOut) {
+        this.wedged = true;
+        this.opts.debug?.log("keyring", `${what} timed out (limit ${timeoutMs} ms)`);
+      } else if (isDismissed(err)) {
+        this.dismissed = true;
+        this.opts.debug?.log("keyring", `${what}: its unlock prompt was dismissed`);
       }
-      throw new KeyringUnavailableError(
-        `The system keyring failed a ${what}: ${e instanceof Error ? e.message : String(e)}`,
-        { cause: e },
-      );
+      throw err;
     } finally {
       clearTimeout(timer);
       clearTimeout(noticeTimer);

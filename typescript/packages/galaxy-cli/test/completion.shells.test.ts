@@ -11,7 +11,8 @@
  *   with `_describe` and `_files` replaced by functions that print what they were given. That
  *   covers the script and not zsh's own matching; it was also run in a real terminal (a
  *   pseudo-terminal with compinit), by hand.
- * - PowerShell: `TabExpansion2`, the engine behind TAB, so this one is the real thing.
+ * - PowerShell: `TabExpansion2`, the engine behind TAB, so this one is the real thing. It runs in
+ *   PowerShell 7 (`pwsh`) and, on Windows, in Windows PowerShell 5.1 (`powershell`) too.
  * - fish: `complete -C`, the real thing too.
  *
  * A shell that is not installed is skipped, and the test's name says so.
@@ -24,7 +25,9 @@ import { fileURLToPath } from "node:url";
 import { execa } from "execa";
 import { buildBins } from "./support/gxy-bins";
 
-const installed = (shell: string): boolean => spawnSync(shell, ["--version"], { stdio: "ignore" }).status === 0;
+// Windows PowerShell 5.1 has no --version (its -Version picks an engine), so it is asked to exit.
+const probe = (shell: string): string[] => (shell === "powershell" ? ["-NoProfile", "-Command", "exit 0"] : ["--version"]);
+const installed = (shell: string): boolean => spawnSync(shell, probe(shell), { stdio: "ignore" }).status === 0;
 /** A shell that is not installed is skipped, and its tests are named so. */
 const title = (shell: string): string => (installed(shell) ? shell : `${shell} (skipped: ${shell} is not installed)`);
 /**
@@ -75,6 +78,7 @@ const CASES: Case[] = [
     },
   },
   { id: "prefix", line: "gxy au", words: ["gxy", "au"], expect: ["auth"] },
+  { id: "authFlag", line: "gxy auth --fo", words: ["gxy", "auth", "--fo"], expect: ["--format"] },
   {
     id: "nested",
     line: "gxy auth ",
@@ -141,7 +145,7 @@ const BASH_WORDBREAKS = `$' \\t\\n"\\'@><=;|&(:'`;
 /** The same without `@`, as a person's own setting or another distribution's may be. */
 const BASH_WORDBREAKS_NO_AT = `$' \\t\\n"\\'><=;|&(:'`;
 
-describe(bashTitle, () => {
+describe(bashTitle, { timeout: 60_000 }, () => {
   const ok = bashOk;
   const driver = (name: string, breaks: string) => `
 source <(${name} completion bash)
@@ -369,7 +373,7 @@ describe(ptyTitle, { timeout: 60_000 }, () => {
   });
 });
 
-describe(title("zsh"), () => {
+describe(title("zsh"), { timeout: 60_000 }, () => {
   const ok = installed("zsh");
   const driver = (name: string) => `
 compdef() { :; }
@@ -470,8 +474,8 @@ drive() {
 });
 
 // Each case starts pwsh and, on Windows, a .cmd shim and node for every TAB, which takes longer than the default 5 s.
-describe(title("pwsh"), { timeout: 60_000 }, () => {
-  const ok = installed("pwsh");
+for (const shell of ["pwsh", "powershell"]) describe(title(shell), { timeout: 60_000 }, () => {
+  const ok = installed(shell);
   async function run(name: string, lines: [string, string][], prelude = "") {
     const script = `
 ${prelude}
@@ -484,7 +488,10 @@ foreach ($c in @(${lines.map(([id, line]) => `[pscustomobject]@{ id = '${id}'; l
 `;
     const file = join(work, `driver-${Math.random().toString(36).slice(2)}.ps1`);
     writeFileSync(file, script);
-    const r = await execa("pwsh", ["-NoProfile", "-NonInteractive", "-File", file], { cwd: work, env: env(), reject: false });
+    // Windows PowerShell 5.1 runs no script files by default on Windows 10 and 11. This allows them
+    // for this one process. A Group Policy still wins.
+    const policy = shell === "powershell" ? ["-ExecutionPolicy", "Bypass"] : [];
+    const r = await execa(shell, ["-NoProfile", "-NonInteractive", ...policy, "-File", file], { cwd: work, env: env(), reject: false });
     expect(r.stderr).toBe("");
     expect(r.exitCode).toBe(0);
     return blocks(r.stdout);
@@ -557,10 +564,11 @@ foreach ($c in @(${lines.map(([id, line]) => `[pscustomobject]@{ id = '${id}'; l
   // (Windows PowerShell 5.1, and pwsh with the variable set to Legacy, or on a .cmd launcher in
   // Windows mode) drops it unless it is sent as two quotes; Standard would send the two quotes as
   // they are. Setting the variable here covers the modes on any host; the .cmd case in Windows
-  // mode is only reached on a Windows host (the rig).
-  for (const mode of ["Legacy", "Standard", "Windows"]) {
-    it.skipIf(!ok)(`gives the empty word after a space to the program in ${mode} passing`, async () => {
-      const got = await run("gxy", [["subs", "gxy auth "], ["top", "gxy "]], `$PSNativeCommandArgumentPassing = '${mode}'`);
+  // mode is only reached on a Windows host. Windows PowerShell 5.1 has no such variable (it
+  // always passes the Legacy way), so there it is left unset, as it is on a person's machine.
+  for (const mode of shell === "pwsh" ? ["Legacy", "Standard", "Windows"] : [undefined]) {
+    it.skipIf(!ok)(`gives the empty word after a space to the program in ${mode ?? "its own"} passing`, async () => {
+      const got = await run("gxy", [["subs", "gxy auth "], ["top", "gxy "]], mode ? `$PSNativeCommandArgumentPassing = '${mode}'` : "");
       expect(got.get("subs")!.values.sort()).toEqual(["env", "headers", "help", "login", "logout", "status", "token"]);
       expect(got.get("top")!.values).toContain("auth");
     });
@@ -578,6 +586,24 @@ foreach ($c in @(${lines.map(([id, line]) => `[pscustomobject]@{ id = '${id}'; l
   it.skipIf(!ok)("lists @files", async () => {
     const got = await run("gxy", [["at", FILE_CASES.atFile.line]]);
     expect(got.get("at")!.values.sort()).toEqual(["@data/inputs-dir/", "@data/inputs.json"]);
+  });
+
+  // On Windows a path is typed with a backslash, and what is offered keeps it, in every form
+  // PowerShell lets an @file through. Typed bare or quoted, it is offered quoted; after `=`, as
+  // the whole `--inputs=@...` word, unquoted. Elsewhere a backslash is part of a name, not a
+  // separator.
+  it.skipIf(!ok || process.platform !== "win32")("lists @files after a backslash, keeping it", async () => {
+    const got = await run("gxy", [
+      ["bare", "gxy invoke_workflow wf --inputs @data\\inp"],
+      ["quoted", "gxy invoke_workflow wf --inputs '@data\\inp"],
+      ["equals", "gxy invoke_workflow wf --inputs=@data\\inp"],
+    ]);
+    const offered = Object.fromEntries(["bare", "quoted", "equals"].map((id) => [id, got.get(id)!.values.sort()]));
+    expect(offered).toEqual({
+      bare: ["'@data\\inputs-dir\\'", "'@data\\inputs.json'"],
+      quoted: ["'@data\\inputs-dir\\'", "'@data\\inputs.json'"],
+      equals: ["--inputs=@data\\inputs-dir\\", "--inputs=@data\\inputs.json"],
+    });
   });
 
   it.skipIf(!ok)("completes galaxy-cli when it is the one that printed the script", async () => {
@@ -620,7 +646,7 @@ function global:Get-Command {
       `#!/usr/bin/env pwsh\n& '${process.execPath.replace(/'/g, "''")}' '${js.replace(/'/g, "''")}' $args\nexit $LASTEXITCODE\n`,
     );
     writeFileSync(join(dir, "gxy.cmd"), `@echo off\r\n"${process.execPath}" "${js}" %*\r\n`);
-    const prelude = `$PSNativeCommandArgumentPassing = 'Windows'
+    const prelude = `${shell === "pwsh" ? "$PSNativeCommandArgumentPassing = 'Windows'" : ""}
 $env:${pathKey} = '${dir.replace(/'/g, "''")}' + [System.IO.Path]::PathSeparator + $env:${pathKey}
 if ((Get-Command gxy | Select-Object -First 1).CommandType -ne 'ExternalScript') { throw 'gxy is not the .ps1 shim' }`;
     const got = await run("gxy", CASES.map((c) => [c.id, c.line]), prelude);
@@ -630,7 +656,7 @@ if ((Get-Command gxy | Select-Object -First 1).CommandType -ne 'ExternalScript')
   });
 });
 
-describe(title("fish"), () => {
+describe(title("fish"), { timeout: 60_000 }, () => {
   const ok = installed("fish");
   async function run(name: string, lines: [string, string][]) {
     const script = `

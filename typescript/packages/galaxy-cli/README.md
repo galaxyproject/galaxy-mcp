@@ -67,8 +67,9 @@ gxy auth logout                               # revoke the token and delete it
 
 On a Galaxy that doesn't offer device login, `gxy auth login --host <url>` says it "does not offer
 device login yet" (exit 76) and prints the `--with-token` command to use instead. A Galaxy whose
-proxy answers 5xx for the metadata path (usegalaxy.eu today) exits 69, with the same `--with-token`
-line. If you already have a key, pipe it in the same way:
+proxy answers 5xx for the metadata path only (usegalaxy.eu today) exits 69, with the same
+`--with-token` line; one that is down altogether exits 69 too, and says so instead. If you already
+have a key, pipe it in the same way:
 `printf %s "$KEY" | gxy auth login --host <url> --with-token`.
 At a terminal, `--with-token` asks for the key without echoing it. If stdin is a terminal but stderr
 is redirected, where the prompt would go unseen, it refuses (exit 64) and asks you to pipe the key
@@ -210,7 +211,9 @@ before it reads stdin, asks or sends anything: pipe the key in with `--with-toke
 
 Before a key goes anywhere, `gxy` checks that the address answers as a Galaxy (`/api/version`),
 and it never follows a redirect with a key attached: a redirect is reported as a wrong address,
-with the place it points to. Plain `http://` is refused (exit 76) for any host but this machine
+with the place it points to. A 5xx means the Galaxy may be down, not that the address is wrong:
+`gxy` says so, with the server's own message if it sent one, and sends no key
+(`auth login` exits 69). Plain `http://` is refused (exit 76) for any host but this machine
 (`localhost`, `127.0.0.0/8`, `::1`), because a token would cross the network in the clear.
 
 `auth login` and `auth status` check a Galaxy with two requests (a version probe, then the user
