@@ -487,11 +487,16 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       more || failure ? el("button", { type: "button", className: "link", disabled: loading, onclick: showMore }, loading ? "Loading\\u2026" : failure ? "Retry" : "Show more") : null,
     ].filter(Boolean);
     return [
-      view.caption ? el("p", { className: "note" }, el("b", {}, "Assistant note"), view.caption) : null,
+      assistantNote(),
       rows.length ? el("ul", {}, ...rows) : el("p", { className: "message" }, EMPTY),
       failure ? el("p", { className: "error" }, failure) : null,
       actions.length ? el("div", { className: "actions paging" }, ...actions) : null,
     ];
+  }
+
+  /** The assistant's caption, over the list and over a row opened from it alike. */
+  function assistantNote() {
+    return view.caption ? el("p", { className: "note" }, el("b", {}, "Assistant note"), view.caption) : null;
   }
 
   /** An item's number in its history, before its name, as Galaxy lists it. */
@@ -502,6 +507,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   function detail() {
     const row = rowOf(view.items[opened]);
     return [
+      assistantNote(),
       el("div", { className: "actions" },
         el("button", { type: "button", className: "link", onclick: () => { closeRow(); render(); } }, "Back"),
         row.page && galaxyAddress && canOpenLinks

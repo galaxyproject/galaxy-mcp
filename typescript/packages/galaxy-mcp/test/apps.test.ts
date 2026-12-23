@@ -257,6 +257,14 @@ describe("the datasets card given one dataset", () => {
     expect(card.rows()).toEqual(["reads.fastq"]);
   });
 
+  it("keeps the assistant's note above the dataset it opened on", async () => {
+    const card = runCard(cardPage(datasetsCard));
+    await card.initialize();
+    await card.open({}, { selected: [{ id: "d1", status: "available", dataset: detailed[0] }], available: 1, caption: "The reads you asked about" }, null);
+    expect(card.button("Back")).toBeDefined();
+    expect(card.root.all((n) => n.className === "note")[0]!.text).toBe("Assistant noteThe reads you asked about");
+  });
+
   it("lists one it cannot open, and any history card's single row", async () => {
     const missing = runCard(cardPage(datasetsCard));
     await missing.initialize();
