@@ -689,7 +689,21 @@ describe("an opened HTML report", () => {
     const { copy } = await opened(html);
     expect(copy!.all((n) => n.tag === "img").map((n) => (n as Node & { alt: string }).alt)).toEqual(["small"]);
     for (let i = 0; i < huge.length; i++) expect(copy!.text).toContain(`[plot ${i}: too large to show here]`);
-    expect(copy!.text).toContain("cut");
+    expect(copy!.text).toContain("[cut: could not be read]");
+  });
+
+  it("says an embedded image whose header is cut short or empty could not be read", async () => {
+    const data = (type: string, bytes: number[] | string) => `data:image/${type};base64,${Buffer.from(bytes as never, "latin1").toString("base64")}`;
+    const images = [
+      data("png", "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0"),
+      data("gif", "GIF89a\x10"),
+      data("webp", "RIFF\0\0\0\0WEBPVP8X\n\0"),
+      data("gif", "GIF89a\0\0\0\0\0\0\0,\0\0\0\0\x10\0\x10\0\0"),
+    ];
+    const { copy } = await opened(images.map((src, i) => `<img src="${src}" alt="image ${i}">`).join(""));
+    expect(copy!.all((n) => n.tag === "img")).toEqual([]);
+    for (let i = 0; i < images.length; i++) expect(copy!.text).toContain(`[image ${i}: could not be read]`);
+    expect(copy!.text).not.toContain("too large");
   });
 
   it("keeps the report and where it was scrolled to when the card renders again", async () => {

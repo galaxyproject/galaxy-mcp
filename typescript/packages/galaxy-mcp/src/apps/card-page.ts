@@ -579,6 +579,12 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     } catch {
       return null; // not whole base64, as where Galaxy's megabyte cut it
     }
+    const size = headerSize(bytes);
+    // A header cut short reads as NaN, and a side of 0 says nothing of what would be drawn.
+    return size && size.every((side) => side > 0) ? size : null;
+  }
+
+  function headerSize(bytes) {
     const at = (i) => bytes.charCodeAt(i);
     const be16 = (i) => at(i) * 256 + at(i + 1);
     const le16 = (i) => at(i) + at(i + 1) * 256;
@@ -643,11 +649,13 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
         if (tag === "img") {
           const source = attribute(child, "src") || "";
           const alt = attribute(child, "alt") || "";
-          const size = IMAGE.test(source) ? imageSize(source) : null;
+          const embedded = IMAGE.test(source);
+          const size = embedded ? imageSize(source) : null;
           if (size && size[0] * size[1] <= MOST_PIXELS) into.append(el("img", { src: source, alt }));
           else if (size) into.append("[" + (alt || "An image") + ": too large to show here]");
+          else if (embedded) into.append("[" + (alt || "An image") + ": could not be read]");
           else if (alt) into.append(alt);
-          shown ||= size !== null || alt.trim() !== "";
+          shown ||= embedded || alt.trim() !== "";
           continue;
         }
         if (!KEPT_TAGS.has(tag)) {
