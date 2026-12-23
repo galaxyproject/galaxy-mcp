@@ -12,6 +12,9 @@ export interface UpdatedPurpose {
   missing: string[];
 }
 
+/** Also how many notes were written that Galaxy's reply did not show; only the message says it. */
+type Written = UpdatedPurpose & { unshown: number };
+
 const input = {
   historyId: z.string().describe("Encoded id of the history"),
   purpose: z
@@ -28,7 +31,7 @@ const input = {
 type In = { historyId: string; purpose: string; datasetIds?: string[] | null };
 type Annotated = { id: string; annotation?: string | null };
 
-async function run({ historyId, purpose, datasetIds }: In, ctx: GalaxyContext): Promise<UpdatedPurpose> {
+async function run({ historyId, purpose, datasetIds }: In, ctx: GalaxyContext): Promise<Written> {
   // An empty list is not "no list": it must not fall through to the history's note.
   if (datasetIds?.length === 0) {
     throw new GalaxyValidationError("dataset_ids must name at least one dataset. Nothing was sent to Galaxy.");
@@ -54,27 +57,33 @@ async function run({ historyId, purpose, datasetIds }: In, ctx: GalaxyContext): 
   const notes = new Map(items.map((item) => [item.id, item.annotation ?? ""]));
   const asked = named ?? [...notes.keys()];
   const found = asked.filter((id) => notes.has(id));
-  const updated = found.filter((id) => !notes.get(id) || notes.get(id)!.startsWith(PURPOSE_NOTE_PREFIX));
+  const writable = found.filter((id) => !notes.get(id) || notes.get(id)!.startsWith(PURPOSE_NOTE_PREFIX));
 
-  if (updated.length) {
+  // Asked for keys=id,annotation, Galaxy answers with each note it kept: only those count.
+  let replied: Annotated[] = [];
+  if (writable.length) {
+    const query = { keys: "id,annotation" };
     if (named) {
-      const contents = updated.map((id) => ({ history_content_type: "dataset", id }));
-      await legacyPut(ctx, `${history}/contents`, {
-        params: { query: { keys: "id" } },
+      const contents = writable.map((id) => ({ history_content_type: "dataset", id }));
+      replied = await legacyPut<Annotated[]>(ctx, `${history}/contents`, {
+        params: { query },
         body: { items: contents, annotation: note },
       });
     } else {
-      await legacyPut(ctx, history, { params: { query: { keys: "id" } }, body: { annotation: note } });
+      replied = [await legacyPut<Annotated>(ctx, history, { params: { query }, body: { annotation: note } })];
     }
   }
+  const saved = new Set(replied.filter((item) => item.annotation === note).map((item) => item.id));
+  const updated = writable.filter((id) => saved.has(id));
   return {
     updated,
-    kept: found.filter((id) => !updated.includes(id)),
+    kept: found.filter((id) => !writable.includes(id)),
     missing: asked.filter((id) => !notes.has(id)),
+    unshown: writable.length - updated.length,
   };
 }
 
-export const updatePurposeOp: Operation<typeof input, UpdatedPurpose> = {
+export const updatePurposeOp: Operation<typeof input, Written> = {
   name: "update_purpose",
   domain: "histories",
   summary:
@@ -85,9 +94,11 @@ export const updatePurposeOp: Operation<typeof input, UpdatedPurpose> = {
   readOnly: false,
   run,
   // server.py, update_purpose.
-  project: ({ updated, kept, missing }) => ({
+  project: ({ updated, kept, missing, unshown }) => ({
+    data: { updated, kept, missing },
     message:
       `Updated ${updated.length} note(s).` +
+      (unshown ? ` Galaxy's reply did not show the note on ${unshown}.` : "") +
       (kept.length ? ` Left ${kept.length} that did not start with "${PURPOSE_NOTE_PREFIX}".` : "") +
       (missing.length ? ` Not in this history: ${missing.length}.` : ""),
   }),

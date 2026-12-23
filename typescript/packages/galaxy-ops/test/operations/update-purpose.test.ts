@@ -22,7 +22,7 @@ describe("update_purpose", () => {
       }),
       PUT: (path, init) => {
         puts.push([path, init.body]);
-        return { data: [], response: { status: 200 } };
+        return { data: [{ id: "d1", annotation: NOTE }, { id: "d3", annotation: NOTE }], response: { status: 200 } };
       },
     });
     const ctx = { client, poll: DEFAULT_POLL } as GalaxyContext;
@@ -47,6 +47,41 @@ describe("update_purpose", () => {
       data: { updated: ["d1", "d3"], kept: ["d2"], missing: ["d4"] },
       message: 'Updated 2 note(s). Left 1 that did not start with "AI assistant: ". Not in this history: 1.',
     });
+  });
+
+  it("counts only the notes Galaxy's reply shows", async () => {
+    const queries: unknown[] = [];
+    const client = mockClient({
+      GET: () => ({ data: [{ id: "d1" }, { id: "d2" }], response: { status: 200 } }),
+      PUT: (_path, init) => {
+        queries.push(init.params.query);
+        return { data: [{ id: "d1", annotation: NOTE }, { id: "d2", annotation: null }], response: { status: 200 } };
+      },
+    });
+    const ctx = { client, poll: DEFAULT_POLL } as GalaxyContext;
+    const out = await runWithEnvelope(
+      updatePurposeOp,
+      { historyId, purpose: "Check read quality before trimming", datasetIds: ["d1", "d2"] },
+      ctx,
+    );
+    expect(queries).toEqual([{ keys: "id,annotation" }]);
+    expect(out).toMatchObject({
+      data: { updated: ["d1"], kept: [], missing: [] },
+      message: "Updated 1 note(s). Galaxy's reply did not show the note on 1.",
+    });
+  });
+
+  it.each([
+    [NOTE, [historyId]],
+    [null, []],
+  ])("counts the history when Galaxy's reply shows the note %j", async (annotation, updated) => {
+    const client = mockClient({
+      GET: () => ({ data: { id: historyId, annotation: null }, response: { status: 200 } }),
+      PUT: () => ({ data: { id: historyId, annotation }, response: { status: 200 } }),
+    });
+    const ctx = { client, poll: DEFAULT_POLL } as GalaxyContext;
+    const out = await updatePurpose({ historyId, purpose: "Check read quality before trimming" }, ctx);
+    expect(out).toMatchObject({ updated, kept: [], missing: [] });
   });
 
   it("refuses an empty purpose before anything is sent", async () => {
