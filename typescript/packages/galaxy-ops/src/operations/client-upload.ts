@@ -102,11 +102,19 @@ export const finishFileUploadOp: Operation<typeof finishInput, UploadResult> = {
     "it creates nothing and says how many Galaxy has; send the rest from there and call it again.",
   input: finishInput,
   run: async ({ historyId, sessionId, fileName }, ctx) => {
+    const { prefix } = uploadRouteOf(ctx.baseUrl!);
+    const path = `${prefix}${sessionId}`;
+    // The id goes into the request's path with the API key: only one that names an upload.
+    if (uploadPathIn(path, prefix) !== path) {
+      throw new GalaxyValidationError(
+        "session_id must be the one start_file_upload answered with. Nothing was sent to Galaxy.",
+      );
+    }
     // Galaxy would make a dataset of a partial upload without a word.
     const answer = await uploadRequest(
       ctx,
       "HEAD",
-      `${uploadRouteOf(ctx.baseUrl!).prefix}${sessionId}`,
+      path,
       {},
       "Galaxy does not have this upload, or it expired. Start again with start_file_upload.",
     );
