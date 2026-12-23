@@ -42,7 +42,8 @@ const datasetContent = `item.state === "ok"
   : undefined`;
 
 /** What get_dataset_details gives for an opened dataset, drawn under its detail. */
-const showDataset = `(data) => {
+const showDataset = `(data, args) => {
+  if (data?.dataset_id !== args.dataset_id) throw new Error("Galaxy's answer was not for this dataset.");
   const preview = data.preview;
   const said = (text) => el("p", { className: "message" }, text);
   if (!preview) return [said("Galaxy has no preview of this dataset while it is " + data.dataset.state + ".")];

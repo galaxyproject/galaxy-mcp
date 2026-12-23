@@ -380,9 +380,9 @@ describe("an opened dataset", () => {
   const openRow = async (card: ReturnType<typeof runCard>, index: number) => {
     await card.root.all((n) => n.tag === "button" && n.className === "row")[index]!.listeners.click!();
   };
-  const preview = (lines: string | null, extra: Record<string, unknown> = {}) => ({
-    dataset_id: "d1",
-    dataset: { ...detailed[0], metadata_column_names: [] },
+  const preview = (lines: string | null, extra: Record<string, unknown> = {}, id = "d1") => ({
+    dataset_id: id,
+    dataset: { ...detailed.find((dataset) => dataset.id === id) },
     preview: { lines, preview_lines: lines === null ? undefined : lines.split("\n").length, truncated: false, content_truncated_by_galaxy: false, ...extra },
   });
   const pre = (card: ReturnType<typeof runCard>) => card.root.all((n) => n.tag === "pre")[0];
@@ -429,7 +429,7 @@ describe("an opened dataset", () => {
     await card.deliver({ id: first.id, result: toolResult(preview("from d1")) });
     expect(pre(card)).toBeUndefined();
     expect(card.root.text).toContain("Loading content");
-    await card.deliver({ id: second.id, result: toolResult(preview("from d2")) });
+    await card.deliver({ id: second.id, result: toolResult(preview("from d2", {}, "d2")) });
     expect(pre(card)!.text).toBe("from d2");
     // Nor does a late reply land on the list.
     await card.click("Back");
@@ -439,6 +439,22 @@ describe("an opened dataset", () => {
     await card.deliver({ id: late.id, result: toolResult(preview("late")) });
     expect(card.rows()).toEqual(["reads.fastq", "counts.tsv"]);
     expect(pre(card)).toBeUndefined();
+  });
+
+  it("shows a reply only for the dataset that was opened, and says so otherwise", async () => {
+    const card = runCard(cardPage(datasetsCard));
+    await card.initialize();
+    await card.open({}, { selected: [{ id: "d1", status: "available", dataset: detailed[0] }, { id: "d2", status: "available", dataset: detailed[1] }], available: 2 }, null);
+    await openRow(card, 1);
+    await card.deliver({ id: card.sent.at(-1)!.id, result: toolResult(preview("from d1")) });
+    expect(pre(card)).toBeUndefined();
+    expect(card.root.text).toContain("Galaxy's answer was not for this dataset.");
+    // An answer with no data at all is said the same way, with Retry.
+    const retrying = card.click("Retry");
+    await card.deliver({ id: card.sent.at(-1)!.id, result: toolResult(undefined) });
+    await retrying;
+    expect(card.root.text).toContain("Galaxy's answer was not for this dataset.");
+    expect(card.button("Retry")).toBeDefined();
   });
 
   it("says why there is no content, and retries a read that failed", async () => {
