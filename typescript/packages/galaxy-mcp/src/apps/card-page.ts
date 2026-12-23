@@ -172,9 +172,10 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   const KEEP = ${JSON.stringify(card.keep)};
   const TITLE = ${JSON.stringify(card.title)};
   const GALAXY = ${JSON.stringify(typeof galaxy === "string" ? galaxy : null)};
-  const ORIGINS = ${JSON.stringify(typeof galaxy === "object" ? galaxy : {})};
+  // Maps, so a server named like an object's own property (constructor, say) finds nothing it was not given.
+  const ORIGINS = new Map(Object.entries(${JSON.stringify(typeof galaxy === "object" ? galaxy : {})}));
   const ADDRESS = ${JSON.stringify(typeof address === "string" ? address : null)};
-  const ADDRESSES = ${JSON.stringify(typeof address === "object" ? address : {})};
+  const ADDRESSES = new Map(Object.entries(${JSON.stringify(typeof address === "object" ? address : {})}));
   const EMPTY = ${JSON.stringify(card.empty)};
   const CONTENT_TOOL = ${JSON.stringify(card.content?.tool ?? null)};
   const OPEN_SINGLE = ${JSON.stringify(card.openSingle === true)};
@@ -332,8 +333,8 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     if (typeof answer?.server !== "string") return answer;
     kept.server = answer.server;
     opening = { ...opening, server: answer.server };
-    origin = ORIGINS[answer.server] ?? answer.server;
-    galaxyAddress = ADDRESSES[answer.server] ?? null;
+    origin = ORIGINS.get(answer.server) ?? answer.server;
+    galaxyAddress = ADDRESSES.get(answer.server) ?? null;
     return answer;
   }
 

@@ -232,6 +232,19 @@ describe("an opened dataset's page in Galaxy", () => {
     }
   });
 
+  it("finds nothing it was not given for a server named like an object's property", async () => {
+    const card = runCard(cardPage(historyCard, { constructor: "galaxy.example" }, {}));
+    await card.deliver({ id: card.sent[0]!.id, result: { hostCapabilities: { serverTools: {}, openLinks: {} } } });
+    await card.deliver({ method: "ui/notifications/tool-input", params: { arguments: { history_id: "h1" } } });
+    for (const server of ["constructor", "toString"]) {
+      const answer = { success: true, data: { history_id: "h1", contents }, pagination: null, server };
+      await card.deliver({ method: "ui/notifications/tool-result", params: { content: [{ type: "text", text: JSON.stringify(answer) }] } });
+      expect(card.origin()).toBe(server === "constructor" ? "galaxy.example" : "toString");
+      await card.root.all((n) => n.tag === "button" && n.className === "row")[0]!.listeners.click!();
+      expect(card.button("Open in Galaxy"), server).toBeUndefined();
+    }
+  });
+
   it("gets each Galaxy's shown address from the server, and none for one it does not show", async () => {
     const at = (baseUrl: string) => createGalaxyContext({ baseUrl, apiKey: "k" });
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -239,7 +252,7 @@ describe("an opened dataset's page in Galaxy", () => {
     const client = new Client({ name: "apps-test", version: "0" });
     await client.connect(clientSide);
     const { contents: served } = await client.readResource({ uri: HISTORY_CARD_URI });
-    expect((served[0] as { text: string }).text).toContain('const ADDRESSES = {"us":"https://usegalaxy.org/"};');
+    expect((served[0] as { text: string }).text).toContain('const ADDRESSES = new Map(Object.entries({"us":"https://usegalaxy.org/"}));');
   });
 });
 
