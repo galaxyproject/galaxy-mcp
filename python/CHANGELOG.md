@@ -184,6 +184,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the file. Before, it sent every byte and Galaxy's fetch API then refused the missing
   history. An account with no history, or whose most recent history is archived, is refused
   with nothing sent.
+- `upload_file` works when the path in `GALAXY_URL` has a `..` segment or a character that gets
+  escaped when it is sent, such as a space. Before, the upload's address was checked against the
+  path as typed, so Galaxy's own reply was refused and the upload failed.
 
 ## [1.12.0] - 2026-10-19
 
