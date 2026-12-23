@@ -160,6 +160,8 @@ export interface FakeGalaxy {
   setMetadataMode(mode: MetadataMode): void;
   /** What `/api/version` answers: the version (default), a 302 to another origin, or an HTML page. */
   setVersionMode(mode: VersionMode): void;
+  /** Make `/api/version` answer this instead, as a proxy does for a Galaxy that is down. */
+  setVersionOverride(r: { status: number; body: string; contentType?: string } | null): void;
   /** What `/api/users/current` says for an unknown key: 200 with the anonymous shape (default, observed), or 403 (a guess). */
   setInvalidKeyResponse(kind: "anonymous" | "forbidden"): void;
   /** Make the device authorization endpoint answer this response instead (e.g. malformed JSON). */
@@ -191,8 +193,8 @@ export interface FakeGalaxy {
   ): void;
   /** Merge these fields over the discovery metadata (e.g. an endpoint on another origin). */
   setMetadataOverrides(fields: Record<string, unknown> | null): void;
-  /** Make `/api/users/current` answer this status with an empty JSON body; `null` restores it. */
-  setUsersCurrentStatus(status: number | null): void;
+  /** Make `/api/users/current` answer this status with `body` (default `{}`); `null` restores it. */
+  setUsersCurrentStatus(status: number | null, body?: unknown): void;
   /** Make `/api/users/current` never answer, so a test can cancel a login while its whoami is out. */
   hangUsersCurrent(on: boolean): void;
   /**
@@ -247,6 +249,7 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
   let metadataMode: MetadataMode = "ok";
   let versionMode: VersionMode = "ok";
   let invalidKey: "anonymous" | "forbidden" = "anonymous";
+  let versionOverride: { status: number; body: string; contentType?: string } | null = null;
   let deviceOverride: { status: number; body: string; contentType?: string } | null = null;
   let tokenOverride: { status: number; body: string; contentType?: string } | null = null;
   let slowDowns = 0;
@@ -282,6 +285,7 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
   let tokenFault: Parameters<FakeGalaxy["failTokenPolls"]>[1] = { reset: true };
   let metadataOverrides: Record<string, unknown> = {};
   let usersCurrentStatus: number | null = null;
+  let usersCurrentBody: unknown = {};
   let usersCurrentHang = false;
 
   const metadata = () => ({
@@ -514,6 +518,10 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
     }
 
     if (method === "GET" && local === "/api/version") {
+      if (versionOverride) {
+        raw(res, versionOverride);
+        return;
+      }
       if (versionMode === "redirect")
         return void (
           res.writeHead(302, { location: "https://elsewhere.example/api/version" }),
@@ -530,7 +538,7 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
     if (method === "GET" && local === "/api/users/current") {
       if (usersCurrentHang) return;
       if (usersCurrentStatus !== null) {
-        json(res, usersCurrentStatus, {});
+        json(res, usersCurrentStatus, usersCurrentBody);
         return;
       }
       const key = req.headers["x-api-key"];
@@ -598,6 +606,7 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
     setRevocationEndpoint: (on) => void (revocation = on),
     setMetadataMode: (m) => void (metadataMode = m),
     setVersionMode: (m) => void (versionMode = m),
+    setVersionOverride: (r) => void (versionOverride = r),
     setInvalidKeyResponse: (k) => void (invalidKey = k),
     setDeviceAuthorizationOverride: (r) => void (deviceOverride = r),
     setTokenOverride: (r) => void (tokenOverride = r),
@@ -606,7 +615,10 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
       tokenFault = fault;
     },
     setMetadataOverrides: (f) => void (metadataOverrides = f ?? {}),
-    setUsersCurrentStatus: (c) => void (usersCurrentStatus = c),
+    setUsersCurrentStatus(c, body = {}) {
+      usersCurrentStatus = c;
+      usersCurrentBody = body;
+    },
     hangUsersCurrent: (on) => void (usersCurrentHang = on),
     setRoute(method, path, answer) {
       const key = `${method.toUpperCase()} ${prefix}${path}`;

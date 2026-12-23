@@ -5,10 +5,11 @@ import { createDebug, debugFetch, debugStore, debugWhoami, describeEnvironment }
 import { resolveHost } from "./host";
 import { colourEnabled, paintMarks } from "./marks";
 import { discover, type DiscoverOptions } from "./oauth";
+import { withSlowNotice } from "./slow-request";
 import { createCredentialStore } from "./store";
 import type { AuthDeps } from "./types";
 import { withUserAgent } from "./user-agent";
-import { createWhoami } from "./whoami";
+import { createWhoami, probeGalaxy, REQUEST_TIMEOUT_MS } from "./whoami";
 
 /** `isTTY` is typed `boolean` but is `undefined` at runtime when the stream is a pipe or a file. */
 const isTty = (stream: { isTTY?: boolean }): boolean => stream.isTTY === true;
@@ -74,6 +75,15 @@ export function createAuthDeps(
         debug,
         ...runtime.oauth,
       }),
+    probe: (baseUrl, signal, hooks) =>
+      probeGalaxy(
+        baseUrl,
+        withSlowNotice(debugFetch(globalThis.fetch, debug), {
+          limitMs: REQUEST_TIMEOUT_MS,
+          onSlow: hooks?.onSlowRequest,
+        }),
+        signal,
+      ),
     whoami: debugWhoami(createWhoami(debugFetch(globalThis.fetch, debug)), debug),
     // The rule operations use (config.ts), so the two cannot pick different Galaxies. The global
     // `--url` counts as the flag and `--profile` supplies its planemo URL; login ignores `.env`
