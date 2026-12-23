@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createGalaxyContext, OUTPUT_BUDGET_BYTES, type GalaxyContext } from "@galaxyproject/galaxy-ops";
+import { __resetIwcCacheForTest } from "../../galaxy-ops/src/iwc-manifest";
 import { HISTORIES_CARD_URI } from "../src/apps/cards";
 import { buildServer, type ServerOptions } from "../src/server";
 import { galaxyUse, isUsableName, pickServer, serverShape, shownUrl } from "../src/servers";
@@ -382,9 +383,32 @@ describe("a server over several Galaxies", () => {
         expect(text(refused)).toBe(`Error calling tool '${name}': ${contract.sentences.not_connected} ${hint}`);
       }
     }
-    // A tool that never reaches Galaxy still answers.
-    const offGalaxy = await client.callTool({ name: "recommend_biocontainer", arguments: { packages: [" "] } });
-    expect(text(offGalaxy)).toBe("Error calling tool 'recommend_biocontainer': invalid package entry ' ': expected 'name' or 'name=version'");
+  });
+
+  describe("with no Galaxy connected", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      __resetIwcCacheForTest();
+    });
+
+    it("still answers the tools that never reach Galaxy, from IWC and quay.io only", async () => {
+      __resetIwcCacheForTest();
+      const hosts: string[] = [];
+      vi.stubGlobal("fetch", async (input: Request | URL | string) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        hosts.push(url.host);
+        return url.host === "quay.io" ? Response.json({ tags: { "1.17--h0_0": {} } }) : Response.json([{ workflows: [] }]);
+      });
+      const client = await connect({}, { notConnected: { eu: { url: "https://eu.example" } } });
+      for (const [name, args] of [
+        ["get_iwc_workflows", {}],
+        ["recommend_biocontainer", { packages: ["samtools=1.17"] }],
+      ] as const) {
+        const answer = JSON.parse(text(await client.callTool({ name, arguments: args })));
+        expect(answer.success).toBe(true);
+      }
+      expect([...new Set(hosts)].sort()).toEqual(["iwc.galaxyproject.org", "quay.io"]);
+    });
   });
 
   it("refuses names a model could not type back, and a default that is not connected", () => {
