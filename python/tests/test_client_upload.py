@@ -103,3 +103,11 @@ def test_finish_creates_nothing_without_every_byte(status, headers, message):
     with pytest.raises(ValueError, match=message):
         finish_file_upload_fn("h1", SESSION, "counts.tsv")
     assert len(responses.calls) == 1
+
+
+@pytest.mark.parametrize("session_id", ["", "../../version", f"{SESSION}#x"])
+@responses.activate
+def test_finish_sends_only_an_upload_id(session_id):
+    with pytest.raises(ValueError, match="Nothing was sent to Galaxy"):
+        finish_file_upload_fn("h1", session_id, "counts.tsv")
+    assert len(responses.calls) == 0

@@ -4910,11 +4910,18 @@ def finish_file_upload(history_id: str, session_id: str, file_name: str) -> Gala
     """
     gi: GalaxyInstance = ensure_connected()["gi"]
     origin, prefix = upload_route(gi.base_url)
+    path = f"{prefix}{session_id}"
+    # The id goes into the request's path with the API key: only one that names an upload.
+    if upload_path_in(path, prefix) != path:
+        raise ValueError(
+            "session_id must be the one start_file_upload answered with. "
+            "Nothing was sent to Galaxy."
+        )
     # Galaxy would make a dataset of a partial upload without a word.
     answer = _upload_request(
         gi,
         "HEAD",
-        f"{origin}{prefix}{session_id}",
+        f"{origin}{path}",
         "Finish file upload",
         gone="Galaxy does not have this upload, or it expired. Start again with start_file_upload.",
     )
