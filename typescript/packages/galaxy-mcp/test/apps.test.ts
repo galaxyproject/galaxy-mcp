@@ -722,10 +722,15 @@ describe("an opened HTML report", () => {
   });
 
   it("is not misled by elements a report names after the DOM's own properties", async () => {
+    // One case for each property a named element can shadow and the copy would then misread: a
+    // form's tag, and the document's body and html element (shadowed in WebKit, not in Chromium).
+    // A form is dropped once its tag is read, so nothing else of it is read, and no other node a
+    // report has can be shadowed.
     for (const html of [
+      '<form><input name="localName"><p>inside a form</p></form><p>visible</p>',
       '<img name="body"><img name="body"><p>visible</p>',
       '<form name="body"><p>inside a form</p></form><p>visible</p>',
-      '<form><input name="localName"><input name="childNodes"><input name="nodeType"><p>inside a form</p></form><p>visible</p>',
+      '<img name="documentElement" hidden><p>visible</p>',
     ]) {
       const { copy } = await opened(html);
       expect(copy, html).toBeDefined();
