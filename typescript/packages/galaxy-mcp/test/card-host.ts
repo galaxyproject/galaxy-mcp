@@ -144,6 +144,7 @@ export function runCard(html: string) {
       }
     },
     DOMParser,
+    atob,
     Node: ParsedNode,
     CharacterData: ParsedText,
     Element: ParsedElement,

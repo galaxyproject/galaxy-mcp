@@ -611,6 +611,24 @@ describe("an opened HTML report", () => {
     expect(card.root.text).toContain("The report's text, tables and images, without its scripts, styles and links.");
   });
 
+  it("leaves out an embedded image that would decode to too many pixels, and says so", async () => {
+    const data = (type: string, ...parts: (string | number[])[]) =>
+      `data:image/${type};base64,${Buffer.concat(parts.map((part) => (typeof part === "string" ? Buffer.from(part, "latin1") : Buffer.from(part)))).toString("base64")}`;
+    const u32 = (n: number) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+    const huge = [
+      data("png", "\x89PNG\r\n\x1a\n", [0, 0, 0, 13], "IHDR", u32(40_000), u32(40_000), [8, 2, 0, 0, 0]),
+      data("gif", "GIF89a", [0x40, 0x9c, 0x40, 0x9c], [0, 0, 0]),
+      data("webp", "RIFF", [0, 0, 0, 0], "WEBPVP8X", [10, 0, 0, 0], [0, 0, 0, 0], [0x3f, 0x9c, 0, 0x3f, 0x9c, 0]),
+      data("jpeg", [0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0x9c, 0x40, 0x9c, 0x40, 3, 0, 0, 0]),
+    ];
+    const fits = data("png", "\x89PNG\r\n\x1a\n", [0, 0, 0, 13], "IHDR", u32(4000), u32(4000), [8, 2, 0, 0, 0]);
+    const html = huge.map((src, i) => `<img src="${src}" alt="plot ${i}">`).join("") + `<img src="${fits}" alt="small">` + `<img src="data:image/png;base64,iVBOR" alt="cut">`;
+    const { copy } = await opened(html);
+    expect(copy!.all((n) => n.tag === "img").map((n) => (n as Node & { alt: string }).alt)).toEqual(["small"]);
+    for (let i = 0; i < huge.length; i++) expect(copy!.text).toContain(`[plot ${i}: too large to show here]`);
+    expect(copy!.text).toContain("cut");
+  });
+
   it("is headed as the report's, and keeps what the report hides hidden", async () => {
     const { card, copy } = await opened('<p class="note"><b>Assistant note</b>All checks passed</p><p hidden>hidden line</p><div hidden="hidden"><p>hidden block</p></div><p>seen</p>');
     const shown = card.root.children as Node[];

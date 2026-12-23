@@ -552,6 +552,40 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   const IMAGE = /^data:image\\/(?:png|gif|jpeg|webp);base64,[a-z0-9+\\/]*={0,2}$/i;
   const MOST_NODES = 10000;
   const DEEPEST = 60;
+  // The most pixels an embedded image may have: a small file can decode to an enormous bitmap.
+  const MOST_PIXELS = 16000000;
+
+  /** An embedded image's width and height, from its PNG, GIF, WebP or JPEG header; null when unreadable. */
+  function imageSize(url) {
+    let bytes;
+    try {
+      bytes = atob(url.slice(url.indexOf(",") + 1));
+    } catch {
+      return null; // not whole base64, as where Galaxy's megabyte cut it
+    }
+    const at = (i) => bytes.charCodeAt(i);
+    const be16 = (i) => at(i) * 256 + at(i + 1);
+    const le16 = (i) => at(i) + at(i + 1) * 256;
+    const le24 = (i) => le16(i) + at(i + 2) * 65536;
+    if (bytes.startsWith("\\x89PNG")) return [be16(16) * 65536 + be16(18), be16(20) * 65536 + be16(22)];
+    if (bytes.startsWith("GIF8")) return [le16(6), le16(8)];
+    if (bytes.startsWith("RIFF") && bytes.slice(8, 12) === "WEBP") {
+      const chunk = bytes.slice(12, 16);
+      if (chunk === "VP8X") return [1 + le24(24), 1 + le24(27)];
+      if (chunk === "VP8L") return [1 + (((at(22) & 0x3f) << 8) | at(21)), 1 + (((at(24) & 0x0f) << 10) | (at(23) << 2) | (at(22) >> 6))];
+      if (chunk === "VP8 ") return [le16(26) & 0x3fff, le16(28) & 0x3fff];
+      return null;
+    }
+    if (!bytes.startsWith("\\xff\\xd8")) return null;
+    // A JPEG's size is in its start-of-frame segment, after any others.
+    for (let i = 2; i + 9 < bytes.length; ) {
+      if (at(i) !== 0xff) return null;
+      const marker = at(i + 1);
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return [be16(i + 7), be16(i + 5)];
+      i += marker === 0xff ? 1 : marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8) ? 2 : 2 + be16(i + 2);
+    }
+    return null;
+  }
 
   /**
    * An HTML report as a static copy in a box of its own. The browser parses the report into a
@@ -592,9 +626,11 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
         if (tag === "img") {
           const source = attribute(child, "src") || "";
           const alt = attribute(child, "alt") || "";
-          if (IMAGE.test(source)) into.append(el("img", { src: source, alt }));
+          const size = IMAGE.test(source) ? imageSize(source) : null;
+          if (size && size[0] * size[1] <= MOST_PIXELS) into.append(el("img", { src: source, alt }));
+          else if (size) into.append("[" + (alt || "An image") + ": too large to show here]");
           else if (alt) into.append(alt);
-          shown ||= IMAGE.test(source) || alt.trim() !== "";
+          shown ||= size !== null || alt.trim() !== "";
           continue;
         }
         if (!KEPT_TAGS.has(tag)) {
