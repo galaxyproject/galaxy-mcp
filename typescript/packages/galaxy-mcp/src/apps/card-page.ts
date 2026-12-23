@@ -150,6 +150,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   .report li { border-bottom: 0; }
   .report table { border-collapse: collapse; }
   .report th, .report td { padding: 2px 6px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+  .label { margin: 12px 0 0; color: var(--secondary); font-size: .72rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
   .report img { display: block; max-width: 100%; height: auto; margin: 6px 0; }
   /* In a narrow frame the header's buttons drop under the title, and a row's end keeps each line whole. */
   @media (max-width: 520px) {
@@ -585,7 +586,8 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
         }
         if (type !== 1 || namespaceOf.call(child) !== "http://www.w3.org/1999/xhtml") continue;
         const tag = tagOf.call(child);
-        if (DROPPED_TAGS.has(tag)) continue;
+        // What the report hides stays hidden: the copy keeps no attribute to hide it with.
+        if (DROPPED_TAGS.has(tag) || attribute(child, "hidden") !== null) continue;
         if (tag === "img") {
           const source = attribute(child, "src") || "";
           const alt = attribute(child, "alt") || "";

@@ -598,6 +598,16 @@ describe("an opened HTML report", () => {
     expect(card.root.text).toContain("The report's text, tables and images, without its scripts, styles and links.");
   });
 
+  it("is headed as the report's, and keeps what the report hides hidden", async () => {
+    const { card, copy } = await opened('<p class="note"><b>Assistant note</b>All checks passed</p><p hidden>hidden line</p><div hidden="hidden"><p>hidden block</p></div><p>seen</p>');
+    const shown = card.root.children as Node[];
+    const at = shown.indexOf(copy!);
+    expect(shown[at - 1]!.text).toBe("Report");
+    expect(shown[at - 1]!.className).toBe("label");
+    expect(copy!.text).toContain("seen");
+    expect(copy!.text).not.toContain("hidden");
+  });
+
   it("is not misled by elements a report names after the DOM's own properties", async () => {
     for (const html of [
       '<img name="body"><img name="body"><p>visible</p>',

@@ -55,7 +55,8 @@ const showDataset = `(data, args) => {
     const { node, shown, cut } = staticHtml(preview.lines);
     if (!shown) return [said("Nothing in this report can be shown without its scripts and styles.")];
     const start = cut || preview.content_truncated_by_galaxy ? " Only its start fits here." : "";
-    return [node, said("The report's text, tables and images, without its scripts, styles and links." + start)];
+    // Named as the report's, so nothing in it passes for the card's own words or the assistant's.
+    return [el("p", { className: "label" }, "Report"), node, said("The report's text, tables and images, without its scripts, styles and links." + start)];
   }
   const cut = preview.truncated ? "The first " + preview.preview_lines + " lines" : preview.content_truncated_by_galaxy ? "The start of the dataset" : "";
   return [textBlock(preview.lines), cut ? said(cut + "; the assistant can read more.") : null];
