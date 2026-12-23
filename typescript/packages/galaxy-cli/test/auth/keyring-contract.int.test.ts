@@ -36,7 +36,11 @@ const BUS = process.env.GXY_KEYRING_CONTRACT_BUS;
 const DISPLAY = process.env.GXY_KEYRING_CONTRACT_DISPLAY;
 const KDE = process.env.GXY_KEYRING_CONTRACT_DESKTOP === "kde";
 const PASSWORD = process.env.GXY_KEYRING_CONTRACT_PASSWORD ?? "";
-const ON = MODE === "1" || MODE === "locked" || MODE === "prompt";
+const MODES = ["1", "locked", "prompt"];
+// A typo would skip every test here, and the CI job would pass having run nothing.
+if (MODE && !MODES.includes(MODE))
+  throw new Error(`GXY_KEYRING_CONTRACT is "${MODE}": it must be one of ${MODES.join(", ")}`);
+const ON = Boolean(MODE);
 const LOGIN_COLLECTION = "/org/freedesktop/secrets/collection/login";
 /** No keyring call may hang: the helper gets 5 s when stderr is not a terminal. The rest is a loaded machine. */
 const NOT_A_HANG_MS = 5000 + 15_000;
@@ -518,9 +522,14 @@ describe.skipIf(!ON)("gxy against the system's real keyring", () => {
         (await tool("xdotool", ["search", "--onlyvisible", "--name", title])).stdout
           .split("\n")
           .filter(Boolean);
-      const answer = async (tool: Tool, id: string, with_: "password" | "Escape") => {
+      const activate = async (tool: Tool, id: string) => {
         await sleep(500);
-        await tool("xdotool", ["windowactivate", "--sync", id]);
+        return tool("xdotool", ["windowactivate", "--sync", id]);
+      };
+      const answer = async (tool: Tool, id: string, with_: "password" | "Escape") => {
+        // Without the focus the keys would go to another window, and the test fail later on a timing.
+        const focus = await activate(tool, id);
+        expect(focus.exitCode, `the dialog did not get the focus: ${focus.stderr}`).toBe(0);
         if (with_ === "password") {
           await tool("xdotool", ["type", "--delay", "40", PASSWORD]);
           await tool("xdotool", ["key", "Return"]);
@@ -535,7 +544,11 @@ describe.skipIf(!ON)("gxy against the system's real keyring", () => {
         for (let i = 0; i < 25; i++) {
           const up = await dialogs(tool);
           if (up.length === 0) return true;
-          if (i % 5 === 4) for (const id of up) await answer(tool, id, "Escape");
+          // One that closed by itself since the search cannot be activated, and needs no Escape.
+          if (i % 5 === 4)
+            for (const id of up)
+              if ((await activate(tool, id)).exitCode === 0)
+                await tool("xdotool", ["key", "Escape"]);
           await sleep(200);
         }
         return false;
