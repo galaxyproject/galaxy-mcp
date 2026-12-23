@@ -59,6 +59,21 @@ describe("wait_for_datasets", () => {
     expect(asked).toHaveLength(4);
   });
 
+  // gxy's Ctrl-C only aborts the signal.
+  it("stops waiting as soon as the signal aborts", async () => {
+    const { ctx, asked } = galaxy(...Array(20).fill([row(A, "running")]));
+    const ac = new AbortController();
+    let failure: unknown;
+    void waitForDatasets({ historyId, datasetIds: [A], timeoutSeconds: 45 }, { ...ctx, signal: ac.signal }).catch(
+      (e) => (failure = e),
+    );
+    await vi.advanceTimersByTimeAsync(1000);
+    ac.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(String(failure)).toMatch(/aborted/);
+    expect(asked).toHaveLength(1);
+  });
+
   it("is not done while more than 50 were processing", async () => {
     const page = Array.from({ length: 51 }, (_, n) => row(n.toString(16).padStart(16, "0"), "running", n));
     const { ctx } = galaxy(page, page.slice(0, 50).map((dataset) => ({ ...dataset, state: "ok" })));

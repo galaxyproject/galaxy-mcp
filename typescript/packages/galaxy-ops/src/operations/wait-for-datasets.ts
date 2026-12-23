@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { GalaxyContext } from "../context";
 import { GalaxyValidationError, httpError } from "../errors";
+import { delay } from "../wait";
 import { isEncodedId } from "./encoded-id";
 import { register, runOperation } from "./registry";
 import type { AnyOperation, Operation } from "./types";
@@ -122,7 +123,7 @@ async function run(i: In, ctx: GalaxyContext): Promise<DatasetsWait> {
       const found = new Set(datasets.map((dataset) => dataset.id));
       return { done: !processing && !more, datasets, missing: wanted.filter((id) => !found.has(id)) };
     }
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    await delay(POLL_MS, ctx.signal);
   }
 }
 
