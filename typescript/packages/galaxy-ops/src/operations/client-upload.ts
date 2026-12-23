@@ -111,6 +111,11 @@ export const finishFileUploadOp: Operation<typeof finishInput, UploadResult> = {
       "Galaxy does not have this upload, or it expired. Start again with start_file_upload.",
     );
     const [received, size] = [answer.get("upload-offset"), answer.get("upload-length")];
+    if (received === null || size === null) {
+      throw new GalaxyConnectionError(
+        "Galaxy did not say how many bytes of the upload it has, so nothing was added. Try finish_file_upload again.",
+      );
+    }
     if (received !== size) {
       throw new GalaxyValidationError(
         `The upload is incomplete: Galaxy has ${received} of ${size} bytes. Send the rest from there, then ` +
