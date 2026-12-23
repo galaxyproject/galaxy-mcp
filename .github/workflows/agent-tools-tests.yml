@@ -229,3 +229,73 @@ jobs:
         env:
           GXY_CONSOLE_PTY: ${{ runner.temp }}\pty\node_modules\node-pty
         run: pnpm --filter @galaxyproject/galaxy-cli test:console
+
+  # gxy against each system's real credential store: Secret Service (gnome-keyring), Credential
+  # Manager and Keychain. Every other test fakes the keyring or turns it off. One Node version:
+  # the keyring module is N-API, the same binary on every Node.
+  keyring:
+    name: keyring (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: typescript/package.json
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: pnpm
+          cache-dependency-path: typescript/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Windows and macOS: the runner's own Credential Manager and login keychain, as they are.
+      - name: Keyring contract
+        if: runner.os != 'Linux'
+        env:
+          GXY_KEYRING_CONTRACT: "1"
+        run: pnpm --filter @galaxyproject/galaxy-cli test:keyring
+
+      # Linux has no keyring until one is started: gnome-keyring on a session bus of its own, its
+      # login collection made and unlocked with a throwaway password. secret-tool is how the test
+      # reads an entry back without gxy. The test file clears DBUS_SESSION_BUS_ADDRESS (as every
+      # test file does), so the bus goes in under another name.
+      - name: Install gnome-keyring
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gnome-keyring dbus dbus-x11 libsecret-tools
+
+      - name: Keyring contract (gnome-keyring, unlocked)
+        if: runner.os == 'Linux'
+        run: |
+          # shellcheck disable=SC2016  # the inner bash expands these, in its session
+          dbus-run-session -- bash -euo pipefail -c '
+            rm -f "$HOME"/.local/share/keyrings/*
+            echo -n throwaway | gnome-keyring-daemon --unlock
+            GXY_KEYRING_CONTRACT=1 GXY_KEYRING_CONTRACT_BUS="$DBUS_SESSION_BUS_ADDRESS" \
+              pnpm --filter @galaxyproject/galaxy-cli test:keyring
+          '
+
+      # A session of its own: a locked collection cannot be unlocked again without its prompt.
+      - name: Keyring contract (gnome-keyring, locked)
+        if: runner.os == 'Linux'
+        run: |
+          # shellcheck disable=SC2016  # the inner bash expands these, in its session
+          dbus-run-session -- bash -euo pipefail -c '
+            rm -f "$HOME"/.local/share/keyrings/*
+            echo -n throwaway | gnome-keyring-daemon --unlock
+            GXY_KEYRING_CONTRACT=locked GXY_KEYRING_CONTRACT_BUS="$DBUS_SESSION_BUS_ADDRESS" \
+              pnpm --filter @galaxyproject/galaxy-cli test:keyring
+          '
