@@ -78,7 +78,9 @@ const index = readJson<{ cases: CaseEntry[] }>("index.json");
 /** Tools only the MCP server serves, so the CLI has no command to replay them through. */
 const MCP_ONLY = new Set(["get_galaxy_connections"]);
 const replayable = index.cases.filter((c) => c.outcome === "success" && !MCP_ONLY.has(c.tool));
-const failures = index.cases.filter((c) => c.outcome === "failure");
+/** An empty list has no spelling on a command line: a list flag needs at least one value. */
+const spellable = (c: CaseEntry) => !Object.values(c.input).some((v) => Array.isArray(v) && v.length === 0);
+const failures = index.cases.filter((c) => c.outcome === "failure" && spellable(c));
 
 /** The canned replies, matched the way the generator registered them. */
 function replier(baseUrl: string, routes: Route[]): typeof fetch {

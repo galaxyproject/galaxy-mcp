@@ -5814,6 +5814,14 @@ def refusal_cases(add: AddFailure) -> None:
         [],
     )
     add(
+        "update_purpose",
+        "no_dataset_ids",
+        "an empty dataset list, which must not rewrite the history's note, refused before "
+        "anything is sent",
+        {"history_id": "h0001", "purpose": "Reads pass QC", "dataset_ids": []},
+        [],
+    )
+    add(
         "update_history",
         "nothing_to_update",
         "no field to change, refused before anything is sent",
