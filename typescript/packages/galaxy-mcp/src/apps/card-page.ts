@@ -159,7 +159,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   const GALAXY = ${JSON.stringify(typeof galaxy === "string" ? galaxy : null)};
   const ORIGINS = ${JSON.stringify(typeof galaxy === "object" ? galaxy : {})};
   const EMPTY = ${JSON.stringify(card.empty)};
-  const LINK = ${JSON.stringify(link ?? null)};
+  const LINK = ${JSON.stringify(link ? { label: link.label, tool: link.tool } : null)};
   const read = ${card.read};
   const rowOf = ${card.row};
   const root = document.getElementById("card");

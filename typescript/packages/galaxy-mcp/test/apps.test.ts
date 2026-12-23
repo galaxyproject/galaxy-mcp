@@ -107,12 +107,14 @@ describe("MCP Apps cards", () => {
   it("put the embedder's button on every card when it is given one", async () => {
     const cardLink = { label: "Manage connections", tool: "get_management_link" };
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-    await buildServer(ctx, { apps: true, cardLink }).connect(serverSide);
+    // Anything else the embedder's object carries stays on the server.
+    await buildServer(ctx, { apps: true, cardLink: { ...cardLink, secret: "s3cret" } as typeof cardLink }).connect(serverSide);
     const client = new Client({ name: "apps-test", version: "0" });
     await client.connect(clientSide);
     for (const card of [historiesCard, historyCard, datasetsCard]) {
       const { contents: served } = await client.readResource({ uri: card.uri });
       expect(served).toEqual([expect.objectContaining({ text: cardPage(card, "galaxy.invalid", cardLink) })]);
+      expect(JSON.stringify(served)).not.toContain("s3cret");
     }
   });
 
