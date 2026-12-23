@@ -13,6 +13,12 @@ interface Contract {
   parameter: { name: string; description: string; description_with_default: string };
   names: { usable: string[]; unusable: string[] };
   sentences: { not_connected: string };
+  not_connected: {
+    names: string;
+    parameter: string;
+    parameter_with_default: string;
+    cases: (Contract["cases"][number] & { not_connected: string[] })[];
+  };
   urls: { cases: { given: string; shown: string | null }[] };
   tools: { use: Record<string, "read" | "write" | "none"> };
   cases: {
@@ -64,6 +70,26 @@ describe("choosing a Galaxy for a call", () => {
       { tool, readOnly: read_only, ...(server !== null && { server }) },
     );
     expect(picked).toEqual(expected);
+  });
+
+  it.each(contract.not_connected.cases)("$name", ({ connections, not_connected, default: defaultName, tool, read_only, server, expect: expected }) => {
+    const picked = pickServer(
+      { names: connections, notConnected: new Map(not_connected.map((name) => [name, {}])), ...(defaultName !== null && { defaultName }) },
+      { tool, readOnly: read_only, ...(server !== null && { server }) },
+    );
+    expect(picked).toEqual(expected);
+  });
+
+  it("says in the parameter which Galaxies are not connected, in the contract's words", () => {
+    const { names, parameter, parameter_with_default } = contract.not_connected;
+    const fill = (template: string) =>
+      template
+        .replace("{names}", names.replace("{connected}", "us").replace("{not_connected}", "eu"))
+        .replace("{default}", "us");
+    const described = (defaultName?: string) =>
+      (serverShape({ names: ["us", "eu"], notConnected: new Map([["eu", {}]]), ...(defaultName && { defaultName }) })[contract.parameter.name] as { description?: string }).description;
+    expect(described()).toBe(fill(parameter));
+    expect(described("us")).toBe(fill(parameter_with_default));
   });
 
   it("describes the parameter in the contract's words", () => {
@@ -336,7 +362,7 @@ describe("a server over several Galaxies", () => {
     expect(text(bare)).toBe(`Error calling tool 'get_histories': ${contract.sentences.not_connected}`);
     const write = await client.callTool({ name: "create_history", arguments: { history_name: "x" } });
     expect(text(write)).toBe(
-      "Error calling tool 'create_history': Several Galaxies are connected (us, eu, au). Pass server to choose one for create_history.",
+      "Error calling tool 'create_history': Connected: us. Not connected now: eu, au. Pass server to choose one for create_history.",
     );
     expect(seen).toEqual([]);
     const us = JSON.parse(text(await client.callTool({ name: "get_histories", arguments: { server: "us" } })));

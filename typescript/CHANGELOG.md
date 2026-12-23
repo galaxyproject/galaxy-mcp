@@ -13,8 +13,10 @@ each with its URL and an optional `hint` on what the user can do. `get_galaxy_co
 them after the connected ones with `connected: false`, and its message counts only the connected
 ones. A call that names one, or a read whose default is one, is refused before anything is sent
 with "Not connected to Galaxy." and the hint. That is the sentence the Python server starts with
-when a session's unnamed connection is gone, and `contract/server-selection.json` now holds it. A
-name that is also connected fails the build. They may be all the server has, for a user whose
+when a session's unnamed connection is gone, and `contract/server-selection.json` now holds it. The
+refusals for an unknown or missing `server`, and the parameter's description, say which Galaxies
+are connected and which are not (`Connected: us. Not connected now: eu.`); the Python server still
+lists its lost default among the connected. A name that is also connected fails the build. They may be all the server has, for a user whose
 every sign-in lapsed: it then lists only them, says "Not connected to any Galaxy.", and refuses
 every tool that reaches Galaxy. Without the option nothing changes.
 

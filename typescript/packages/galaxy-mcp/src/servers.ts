@@ -88,6 +88,8 @@ export interface ServerSelection {
   names: string[];
   /** The connection a read uses when it names none. */
   defaultName?: string;
+  /** Names listed but not connected now. */
+  notConnected?: ReadonlyMap<string, unknown>;
 }
 
 export type Picked = { server: string } | { error: string };
@@ -117,28 +119,45 @@ export function galaxyUse(tool: string): GalaxyUse {
   return TOOL_TAGS[tool]?.[1] === "write" ? "write" : "read";
 }
 
-/** Which connection one call uses, or the sentence that refuses it. */
+/**
+ * With some names not connected, the sentence that says which are and which are not, so an
+ * agent sees which it can use without another call; null when every name is connected.
+ */
+function connectedAndNot({ names, notConnected }: ServerSelection): string | null {
+  if (!notConnected?.size) return null;
+  const connected = names.filter((name) => !notConnected.has(name)).join(", ") || "none";
+  return `Connected: ${connected}. Not connected now: ${names.filter((name) => notConnected.has(name)).join(", ")}.`;
+}
+
+/**
+ * Which connection one call uses, or the sentence that refuses it. A name that is not connected
+ * is picked like any other; the caller refuses the call.
+ */
 export function pickServer(
-  { names, defaultName }: ServerSelection,
+  selection: ServerSelection,
   call: { tool: string; readOnly: boolean; server?: string },
 ): Picked {
+  const { names, defaultName } = selection;
   const listed = names.join(", ");
+  const split = connectedAndNot(selection);
   if (call.server !== undefined) {
-    return names.includes(call.server)
-      ? { server: call.server }
-      : { error: `Unknown server "${call.server}". Connected: ${listed}.` };
+    if (names.includes(call.server)) return { server: call.server };
+    return { error: `Unknown server "${call.server}". ${split ?? `Connected: ${listed}.`}` };
   }
   if (names.length === 1) return { server: names[0]! };
   if (call.readOnly && defaultName !== undefined) return { server: defaultName };
-  return { error: `Several Galaxies are connected (${listed}). Pass server to choose one for ${call.tool}.` };
+  const choose = `Pass server to choose one for ${call.tool}.`;
+  return { error: split ? `${split} ${choose}` : `Several Galaxies are connected (${listed}). ${choose}` };
 }
 
 /** The `server` parameter every tool takes when there is a choice to make. */
-export function serverShape({ names, defaultName }: ServerSelection): ZodRawShape {
-  const listed = names.join(", ");
+export function serverShape(selection: ServerSelection): ZodRawShape {
+  const { names, defaultName } = selection;
+  const split = connectedAndNot(selection);
+  const which = split ? `Which Galaxy to use. ${split}` : `Which connected Galaxy to use: ${names.join(", ")}.`;
   const description = defaultName === undefined
-    ? `Which connected Galaxy to use: ${listed}. With several connected, name one.`
-    : `Which connected Galaxy to use: ${listed}. Reads use ${defaultName} when this is omitted; anything that changes Galaxy must name one.`;
+    ? `${which} ${split ? "With several, name one." : "With several connected, name one."}`
+    : `${which} Reads use ${defaultName} when this is omitted; anything that changes Galaxy must name one.`;
   return { [SERVER_PARAMETER]: z.string().optional().describe(description) };
 }
 
