@@ -166,7 +166,7 @@ Poll yourself, with a pause that grows (start near 5 s, cap near 30 s) and a lim
 
 ## Discovery
 
-- Start with §get_user§ (checks the login) and §get_server_info§ (the Galaxy
+- Start with §get_user§ (who you are, and that the login works) and §get_server_info§ (the Galaxy
   version, and the operations it is too old to run). An operation marked §Galaxy >=N§ needs that version.
 - Tools: §search_tools_by_name <query>§ or §search_tools_by_keywords --keywords <word>§, or browse
   with §get_tool_panel§ (§get_tool_panel --section-id <id>§ lists one section). Then §get_tool_details <toolId>§ and
@@ -312,7 +312,7 @@ export function skillCommands(program: Command, bin: string): string {
     "",
     "### Operations",
     "",
-    `One line each. Arguments shown are the required ones. ` +
+    `One line each; \`${bin} <operation> --help\` has every flag. Arguments shown are the required ones. ` +
       "Operations without a mark only read; `write` changes Galaxy (or local files), `destructive` deletes or cancels.",
   );
   const domains = [...new Set(allOperations.map((op) => op.domain as string))].sort((a, b) => {
