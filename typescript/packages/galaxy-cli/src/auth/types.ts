@@ -292,6 +292,11 @@ export interface AuthDeps {
    */
   discover(baseUrl: BaseUrl, signal?: AbortSignal, hooks?: RequestHooks): Promise<AuthServer>;
   /**
+   * Check, with no credentials, that `baseUrl` answers as a Galaxy (`GET /api/version`). Rejects with
+   * an `AuthError` that says why it does not; for a 5xx, with the server's own message.
+   */
+  probe(baseUrl: BaseUrl, signal?: AbortSignal, hooks?: RequestHooks): Promise<void>;
+  /**
    * Ask Galaxy whose token this is (`GET /api/users/current` through galaxy-ops' `get_user`).
    * Rejects with `AuthError("not_logged_in")` when Galaxy refuses the token or answers with
    * the anonymous user (no username), which is what it does for a session without a valid key.
