@@ -42,6 +42,16 @@ export interface CardSpec {
   empty: string;
 }
 
+/**
+ * A button a program that embeds this server adds to every card's header. `tool` is one of its own
+ * tools; it takes no arguments and answers with `structuredContent.url`, an https link the host
+ * then opens.
+ */
+export interface CardLink {
+  label: string;
+  tool: string;
+}
+
 const STEP = 5;
 const FETCH = 20;
 
@@ -61,8 +71,9 @@ export function galaxyLabel(baseUrl: string | undefined): string | undefined {
 /**
  * The page for one card. `galaxy` names the Galaxy it shows, under its title. With several
  * Galaxies it is a label for each server name, and the card shows the one its result came from.
+ * `link` adds the embedder's button to its header.
  */
-export function cardPage(card: CardSpec, galaxy?: string | Record<string, string>): string {
+export function cardPage(card: CardSpec, galaxy?: string | Record<string, string>, link?: CardLink): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -148,12 +159,14 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   const GALAXY = ${JSON.stringify(typeof galaxy === "string" ? galaxy : null)};
   const ORIGINS = ${JSON.stringify(typeof galaxy === "object" ? galaxy : {})};
   const EMPTY = ${JSON.stringify(card.empty)};
+  const LINK = ${JSON.stringify(link ?? null)};
   const read = ${card.read};
   const rowOf = ${card.row};
   const root = document.getElementById("card");
   const pending = new Map();
   let nextId = 1;
   let canCallTools = false;
+  let canOpenLinks = false;
   let displayModes = [];
   let displayMode = "inline";
   // What the card holds and shows. Showing fewer rows never forgets rows or moves the cursor.
@@ -165,6 +178,8 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   let opened = null; // index of the row whose detail is open
   let loading = false;
   let failure = null;
+  let linking = false;
+  let linkFailure = null;
   let origin = GALAXY;
 
   function post(message) {
@@ -353,6 +368,26 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     }
   }
 
+  /** The embedder's button: its tool makes the link, and the host opens it. */
+  async function followLink() {
+    linking = true;
+    linkFailure = null;
+    render();
+    try {
+      const result = await request("tools/call", { name: LINK.tool, arguments: {} });
+      if (result?.isError) throw new Error(result.content?.[0]?.text || "The link could not be made.");
+      const url = new URL(result?.structuredContent?.url);
+      if (url.protocol !== "https:") throw new Error("The link is not an https address.");
+      const opened = await request("ui/open-link", { url: url.href });
+      if (opened?.isError) throw new Error("The host did not open the link.");
+    } catch (error) {
+      linkFailure = error.message;
+    } finally {
+      linking = false;
+      render();
+    }
+  }
+
   async function toggleFullscreen() {
     try {
       const result = await request("ui/request-display-mode", { mode: displayMode === "fullscreen" ? "inline" : "fullscreen" });
@@ -373,6 +408,9 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
         ),
       ),
       el("div", { className: "header-actions" },
+        LINK && canCallTools && canOpenLinks
+          ? el("button", { type: "button", className: "link", disabled: linking, onclick: followLink }, linking ? "Opening\\u2026" : LINK.label)
+          : null,
         displayModes.includes("fullscreen")
           ? el("button", { type: "button", className: "link", onclick: toggleFullscreen }, displayMode === "fullscreen" ? "Exit full screen" : "Full screen")
           : null,
@@ -382,8 +420,9 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     // What is shown, and how much of it: kept when the card is collapsed.
     const status = el("p", { className: "status" },
       view ? [view.scope, counts()].filter(Boolean).join(" \\u00b7 ") : failure ? "Could not load" : "Waiting for Galaxy\\u2026");
-    if (collapsed) return root.replaceChildren(header, status);
-    root.replaceChildren(header, status, ...(opened === null ? list() : detail()).filter(Boolean));
+    const linkError = linkFailure ? el("p", { className: "error" }, linkFailure) : null;
+    if (collapsed) return root.replaceChildren(header, status, ...[linkError].filter(Boolean));
+    root.replaceChildren(header, status, ...[linkError, ...(opened === null ? list() : detail())].filter(Boolean));
   }
 
   function list() {
@@ -451,6 +490,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     protocolVersion: "2026-01-26",
   }).then((result) => {
     canCallTools = Boolean(result?.hostCapabilities?.serverTools);
+    canOpenLinks = Boolean(result?.hostCapabilities?.openLinks);
     applyHost(result?.hostContext);
     render();
     post({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} });
@@ -469,8 +509,14 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
 }
 
 /** Serve a card's page. A tool shows it by naming its URI in `_meta.ui.resourceUri`. */
-export function registerCard(server: McpServer, name: string, card: CardSpec, galaxy?: string | Record<string, string>): void {
-  const html = cardPage(card, galaxy);
+export function registerCard(
+  server: McpServer,
+  name: string,
+  card: CardSpec,
+  galaxy?: string | Record<string, string>,
+  link?: CardLink,
+): void {
+  const html = cardPage(card, galaxy, link);
   const meta = { ui: { prefersBorder: false } };
   server.registerResource(name, card.uri, { title: card.title, mimeType: MIME_TYPE, _meta: meta }, (uri) => ({
     contents: [{ uri: uri.href, mimeType: MIME_TYPE, text: html, _meta: meta }],
