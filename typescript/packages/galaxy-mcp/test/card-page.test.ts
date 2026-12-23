@@ -234,6 +234,7 @@ describe("the card page", () => {
     const everything = { serverTools: {}, openLinks: {} };
     expect((await start(everything, false)).button("Manage connections")).toBeUndefined();
     expect((await start({ serverTools: {} })).button("Manage connections")).toBeUndefined();
+    expect((await start({ openLinks: {} })).button("Manage connections")).toBeUndefined();
 
     const card = await start(everything);
     const opening = card.click("Manage connections");
@@ -245,12 +246,25 @@ describe("the card page", () => {
     await opening;
     expect(card.button("Manage connections")).toBeDefined();
 
-    // Anything but an https link is not handed to the host.
-    const refusing = card.click("Manage connections");
-    await card.deliver({ id: card.sent.at(-1)!.id, result: { structuredContent: { url: "javascript:alert(1)" } } });
-    await refusing;
-    expect(card.sent.at(-1)!.method).toBe("tools/call");
-    expect(card.root.text).toContain("The link is not an https address.");
+    // Anything but an https link is not handed to the host, nor is a link from a failed call.
+    for (const [answer, shown] of [
+      [{ structuredContent: { url: "javascript:alert(1)" } }, "The link is not an https address."],
+      [{ structuredContent: { url: "http://example.org/connections/abc" } }, "The link is not an https address."],
+      [{ isError: true, content: [{ type: "text", text: "Sign in again" }], structuredContent: { url: "https://example.org/x" } }, "Sign in again"],
+    ] as const) {
+      const refusing = card.click("Manage connections");
+      await card.deliver({ id: card.sent.at(-1)!.id, result: answer });
+      await refusing;
+      expect(card.sent.at(-1)!.method).toBe("tools/call");
+      expect(card.root.text).toContain(shown);
+    }
+
+    // A host that will not open the link says so on the card.
+    const declined = card.click("Manage connections");
+    await card.deliver({ id: card.sent.at(-1)!.id, result: { structuredContent: { url: "https://example.org/connections/abc" } } });
+    await card.deliver({ id: card.sent.at(-1)!.id, result: { isError: true } });
+    await declined;
+    expect(card.root.text).toContain("The host did not open the link.");
   });
 
   it("answers the host's teardown, even under an id its own request uses", async () => {
