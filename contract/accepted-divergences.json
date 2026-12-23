@@ -579,6 +579,14 @@
         "reason": "Only here, and on purpose: why the run was submitted, written as the annotation of the output datasets and collections Galaxy's reply lists, so the reason stays next to the result. Prefixed `AI assistant: `, so it reads apart from a note a person wrote. A collection's note counts only when Galaxy echoes it back, since Galaxy before 27.0 drops it."
       },
       {
+        "tool": "run_user_tool",
+        "param": "purpose",
+        "kind": "missing-builtin-param",
+        "observed": "python=type=string required=false default=none",
+        "status": "intentional",
+        "reason": "Only here, and on purpose: run_tool's purpose, for a user-defined tool's outputs."
+      },
+      {
         "tool": "search_iwc_workflows",
         "param": "limit",
         "kind": "default-mismatch",
@@ -778,7 +786,7 @@
         "where": "data.note",
         "kind": "shape-mismatch",
         "server": "python",
-        "observed": "python's data always carries `note` (\"Content downloaded to memory...\" or \"File saved to specified path.\"); typescript's never does",
+        "observed": "python's data always carries `note` (\"The content is not in this result; use get_dataset_details to read the start of a text dataset.\" or \"File saved to specified path.\"); typescript's never does",
         "adapter": {
           "drop": [
             "data.note"
