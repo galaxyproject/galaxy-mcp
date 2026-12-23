@@ -3207,26 +3207,35 @@ def update_purpose(
         items = response.json() if named else [response.json()]
         notes = {item["id"]: item.get("annotation") or "" for item in items}
         asked = named or list(notes)
-        updated = [
+        writable = [
             item_id
             for item_id in asked
             if item_id in notes
             and (not notes[item_id] or notes[item_id].startswith(PURPOSE_NOTE_PREFIX))
         ]
-        if updated and named:
-            contents = [{"history_content_type": "dataset", "id": item_id} for item_id in updated]
-            gi.make_put_request(
+        # Asked for keys=id,annotation, Galaxy answers with each note it kept: only those count.
+        saved: set[str] = set()
+        if writable and named:
+            contents = [{"history_content_type": "dataset", "id": item_id} for item_id in writable]
+            reply = gi.make_put_request(
                 f"{history_url}/contents",
                 payload={"items": contents, "annotation": note},
-                params={"keys": "id"},
+                params={"keys": "id,annotation"},
             )
-        elif updated:
-            gi.make_put_request(history_url, payload={"annotation": note}, params={"keys": "id"})
+            saved = {item["id"] for item in reply if item.get("annotation") == note}
+        elif writable:
+            reply = gi.make_put_request(
+                history_url, payload={"annotation": note}, params={"keys": "id,annotation"}
+            )
+            saved = {reply["id"]} if reply.get("annotation") == note else set()
     except Exception as e:
         raise ValueError(format_error("Update purpose", e, {"history_id": history_id})) from e
-    kept = [item_id for item_id in asked if item_id in notes and item_id not in updated]
+    updated = [item_id for item_id in writable if item_id in saved]
+    kept = [item_id for item_id in asked if item_id in notes and item_id not in writable]
     missing = [item_id for item_id in asked if item_id not in notes]
     message = f"Updated {len(updated)} note(s)."
+    if len(updated) < len(writable):
+        message += f" Galaxy's reply did not show the note on {len(writable) - len(updated)}."
     if kept:
         message += f' Left {len(kept)} that did not start with "{PURPOSE_NOTE_PREFIX}".'
     if missing:

@@ -242,6 +242,7 @@ class TestUpdatePurpose:
             {"id": "d2", "annotation": "Rerun this one"},
             {"id": "d3", "annotation": "AI assistant: Trim reads"},
         ]
+        mock_galaxy_instance.make_put_request.return_value = _kept(["d1", "d3"])
         with _connected(mock_galaxy_instance):
             result = update_purpose_fn(
                 "h1", "Check read quality before trimming", ["d1", "d2", "d3"]
@@ -267,6 +268,39 @@ class TestUpdatePurpose:
             result = update_purpose_fn("h1", "RNA-seq of sample A")
         mock_galaxy_instance.make_put_request.assert_not_called()
         assert result.data == {"updated": [], "kept": ["h1"], "missing": []}
+
+    def test_counts_only_the_notes_galaxys_reply_shows(self, mock_galaxy_instance):
+        mock_galaxy_instance.make_get_request.return_value.json.return_value = [
+            {"id": "d1", "annotation": None},
+            {"id": "d2", "annotation": None},
+        ]
+        mock_galaxy_instance.make_put_request.return_value = [
+            *_kept(["d1"]),
+            {"id": "d2", "annotation": None},
+        ]
+        with _connected(mock_galaxy_instance):
+            result = update_purpose_fn("h1", "Check read quality before trimming", ["d1", "d2"])
+        assert mock_galaxy_instance.make_put_request.call_args.kwargs["params"] == {
+            "keys": "id,annotation"
+        }
+        assert result.data == {"updated": ["d1"], "kept": [], "missing": []}
+        assert result.message == "Updated 1 note(s). Galaxy's reply did not show the note on 1."
+
+    @pytest.mark.parametrize(("annotation", "updated"), [(NOTE, ["h1"]), (None, [])])
+    def test_the_history_counts_when_galaxys_reply_shows_its_note(
+        self, mock_galaxy_instance, annotation, updated
+    ):
+        mock_galaxy_instance.make_get_request.return_value.json.return_value = {
+            "id": "h1",
+            "annotation": None,
+        }
+        mock_galaxy_instance.make_put_request.return_value = {"id": "h1", "annotation": annotation}
+        with _connected(mock_galaxy_instance):
+            result = update_purpose_fn("h1", "Check read quality before trimming")
+        assert mock_galaxy_instance.make_put_request.call_args.kwargs["params"] == {
+            "keys": "id,annotation"
+        }
+        assert result.data == {"updated": updated, "kept": [], "missing": []}
 
     def test_an_empty_dataset_list_is_refused(self, mock_galaxy_instance):
         with (

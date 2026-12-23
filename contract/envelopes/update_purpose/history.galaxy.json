@@ -19,7 +19,7 @@
       "method": "PUT",
       "path": "/api/histories/h0000new",
       "query": {
-        "keys": "id"
+        "keys": "id,annotation"
       },
       "json": {
         "annotation": "AI assistant: Heat in sample A: 42 genes respond"
@@ -27,7 +27,8 @@
       "status": 200,
       "headers": {},
       "body": {
-        "id": "h0000new"
+        "id": "h0000new",
+        "annotation": "AI assistant: Heat in sample A: 42 genes respond"
       }
     }
   ]

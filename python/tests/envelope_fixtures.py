@@ -3303,8 +3303,11 @@ def history_mutation_cases(add: AddCase) -> None:
             ),
             route(
                 "/api/histories/h0000new",
-                {"id": "h0000new"},
-                query={"keys": "id"},
+                {
+                    "id": "h0000new",
+                    "annotation": "AI assistant: Heat in sample A: 42 genes respond",
+                },
+                query={"keys": "id,annotation"},
                 method="PUT",
                 json_body={"annotation": "AI assistant: Heat in sample A: 42 genes respond"},
             ),
@@ -3327,8 +3330,8 @@ def history_mutation_cases(add: AddCase) -> None:
             ),
             route(
                 "/api/histories/h0000new/contents",
-                [{"id": "d0000001"}],
-                query={"keys": "id"},
+                [{"id": "d0000001", "annotation": "AI assistant: Reads pass QC"}],
+                query={"keys": "id,annotation"},
                 method="PUT",
                 json_body={
                     "items": [{"history_content_type": "dataset", "id": "d0000001"}],

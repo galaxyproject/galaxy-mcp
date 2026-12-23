@@ -23,7 +23,7 @@
       "method": "PUT",
       "path": "/api/histories/h0000new/contents",
       "query": {
-        "keys": "id"
+        "keys": "id,annotation"
       },
       "json": {
         "items": [
@@ -38,7 +38,8 @@
       "headers": {},
       "body": [
         {
-          "id": "d0000001"
+          "id": "d0000001",
+          "annotation": "AI assistant: Reads pass QC"
         }
       ]
     }
