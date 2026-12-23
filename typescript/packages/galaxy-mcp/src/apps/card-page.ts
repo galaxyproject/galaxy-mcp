@@ -142,7 +142,8 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   .content { max-height: 360px; margin: 10px 0 0; padding: 8px 10px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--row); font-size: .78rem; line-height: 1.4; }
   pre.content { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
   /* A report's copy, in the card's own type: none of the report's styles come with it. */
-  .report { max-height: 480px; font-size: .82rem; overflow-wrap: anywhere; }
+  /* Set off by a rule at its left rather than a box, under its label. */
+  .report { max-height: 480px; margin-top: 4px; padding: 0 0 0 10px; border: 0; border-left: 2px solid var(--strong); border-radius: 0; background: none; font-size: .82rem; overflow-wrap: anywhere; }
   .report :is(h1, h2, h3, h4, h5, h6) { margin: 10px 0 4px; font-size: .92rem; }
   .report :is(p, pre, blockquote, table) { margin: 6px 0; }
   .report dl { display: block; margin: 6px 0; font-size: inherit; }
