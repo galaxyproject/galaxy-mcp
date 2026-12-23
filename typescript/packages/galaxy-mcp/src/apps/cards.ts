@@ -47,6 +47,8 @@ const showDataset = `(data, args) => {
   const preview = data.preview;
   const said = (text) => el("p", { className: "message" }, text);
   if (!preview) return [said("Galaxy has no preview of this dataset while it is " + data.dataset.state + ".")];
+  // A datatype Galaxy has no text preview for comes with Galaxy's flag; a read that failed, without.
+  if (preview.lines === null && !("content_truncated_by_galaxy" in preview)) throw new Error(preview.error);
   if (preview.lines === null) return [said(preview.error)];
   if (preview.lines === "") return [said("The dataset is empty.")];
   if (data.dataset.extension === "html") {

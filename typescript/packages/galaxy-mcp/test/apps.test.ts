@@ -37,6 +37,9 @@ const ctx = createGalaxyContext({
     if (url.pathname === "/api/histories/h1") return Response.json({ id: "h1", name: "RNA-seq run" });
     if (url.pathname === "/api/datasets/d1") return Response.json({ ...contents[0], file_size: 2048 });
     if (url.pathname === "/api/datasets/d1/get_content_as_text") return Response.json({ item_data: reads, truncated: false });
+    // d2's record comes back, but its text does not.
+    if (url.pathname === "/api/datasets/d2") return Response.json(detailed[1]);
+    if (url.pathname === "/api/datasets/d2/get_content_as_text") return new Response("Service Unavailable", { status: 503 });
     return new Response("not found", { status: 404 });
   },
 });
@@ -454,6 +457,21 @@ describe("an opened dataset", () => {
     await card.deliver({ id: card.sent.at(-1)!.id, result: toolResult(undefined) });
     await retrying;
     expect(card.root.text).toContain("Galaxy's answer was not for this dataset.");
+    expect(card.button("Retry")).toBeDefined();
+  });
+
+  it("offers Retry when Galaxy could not read the preview", async () => {
+    const client = await connect(true);
+    const card = runCard(cardPage(datasetsCard));
+    await card.initialize();
+    await card.open({}, { selected: [{ id: "d1", status: "available", dataset: detailed[0] }, { id: "d2", status: "available", dataset: detailed[1] }], available: 2 }, null);
+    await openRow(card, 1);
+    const call = card.sent.at(-1)!;
+    const answer = await client.callTool(call.params);
+    // get_dataset_details itself succeeds: the failure is in its preview.
+    expect(answer.isError).toBeFalsy();
+    await card.deliver({ id: call.id, result: answer });
+    expect(card.root.all((n) => n.className === "error")[0]!.text).toMatch(/^Preview unavailable: .*503/);
     expect(card.button("Retry")).toBeDefined();
   });
 
