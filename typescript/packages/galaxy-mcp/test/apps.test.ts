@@ -586,6 +586,19 @@ describe("an opened HTML report", () => {
   };
   const tree = (node: Node): Node[] => [node, ...node.all(() => true)];
 
+  it("parses nothing of a reply that comes after the user went back", async () => {
+    const card = runCard(cardPage(datasetsCard));
+    await card.initialize();
+    await card.open({}, { selected: [{ id: "d8", status: "available", dataset: report }, { id: "d1", status: "available", dataset: detailed[0] }], available: 2 }, null);
+    await card.root.all((n) => n.tag === "button" && n.className === "row")[0]!.listeners.click!();
+    const call = card.sent.at(-1)!;
+    await card.click("Back");
+    const before = card.parses();
+    await card.deliver({ id: call.id, result: toolResult({ dataset_id: "d8", dataset: report, preview: { lines: "<p>late</p>", preview_lines: 1, truncated: false, content_truncated_by_galaxy: false } }) });
+    expect(card.parses()).toBe(before);
+    expect(card.rows()).toEqual(["FastQC on R1", "reads.fastq"]);
+  });
+
   it("is read whole, since a report is often one long line", async () => {
     const { call } = await opened("<p>x</p>");
     expect(call.params.arguments).toEqual({ dataset_id: "d8", include_preview: true, preview_lines: 1_000_001 });

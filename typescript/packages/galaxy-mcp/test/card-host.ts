@@ -78,8 +78,10 @@ function* descendants(node: Parsed): Generator<DefaultTreeAdapterTypes.Element> 
  * parse5 is the HTML standard's parser, and a parsed document has scripting off. Everything the
  * page builds is still one of the stand-in nodes below.
  */
+let parses = 0;
 class DOMParser {
   parseFromString(html: string) {
+    parses++;
     return parsed(parse(html, { scriptingEnabled: false }));
   }
 }
@@ -182,6 +184,8 @@ export function runCard(html: string) {
     // What the card says it is showing and how much of it: the line under its header.
     scope: () => root.all((n) => n.className === "status")[0]?.text ?? "",
     origin: () => root.all((n) => n.className === "origin")[0]?.text,
+    // How many pages any card has parsed so far.
+    parses: () => parses,
   };
   return card;
 }

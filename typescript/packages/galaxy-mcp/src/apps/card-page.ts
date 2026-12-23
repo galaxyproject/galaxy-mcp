@@ -373,17 +373,22 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     const ticket = ++reading;
     content = { loading: true };
     render();
-    let answer;
+    // The Galaxy the card's result came from, as paging does.
+    const call = { name: CONTENT_TOOL, arguments: kept.server === undefined ? args : { ...args, server: kept.server } };
+    let reply;
     try {
-      // The Galaxy the card's result came from, as paging does.
-      const call = { name: CONTENT_TOOL, arguments: kept.server === undefined ? args : { ...args, server: kept.server } };
-      answer = { nodes: showContent(envelope(await request("tools/call", call)).data, args) };
+      reply = await request("tools/call", call);
     } catch (error) {
-      answer = { error: error.message };
+      reply = error;
     }
-    // The user has gone back, or opened another row, since this was asked for.
+    // The user has gone back, or opened another row, since this was asked for: nothing to draw.
     if (ticket !== reading) return;
-    content = answer;
+    try {
+      if (reply instanceof Error) throw reply;
+      content = { nodes: showContent(envelope(reply).data, args) };
+    } catch (error) {
+      content = { error: error.message };
+    }
     render();
   }
 
