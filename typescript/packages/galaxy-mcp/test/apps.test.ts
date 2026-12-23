@@ -637,6 +637,17 @@ describe("an opened HTML report", () => {
     expect(whole.card.root.text).not.toContain("Only its start");
   });
 
+  it("says only the start is shown when the copy or Galaxy cut the report, even with nothing to show", async () => {
+    const inScript = await opened("<html><head><script>" + "let x = 1;\n".repeat(50), { content_truncated_by_galaxy: true });
+    const tooDeep = await opened("<div>".repeat(200) + "deep" + "</div>".repeat(200));
+    for (const { card } of [inScript, tooDeep]) {
+      expect(card.root.text).toContain("Only the start of this report can be shown here, and it has no text or images.");
+      expect(card.root.text).not.toContain("without its scripts");
+    }
+    const cutLines = await opened("<p>start</p>", { truncated: true });
+    expect(cutLines.card.root.text).toContain("Only its start fits here.");
+  });
+
   it("says so when nothing of a report can be shown without its scripts", async () => {
     const { card, copy } = await opened('<div id="app"></div><script src="app.js"></script><img src="logo.png">');
     expect(copy).toBeUndefined();

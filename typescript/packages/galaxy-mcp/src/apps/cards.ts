@@ -53,8 +53,14 @@ const showDataset = `(data, args) => {
   if (preview.lines === "") return [said("The dataset is empty.")];
   if (data.dataset.extension === "html") {
     const { node, shown, cut } = staticHtml(preview.lines);
-    if (!shown) return [said("Nothing in this report can be shown without its scripts and styles.")];
-    const start = cut || preview.content_truncated_by_galaxy ? " Only its start fits here." : "";
+    // Cut by the copy's caps, by the lines asked for, or by Galaxy's megabyte.
+    const partial = cut || preview.truncated || preview.content_truncated_by_galaxy;
+    if (!shown) {
+      return [said(partial
+        ? "Only the start of this report can be shown here, and it has no text or images."
+        : "Nothing in this report can be shown without its scripts and styles.")];
+    }
+    const start = partial ? " Only its start fits here." : "";
     // Named as the report's, so nothing in it passes for the card's own words or the assistant's.
     return [el("p", { className: "label" }, "Report"), node, said("The report's text, tables and images, without its scripts, styles and links." + start)];
   }
