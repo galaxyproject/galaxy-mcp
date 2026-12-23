@@ -27,8 +27,16 @@ const datasetDetail = `[
  */
 const PREVIEW_LINES = 20;
 
+/**
+ * An HTML report is read whole, as far as Galaxy's text route reads: its first 1,000,000
+ * characters, which can never be more lines than this. Much of the report is often on one line.
+ */
+const REPORT_LINES = 1_000_001;
+
 // Its arguments for get_dataset_details. Only a dataset in the ok state has a preview to read.
-const datasetContent = `item.state === "ok" ? { dataset_id: item.id, include_preview: true, preview_lines: ${PREVIEW_LINES} } : undefined`;
+const datasetContent = `item.state === "ok"
+  ? { dataset_id: item.id, include_preview: true, preview_lines: item.extension === "html" ? ${REPORT_LINES} : ${PREVIEW_LINES} }
+  : undefined`;
 
 /** What get_dataset_details gives for an opened dataset, drawn under its detail. */
 const showDataset = `(data) => {
@@ -37,6 +45,12 @@ const showDataset = `(data) => {
   if (!preview) return [said("Galaxy has no preview of this dataset while it is " + data.dataset.state + ".")];
   if (preview.lines === null) return [said(preview.error)];
   if (preview.lines === "") return [said("The dataset is empty.")];
+  if (data.dataset.extension === "html") {
+    const { node, shown, cut } = staticHtml(preview.lines);
+    if (!shown) return [said("Nothing in this report can be shown without its scripts and styles.")];
+    const start = cut || preview.content_truncated_by_galaxy ? " Only its start fits here." : "";
+    return [node, said("The report's text, tables and images, without its scripts, styles and links." + start)];
+  }
   const cut = preview.truncated ? "The first " + preview.preview_lines + " lines" : preview.content_truncated_by_galaxy ? "The start of the dataset" : "";
   return [textBlock(preview.lines), cut ? said(cut + "; the assistant can read more.") : null];
 }`;

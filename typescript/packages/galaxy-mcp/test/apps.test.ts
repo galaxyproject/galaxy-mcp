@@ -5,7 +5,7 @@ import { createGalaxyContext } from "@galaxyproject/galaxy-ops";
 import { cardPage, galaxyLabel } from "../src/apps/card-page";
 import { DATASETS_CARD_URI, HISTORIES_CARD_URI, HISTORY_CARD_URI, datasetsCard, historiesCard, historyCard } from "../src/apps/cards";
 import { buildServer, toolNames } from "../src/server";
-import { runCard, toolResult } from "./card-host";
+import { Node, runCard, toolResult } from "./card-host";
 
 const histories = [
   { id: "h1", name: "RNA-seq", count: 4, update_time: "2026-10-21T12:00:00.000000" },
@@ -415,5 +415,90 @@ describe("an opened dataset", () => {
     await card.deliver({ method: "ui/notifications/tool-result", params: { content: [{ type: "text", text: JSON.stringify(answer) }] } });
     await openRow(card, 0);
     expect(card.sent.at(-1)!.params.arguments).toEqual({ dataset_id: "d1", include_preview: true, preview_lines: 20, server: "eu" });
+  });
+});
+
+describe("an opened HTML report", () => {
+  const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const report = { ...detailed[0], id: "d8", name: "FastQC on R1", extension: "html" };
+  const opened = async (html: string, extra: Record<string, unknown> = {}) => {
+    const card = runCard(cardPage(datasetsCard));
+    await card.initialize();
+    await card.open({}, { selected: [{ id: "d8", status: "available", dataset: report }, { id: "d1", status: "available", dataset: detailed[0] }], available: 2 }, null);
+    await card.root.all((n) => n.tag === "button" && n.className === "row")[0]!.listeners.click!();
+    const call = card.sent.at(-1)!;
+    const answer = { dataset_id: "d8", dataset: report, preview: { lines: html, preview_lines: html.split("\n").length, truncated: false, content_truncated_by_galaxy: false, ...extra } };
+    await card.deliver({ id: call.id, result: toolResult(answer) });
+    return { card, call, copy: card.root.all((n) => n.className === "content report")[0] };
+  };
+  const tree = (node: Node): Node[] => [node, ...node.all(() => true)];
+
+  it("is read whole, since a report is often one long line", async () => {
+    const { call } = await opened("<p>x</p>");
+    expect(call.params.arguments).toEqual({ dataset_id: "d8", include_preview: true, preview_lines: 1_000_001 });
+  });
+
+  it("keeps a report's text, tables and embedded images, and none of its markup", async () => {
+    const hostile = `<!doctype html><html><head><title>t</title><style>body{background:red}</style>
+      <link rel="stylesheet" href="https://evil.example/x.css"><base href="https://evil.example/">
+      <meta http-equiv="refresh" content="0;url=https://evil.example/"><script>alert("head")</script></head>
+      <body onload="alert('load')" style="color:red">
+      <h1 onclick="alert('click')" class="title" id="top" style="font-size:90px">QC <a href="javascript:alert('link')">report</a></h1>
+      <script>alert("body")</script><noscript><p>no script</p></noscript><template><p>template</p></template>
+      <img src="https://evil.example/track.png" alt="tracker" onerror="alert('img')">
+      <img src="${PNG}" alt="per-base quality" width="9000" onload="alert('png')">
+      <img src="data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9ImFsZXJ0KDEpIi8+" alt="vector image">
+      <img src="data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==">
+      <svg onload="alert('svg')"><script>alert("svg script")</script><text>svg text</text></svg>
+      <math><mi>math text</mi></math>
+      <iframe src="https://evil.example/"></iframe><object data="https://evil.example/x"></object><embed src="https://evil.example/x">
+      <form action="https://evil.example/"><input value="typed"><button>Send</button><textarea>area</textarea></form>
+      <table><tr><th colspan="2" rowspan="javascript:alert(1)">Measure</th></tr><tr><td rowspan="3" style="background:url(https://evil.example/x)">Total sequences</td><td>1000</td></tr></table>
+      <ul><li>pass</li></ul><p>end</p></body></html>`;
+    const { card, copy } = await opened(hostile);
+    expect(copy).toBeDefined();
+    const nodes = tree(copy!);
+    // Every node is one the page built: nothing of the parsed report is carried over.
+    for (const node of nodes) expect(node).toBeInstanceOf(Node);
+    const allowed = new Set("div span p h1 h2 h3 h4 h5 h6 table caption thead tbody tfoot tr th td ul ol li dl dt dd strong b em i u s sub sup small pre code blockquote br hr img".split(" "));
+    for (const node of nodes.slice(1)) {
+      expect(allowed.has(node.tag), node.tag).toBe(true);
+      expect(node.attributes).toEqual({});
+      expect(node.listeners).toEqual({});
+      expect(node.className).toBe("");
+      // Only a cell's span and an image's source and text are set, besides the stand-in's own fields.
+      const own = Object.keys(node).filter((key) => !["children", "attributes", "listeners", "className", "type", "disabled", "tag"].includes(key));
+      expect(own.every((key) => ["colSpan", "rowSpan", "src", "alt"].includes(key)), `${node.tag}: ${own.join(",")}`).toBe(true);
+    }
+    const images = nodes.filter((node) => node.tag === "img") as (Node & { src: string; alt: string })[];
+    expect(images.map((image) => [image.src, image.alt])).toEqual([[PNG, "per-base quality"]]);
+    const text = copy!.text;
+    for (const kept of ["QC report", "tracker", "Measure", "Total sequences", "1000", "pass", "end"]) expect(text).toContain(kept);
+    for (const gone of ["alert", "background", "no script", "template", "svg text", "math text", "typed", "Send", "area", "evil"]) expect(text).not.toContain(gone);
+    expect(nodes.filter((node) => node.tag === "th").map((node) => [(node as { colSpan?: number }).colSpan, (node as { rowSpan?: number }).rowSpan])).toEqual([[2, undefined]]);
+    expect(nodes.filter((node) => node.tag === "td").map((node) => (node as { rowSpan?: number }).rowSpan)).toEqual([3, undefined]);
+    expect(card.root.text).toContain("The report's text, tables and images, without its scripts, styles and links.");
+  });
+
+  it("copies so much of a report and says when there was more", async () => {
+    const long = await opened("<p>x</p>".repeat(20_000));
+    expect(tree(long.copy!).filter((node) => node.tag === "p").length).toBeLessThanOrEqual(10_000);
+    expect(long.card.root.text).toContain("Only its start fits here.");
+
+    const deep = await opened("<p>top</p>" + "<div>".repeat(200) + "deep" + "</div>".repeat(200));
+    expect(deep.copy!.all((node) => node.tag === "div").length).toBeLessThanOrEqual(61);
+    expect(deep.copy!.text).not.toContain("deep");
+    expect(deep.card.root.text).toContain("Only its start fits here.");
+
+    const cutByGalaxy = await opened("<p>start</p>", { content_truncated_by_galaxy: true });
+    expect(cutByGalaxy.card.root.text).toContain("Only its start fits here.");
+    const whole = await opened("<p>all</p>");
+    expect(whole.card.root.text).not.toContain("Only its start");
+  });
+
+  it("says so when nothing of a report can be shown without its scripts", async () => {
+    const { card, copy } = await opened('<div id="app"></div><script src="app.js"></script><img src="logo.png">');
+    expect(copy).toBeUndefined();
+    expect(card.root.text).toContain("Nothing in this report can be shown without its scripts and styles.");
   });
 });

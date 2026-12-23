@@ -136,6 +136,16 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   /* An opened row's content: its own box, scrolled within the card. */
   .content { max-height: 360px; margin: 10px 0 0; padding: 8px 10px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--row); font-size: .78rem; line-height: 1.4; }
   pre.content { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
+  /* A report's copy, in the card's own type: none of the report's styles come with it. */
+  .report { max-height: 480px; font-size: .82rem; overflow-wrap: anywhere; }
+  .report :is(h1, h2, h3, h4, h5, h6) { margin: 10px 0 4px; font-size: .92rem; }
+  .report :is(p, pre, blockquote, table) { margin: 6px 0; }
+  .report dl { display: block; margin: 6px 0; font-size: inherit; }
+  .report ul, .report ol { margin: 6px 0; padding-left: 1.4em; border-top: 0; list-style: revert; }
+  .report li { border-bottom: 0; }
+  .report table { border-collapse: collapse; }
+  .report th, .report td { padding: 2px 6px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+  .report img { display: block; max-width: 100%; height: auto; margin: 6px 0; }
   /* In a narrow frame the header's buttons drop under the title, and a row's end keeps each line whole. */
   @media (max-width: 520px) {
     body { padding: 4px; }
@@ -503,6 +513,67 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   /** Text as it is, in a box of its own that scrolls. */
   function textBlock(text) {
     return el("pre", { className: "content", tabIndex: 0 }, text);
+  }
+
+  // What a static copy of an HTML report keeps: these tags, rebuilt here, with their text.
+  const KEPT_TAGS = new Set("div span p h1 h2 h3 h4 h5 h6 table caption thead tbody tfoot tr th td ul ol li dl dt dd strong b em i u s sub sup small pre code blockquote br hr".split(" "));
+  // What it drops whole, with everything inside. Any other tag goes, and its content stays.
+  const DROPPED_TAGS = new Set("script style noscript template iframe object embed form input button textarea select svg math canvas audio video".split(" "));
+  // An image the report carries itself. SVG can hold script, so it is not one of them.
+  const IMAGE = /^data:image\\/(?:png|gif|jpeg|webp);base64,[a-z0-9+\\/]*={0,2}$/i;
+  const MOST_NODES = 10000;
+  const DEEPEST = 60;
+
+  /**
+   * An HTML report as a static copy in a box of its own. The browser parses the report into a
+   * document that runs nothing and loads nothing; the copy is then built here from its text, the
+   * tags above, a cell's span and images carried as data. No attribute, style, link or element of
+   * the report is carried over, and only so much of it is copied. \`shown\` says whether anything
+   * was; \`cut\` that the report was longer than that.
+   */
+  function staticHtml(html) {
+    const report = new DOMParser().parseFromString(html, "text/html");
+    const copy = el("div", { className: "content report", tabIndex: 0 });
+    let seen = 0;
+    let shown = false;
+    let cut = false;
+    const walk = (node, into, depth) => {
+      for (const child of node.childNodes) {
+        if (++seen > MOST_NODES || depth > DEEPEST) {
+          cut = true;
+          return;
+        }
+        if (child.nodeType === 3) {
+          into.append(child.data);
+          shown ||= child.data.trim() !== "";
+          continue;
+        }
+        if (child.nodeType !== 1 || child.namespaceURI !== "http://www.w3.org/1999/xhtml" || DROPPED_TAGS.has(child.localName)) continue;
+        const tag = child.localName;
+        if (tag === "img") {
+          const source = child.getAttribute("src") || "";
+          const alt = child.getAttribute("alt") || "";
+          if (IMAGE.test(source)) into.append(el("img", { src: source, alt }));
+          else if (alt) into.append(alt);
+          shown ||= IMAGE.test(source) || alt.trim() !== "";
+          continue;
+        }
+        if (!KEPT_TAGS.has(tag)) {
+          walk(child, into, depth + 1);
+          continue;
+        }
+        const span = {};
+        for (const [name, property] of [["colspan", "colSpan"], ["rowspan", "rowSpan"]]) {
+          const value = tag === "td" || tag === "th" ? child.getAttribute(name) : null;
+          if (/^[1-9][0-9]?$/.test(value || "")) span[property] = Number(value);
+        }
+        const kept = el(tag, span);
+        into.append(kept);
+        walk(child, kept, depth + 1);
+      }
+    };
+    walk(report.body, copy, 0);
+    return { node: copy, shown, cut };
   }
 
   function applyHost(context) {

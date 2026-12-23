@@ -3,6 +3,32 @@
  * it uses, and lets a test deliver host messages and click the card's buttons.
  */
 import { runInNewContext } from "node:vm";
+import { parse, type DefaultTreeAdapterTypes } from "parse5";
+
+/** A parsed node as the DOM shows it, for what the page reads: its type, tag, text, attributes and children. */
+function parsedNode(node: DefaultTreeAdapterTypes.Node): Record<string, unknown> {
+  if (node.nodeName === "#text") return { nodeType: 3, data: (node as DefaultTreeAdapterTypes.TextNode).value };
+  if (!("tagName" in node)) return { nodeType: 8 };
+  return {
+    nodeType: 1,
+    namespaceURI: node.namespaceURI,
+    localName: node.tagName,
+    getAttribute: (name: string) => node.attrs.find((attribute) => attribute.name === name)?.value ?? null,
+    childNodes: node.childNodes.map(parsedNode),
+  };
+}
+
+/**
+ * The browser's DOMParser for an HTML page, so a test sees what a browser would make of a report:
+ * parse5 is the HTML standard's parser, and a parsed document has scripting off. Everything the
+ * page builds is still one of the stand-in nodes below.
+ */
+class DOMParser {
+  parseFromString(html: string) {
+    const page = parse(html, { scriptingEnabled: false }).childNodes.find((node) => node.nodeName === "html") as DefaultTreeAdapterTypes.Element;
+    return { body: parsedNode(page.childNodes.find((node) => node.nodeName === "body")!) };
+  }
+}
 
 export const toolResult = (data: unknown, pagination: Record<string, unknown> | null = null) => ({
   content: [{ type: "text", text: JSON.stringify({ success: true, data, pagination }) }],
@@ -63,6 +89,7 @@ export function runCard(html: string) {
         this.report();
       }
     },
+    DOMParser,
     setTimeout,
     clearTimeout,
   });
