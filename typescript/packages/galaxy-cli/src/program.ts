@@ -20,6 +20,9 @@ import { registerDoctor } from "./doctor/register";
 import { registerApi } from "./api/register";
 import type { AuthDeps } from "./auth/types";
 
+/** 128 + SIGINT, as for `auth`, `doctor` and `api`. */
+const EX_INTERRUPTED = 130;
+
 export interface CliDeps {
   makeContext?: (conn: Connection, signal: AbortSignal) => GalaxyContext;
   /** Tests inject fakes here; by default the real wiring in `auth/deps.ts`. */
@@ -98,9 +101,22 @@ export function buildProgram(deps: CliDeps = {}): Command {
         // as it is on the MCP surface and on the Python server, and the indented
         // printing happens afterwards. A page is the same page whoever reads it.
         const result = await runWithEnvelope(op as never, parsed.data as never, ctx);
+        // Ctrl-C ends a request in flight (a failed result here) or a wait or upload (a throw,
+        // below): that is the cancel, not a Galaxy failure or a bug. A result that succeeded all
+        // the same is what Galaxy did, so it is shown.
+        if (!result.success && ac.signal.aborted) {
+          console.error("Cancelled.");
+          process.exitCode = EX_INTERRUPTED;
+          return;
+        }
         render(result, { format: globals.format, quiet: globals.quiet });
         process.exitCode = exitCodeFor(result.errorKind);
       } catch (e) {
+        if (ac.signal.aborted) {
+          console.error("Cancelled.");
+          process.exitCode = EX_INTERRUPTED;
+          return;
+        }
         console.error((e as Error).stack ?? String(e)); // non-Galaxy error = a bug
         process.exitCode = EX_SOFTWARE;
       } finally {

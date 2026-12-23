@@ -3,9 +3,9 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ZodTypeAny } from "zod";
-import { buildProgram } from "../src/program";
+import { buildProgram, type CliDeps } from "../src/program";
 import { classifyField, inCliNames } from "../src/flags";
-import { allOperations, createGalaxyContext } from "@galaxyproject/galaxy-ops";
+import { allOperations, createGalaxyContext, DEFAULT_POLL, type GalaxyContext } from "@galaxyproject/galaxy-ops";
 
 function ctxFactory() {
   // a context whose client returns canned data for any GET
@@ -25,7 +25,7 @@ function ctxFactory() {
  * because a shared spy lets an earlier success answer for a later failure and the next test's
  * reset hides the exit code.
  */
-async function runCli(argv: string[], makeContext: () => ReturnType<typeof createGalaxyContext>) {
+async function runCli(argv: string[], makeContext: NonNullable<CliDeps["makeContext"]>) {
   const out = vi.spyOn(console, "log").mockImplementation(() => {});
   const err = vi.spyOn(console, "error").mockImplementation(() => {});
   process.exitCode = 0;
@@ -149,6 +149,53 @@ describe("buildProgram", () => {
     expect(run.stderr).toContain("TypeError");
     expect(run.stdout).toBe("");
     expect(run.stdout + run.stderr).not.toContain(secret);
+  });
+
+  // Ctrl-C ends the command as a shell expects one to end: 130, one line on stderr, no stack and
+  // no result. `process.emit` stands in for the signal, as in the `auth` tests.
+  describe("on Ctrl-C", () => {
+    const listeners = process.listenerCount("SIGINT");
+
+    it("ends a request in flight and exits 130 with \"Cancelled.\"", async () => {
+      const run = await runCli(["get_histories"], (_conn, signal) =>
+        createGalaxyContext({
+          baseUrl: "https://g.example",
+          apiKey: "K",
+          signal,
+          fetchImpl: (async (req: Request) => {
+            process.emit("SIGINT");
+            // Galaxy would answer, but the request has been ended.
+            if (req.signal.aborted) throw req.signal.reason;
+            return Response.json([{ id: "h1", name: "alpha" }]);
+          }) as unknown as typeof fetch,
+        }),
+      );
+      expect(run.exitCode).toBe(130);
+      expect(run.stderr).toBe("Cancelled.");
+      expect(run.stdout).toBe("");
+      expect(process.listenerCount("SIGINT")).toBe(listeners);
+    });
+
+    it("exits 130 with \"Cancelled.\" when a wait or upload throws on the abort", async () => {
+      // A wait's pause and an upload end by throwing when the signal aborts (wait.ts, tus-upload.ts).
+      const run = await runCli(
+        ["get_histories"],
+        (_conn, signal) =>
+          ({
+            client: {
+              GET: () => {
+                process.emit("SIGINT");
+                return Promise.reject(new Error("aborted"));
+              },
+            },
+            poll: DEFAULT_POLL,
+            signal,
+          }) as unknown as GalaxyContext,
+      );
+      expect(run.exitCode).toBe(130);
+      expect(run.stderr).toBe("Cancelled.");
+      expect(run.stdout).toBe("");
+    });
   });
 
   it("says in --help what an op needs from the server", () => {
