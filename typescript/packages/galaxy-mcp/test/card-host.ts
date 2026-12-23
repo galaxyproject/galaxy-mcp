@@ -42,9 +42,14 @@ class ParsedElement extends ParsedNode {
   }
 }
 class ParsedDocument extends ParsedNode {
+  get documentElement() {
+    return parsed(this.page());
+  }
   get body() {
-    const page = (of(this) as DefaultTreeAdapterTypes.Document).childNodes.find((node) => node.nodeName === "html") as DefaultTreeAdapterTypes.Element;
-    return parsed(page.childNodes.find((node) => node.nodeName === "body")!);
+    return parsed(this.page().childNodes.find((node) => node.nodeName === "body")!);
+  }
+  private page() {
+    return (of(this) as DefaultTreeAdapterTypes.Document).childNodes.find((node) => node.nodeName === "html") as DefaultTreeAdapterTypes.Element;
   }
 }
 

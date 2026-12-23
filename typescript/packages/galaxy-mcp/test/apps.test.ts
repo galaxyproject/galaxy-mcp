@@ -713,6 +713,14 @@ describe("an opened HTML report", () => {
     expect(copy!.text).not.toContain("hidden");
   });
 
+  it("shows nothing of a report hidden whole, at its html or its body", async () => {
+    for (const html of ["<html hidden><body><p>secret</p></body></html>", "<body hidden><p>secret</p></body>"]) {
+      const { card, copy } = await opened(html);
+      expect(copy, html).toBeUndefined();
+      expect(card.root.text, html).not.toContain("secret");
+    }
+  });
+
   it("is not misled by elements a report names after the DOM's own properties", async () => {
     for (const html of [
       '<img name="body"><img name="body"><p>visible</p>',

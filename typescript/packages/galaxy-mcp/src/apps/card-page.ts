@@ -615,7 +615,8 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     // or an image called body, shadows the property of that name on its form or document.
     const getter = (type, name) => Object.getOwnPropertyDescriptor(type.prototype, name).get;
     const [typeOf, childrenOf, textOf] = [getter(Node, "nodeType"), getter(Node, "childNodes"), getter(CharacterData, "data")];
-    const [namespaceOf, tagOf, bodyOf] = [getter(Element, "namespaceURI"), getter(Element, "localName"), getter(Document, "body")];
+    const [namespaceOf, tagOf] = [getter(Element, "namespaceURI"), getter(Element, "localName")];
+    const [pageOf, bodyOf] = [getter(Document, "documentElement"), getter(Document, "body")];
     const attribute = (element, name) => Element.prototype.getAttribute.call(element, name);
     const report = new DOMParser().parseFromString(html, "text/html");
     const copy = scrollBox("div", "content report");
@@ -663,7 +664,9 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
         walk(child, kept, depth + 1);
       }
     };
-    walk(bodyOf.call(report), copy, 0);
+    // A report hidden whole, at its html or its body, shows nothing.
+    const [page, body] = [pageOf.call(report), bodyOf.call(report)];
+    if (attribute(page, "hidden") === null && attribute(body, "hidden") === null) walk(body, copy, 0);
     return { node: copy, shown, cut };
   }
 
