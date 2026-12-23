@@ -261,6 +261,13 @@ describe("a json route answers only a body that carries it", () => {
   });
 });
 
+/**
+ * Some upload cases need a file that exists, and name /etc/hosts, which Windows does not have. This
+ * test file stands in for it. The path is not in any answer these cases expect.
+ */
+const withRealFile = (input: Record<string, unknown>): Record<string, unknown> =>
+  input.path === "/etc/hosts" ? { ...input, path: fileURLToPath(import.meta.url) } : input;
+
 describe("the MCP failure is the Python server's", () => {
   it("has cases to check", () => {
     expect(failures.length).toBeGreaterThan(10);
@@ -273,7 +280,7 @@ describe("the MCP failure is the Python server's", () => {
       const replies = readJson<{ baseUrl: string; routes: Route[] }>(entry.replies);
       arrange(replies);
 
-      const { content, isError } = await callThroughMcp(replies.baseUrl, entry.tool, entry.input);
+      const { content, isError } = await callThroughMcp(replies.baseUrl, entry.tool, withRealFile(entry.input));
       const text = content.map((c) => c.text ?? "").join("");
       expect(isError, text).toBe(true);
       // One block, of type text, carrying the whole answer -- not an envelope with
