@@ -482,8 +482,14 @@ describe("an opened dataset", () => {
     await card.deliver({ id: card.sent.at(-1)!.id, result: toolResult(preview("from d1")) });
     expect(pre(card)).toBeUndefined();
     expect(card.root.text).toContain("Galaxy's answer was not for this dataset.");
+    // So is one that names this dataset but carries another's record.
+    let retrying = card.click("Retry");
+    await card.deliver({ id: card.sent.at(-1)!.id, result: toolResult({ ...preview("from d1"), dataset_id: "d2" }) });
+    await retrying;
+    expect(pre(card)).toBeUndefined();
+    expect(card.root.text).toContain("Galaxy's answer was not for this dataset.");
     // An answer with no data at all is said the same way, with Retry.
-    const retrying = card.click("Retry");
+    retrying = card.click("Retry");
     await card.deliver({ id: card.sent.at(-1)!.id, result: toolResult(undefined) });
     await retrying;
     expect(card.root.text).toContain("Galaxy's answer was not for this dataset.");
@@ -558,6 +564,25 @@ describe("an opened dataset", () => {
     await openRow(quiet, 0);
     expect(quiet.sent).toHaveLength(sent);
     expect(quiet.root.text).toContain("fastqsanger");
+  });
+
+  it("shows only an answer from the Galaxy the card's result came from", async () => {
+    const card = runCard(cardPage(historyCard, { us: "usegalaxy.org", eu: "usegalaxy.eu" }));
+    await card.initialize();
+    await card.deliver({ method: "ui/notifications/tool-input", params: { arguments: { history_id: "h1" } } });
+    const answer = { success: true, data: { history_id: "h1", contents }, pagination: null, server: "eu" };
+    await card.deliver({ method: "ui/notifications/tool-result", params: { content: [{ type: "text", text: JSON.stringify(answer) }] } });
+    const from = (server: string | undefined) => ({ content: [{ type: "text", text: JSON.stringify({ success: true, data: preview("@r1"), server }) }] });
+    for (const server of ["us", undefined]) {
+      await openRow(card, 0);
+      await card.deliver({ id: card.sent.at(-1)!.id, result: from(server) });
+      expect(pre(card), String(server)).toBeUndefined();
+      expect(card.root.text).toContain("The answer came from another Galaxy.");
+      await card.click("Back");
+    }
+    await openRow(card, 0);
+    await card.deliver({ id: card.sent.at(-1)!.id, result: from("eu") });
+    expect(pre(card)!.text).toBe("@r1");
   });
 
   it("reads from the Galaxy the card's result came from", async () => {

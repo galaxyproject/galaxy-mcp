@@ -385,7 +385,10 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     if (ticket !== reading) return;
     try {
       if (reply instanceof Error) throw reply;
-      content = { nodes: showContent(envelope(reply).data, args) };
+      const answer = envelope(reply);
+      // With several Galaxies an answer names the one that gave it, which must be the card's.
+      if (answer?.server !== kept.server) throw new Error("The answer came from another Galaxy.");
+      content = { nodes: showContent(answer.data, args) };
     } catch (error) {
       content = { error: error.message };
     }
