@@ -378,8 +378,8 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       if (result?.isError) throw new Error(result.content?.[0]?.text || "The link could not be made.");
       const url = new URL(result?.structuredContent?.url);
       if (url.protocol !== "https:") throw new Error("The link is not an https address.");
-      const opened = await request("ui/open-link", { url: url.href });
-      if (opened?.isError) throw new Error("The host did not open the link.");
+      const answer = await request("ui/open-link", { url: url.href });
+      if (answer?.isError) throw new Error("The host did not open the link.");
     } catch (error) {
       linkFailure = error.message;
     } finally {
