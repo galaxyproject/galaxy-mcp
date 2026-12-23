@@ -330,9 +330,14 @@ export interface Harness {
   hooksSeen: { discover: (RequestHooks | undefined)[]; whoami: (RequestHooks | undefined)[] };
   /**
    * What a test flips after building: the live check's answer (or its `AuthError`), whether a
-   * browser can open, and discovery failing.
+   * browser can open, discovery failing, and the version probe failing.
    */
-  knobs: { whoami: WhoAmI | AuthError; browserAvailable: boolean; discoverError?: AuthError };
+  knobs: {
+    whoami: WhoAmI | AuthError;
+    browserAvailable: boolean;
+    discoverError?: AuthError;
+    probeError?: AuthError;
+  };
 }
 
 /**
@@ -379,6 +384,9 @@ export function harness(
       hooksSeen.discover.push(hooks);
       if (knobs.discoverError) throw knobs.discoverError;
       return server;
+    },
+    async probe() {
+      if (knobs.probeError) throw knobs.probeError;
     },
     async whoami(baseUrl, token, _signal, hooks) {
       whoamiCalls.push({ baseUrl, token });

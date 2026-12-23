@@ -437,10 +437,21 @@ describe("Galaxy", () => {
   it.each([
     ["a login page", () => new Response("<html>log in</html>", { status: 200, headers: { "content-type": "text/html" } }), /does not look like a Galaxy API/],
     ["a 502", () => new Response("bad gateway", { status: 502 }), /answered HTTP 502/],
-    ["a version-less JSON", () => Response.json({ hello: 1 }), /does not look like a Galaxy API/],
+    ["a version-less JSON", () => Response.json({ hello: 1, err_msg: "x" }), /does not look like a Galaxy API/],
   ])("fails for %s", async (_n, make, re) => {
     const { reach, rows } = await go({ fetch: async () => make() });
     expect(reach).toMatchObject({ status: "fail", summary: expect.stringMatching(re) });
+    expect(reach).not.toHaveProperty("detail");
+    expect(row(rows, "login").status).toBe("skip");
+  });
+  it("shows what a Galaxy that is down says, on one line and without escape codes", async () => {
+    const { reach, rows } = await go({ fetch: async () => versionResponse({ status: 503, body: { err_msg: "Switched off\nuntil \u001b[1m07:00." } }) });
+    expect(reach).toMatchObject({
+      status: "fail",
+      summary: "https://dev.galaxy.example.org answered HTTP 503",
+      detail: "The server said: Switched off until [1m07:00.",
+      fix: expect.stringContaining("may be down"),
+    });
     expect(row(rows, "login").status).toBe("skip");
   });
   it("warns, plainly, that the commands would send the key unencrypted to a plain-http Galaxy on another machine", async () => {
@@ -586,6 +597,14 @@ describe("Login", () => {
     expect(r.status).toBe("fail");
     expect(r.summary).toContain("did not accept");
     expect(r.fix).toContain(fix);
+  });
+  it("blames an ignored proxy when the user lookup gets no answer, and not when Galaxy answers with a 5xx", async () => {
+    const lookup = (answer: () => Response): typeof fetch => async (input) => (String(input instanceof Request ? input.url : input).endsWith("/api/version") ? versionResponse() : answer());
+    const env = { HTTPS_PROXY: "http://proxy.example:3128" };
+    const down = await go({ env, fetch: lookup(() => Response.json({ err_msg: "Switched off" }, { status: 503 })) });
+    expect(down.r).toMatchObject({ status: "fail", summary: `${HOST} answered HTTP 503. The server said: Switched off`, fix: expect.stringMatching(/^Try again/) });
+    const silent = await go({ env, fetch: lookup(() => { throw refused(); }) });
+    expect(silent.r.fix).toContain("HTTPS_PROXY is set");
   });
   it("fails when the user lookup never answers, inside its limit", async () => {
     const answer = galaxyFetch({ users: { "tok-aaaaaaaa": "ann" } });

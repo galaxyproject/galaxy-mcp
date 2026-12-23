@@ -362,6 +362,19 @@ async function loginWithToken(ctx: LoginContext): Promise<number> {
   return 0;
 }
 
+/**
+ * After a 5xx for the metadata: throw if all of Galaxy is down and not only that path. A pasted key
+ * would not work either, so the person is told that, with what the server says about it, and not to
+ * paste one. Anything else the check finds leaves the metadata failure to be reported.
+ */
+async function refuseIfDown({ deps, signal, baseUrl, hooks }: LoginContext): Promise<void> {
+  try {
+    await untilAborted(deps.probe(baseUrl, signal, hooks), signal);
+  } catch (e) {
+    if (signal.aborted || (e instanceof AuthError && (answeredStatus(e) ?? 0) >= 500)) throw e;
+  }
+}
+
 /** The device flow (RFC 8628). */
 async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
   const { deps, opts, signal, baseUrl, err, session, status, hooks } = ctx;
@@ -389,7 +402,8 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
       e.kind === "network" &&
       wasAnswered(e) &&
       (answeredStatus(e) ?? 0) >= 500
-    )
+    ) {
+      await refuseIfDown(ctx);
       throw markAnswered(
         new AuthError(
           "network",
@@ -398,6 +412,7 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
         ),
         answeredStatus(e),
       );
+    }
     throw e;
   }
   if (!server.supportsDeviceFlow)
