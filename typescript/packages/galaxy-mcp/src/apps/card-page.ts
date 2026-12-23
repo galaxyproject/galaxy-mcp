@@ -553,27 +553,36 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
    * was; \`cut\` that the report was longer than that.
    */
   function staticHtml(html) {
+    // Read through the DOM's own getters: an element the report names, an input called childNodes
+    // or an image called body, shadows the property of that name on its form or document.
+    const getter = (type, name) => Object.getOwnPropertyDescriptor(type.prototype, name).get;
+    const [typeOf, childrenOf, textOf] = [getter(Node, "nodeType"), getter(Node, "childNodes"), getter(CharacterData, "data")];
+    const [namespaceOf, tagOf, bodyOf] = [getter(Element, "namespaceURI"), getter(Element, "localName"), getter(Document, "body")];
+    const attribute = (element, name) => Element.prototype.getAttribute.call(element, name);
     const report = new DOMParser().parseFromString(html, "text/html");
     const copy = el("div", { className: "content report", tabIndex: 0 });
     let seen = 0;
     let shown = false;
     let cut = false;
     const walk = (node, into, depth) => {
-      for (const child of node.childNodes) {
+      for (const child of childrenOf.call(node)) {
         if (++seen > MOST_NODES || depth > DEEPEST) {
           cut = true;
           return;
         }
-        if (child.nodeType === 3) {
-          into.append(child.data);
-          shown ||= child.data.trim() !== "";
+        const type = typeOf.call(child);
+        if (type === 3) {
+          const text = textOf.call(child);
+          into.append(text);
+          shown ||= text.trim() !== "";
           continue;
         }
-        if (child.nodeType !== 1 || child.namespaceURI !== "http://www.w3.org/1999/xhtml" || DROPPED_TAGS.has(child.localName)) continue;
-        const tag = child.localName;
+        if (type !== 1 || namespaceOf.call(child) !== "http://www.w3.org/1999/xhtml") continue;
+        const tag = tagOf.call(child);
+        if (DROPPED_TAGS.has(tag)) continue;
         if (tag === "img") {
-          const source = child.getAttribute("src") || "";
-          const alt = child.getAttribute("alt") || "";
+          const source = attribute(child, "src") || "";
+          const alt = attribute(child, "alt") || "";
           if (IMAGE.test(source)) into.append(el("img", { src: source, alt }));
           else if (alt) into.append(alt);
           shown ||= IMAGE.test(source) || alt.trim() !== "";
@@ -585,7 +594,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
         }
         const span = {};
         for (const [name, property] of [["colspan", "colSpan"], ["rowspan", "rowSpan"]]) {
-          const value = tag === "td" || tag === "th" ? child.getAttribute(name) : null;
+          const value = tag === "td" || tag === "th" ? attribute(child, name) : null;
           if (/^[1-9][0-9]?$/.test(value || "")) span[property] = Number(value);
         }
         const kept = el(tag, span);
@@ -593,7 +602,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
         walk(child, kept, depth + 1);
       }
     };
-    walk(report.body, copy, 0);
+    walk(bodyOf.call(report), copy, 0);
     return { node: copy, shown, cut };
   }
 

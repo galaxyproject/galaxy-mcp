@@ -556,6 +556,19 @@ describe("an opened HTML report", () => {
     expect(card.root.text).toContain("The report's text, tables and images, without its scripts, styles and links.");
   });
 
+  it("is not misled by elements a report names after the DOM's own properties", async () => {
+    for (const html of [
+      '<img name="body"><img name="body"><p>visible</p>',
+      '<form name="body"><p>inside a form</p></form><p>visible</p>',
+      '<form><input name="localName"><input name="childNodes"><input name="nodeType"><p>inside a form</p></form><p>visible</p>',
+    ]) {
+      const { copy } = await opened(html);
+      expect(copy, html).toBeDefined();
+      expect(copy!.text, html).toContain("visible");
+      expect(copy!.text, html).not.toContain("inside a form");
+    }
+  });
+
   it("copies so much of a report and says when there was more", async () => {
     const long = await opened("<p>x</p>".repeat(20_000));
     expect(tree(long.copy!).filter((node) => node.tag === "p").length).toBeLessThanOrEqual(10_000);
