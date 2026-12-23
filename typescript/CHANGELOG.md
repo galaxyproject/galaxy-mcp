@@ -6,6 +6,13 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `gxy`: Ctrl-C stops an operation at once, with 130
+
+Ctrl-C during an operation now ends the request Galaxy has not answered yet, prints "Cancelled."
+and exits 130, as `gxy auth`, `doctor` and `api` already did. Before, the first Ctrl-C did nothing
+until Galaxy answered, and an upload it stopped printed a stack trace and exited 70. In galaxy-ops, a
+context's `signal` now goes with every request, not only the pauses between them.
+
 ### `gxy api` reads any Galaxy API path with your login
 
 `gxy api <path>` (also `galaxy-cli api`) makes one GET request to the Galaxy API and prints the body
