@@ -182,6 +182,14 @@ describe("cleaning up after a failed keyring write", () => {
     expect(kr.calls).toEqual(["set"]);
   });
 
+  it("does not ask again after the person dismissed the unlock prompt", async () => {
+    kr.mode = "dismiss";
+    const put = await store.put(fakeLogin());
+    expect(put.storage).toBe("file");
+    expect(put.warning).toMatch(/^No system keyring available \(.*unlock prompt was dismissed\)/);
+    expect(kr.calls).toEqual(["set"]);
+  });
+
   it("still deletes a write that was accepted but did not read back", async () => {
     kr.mode = "lossy";
     await store.put(fakeLogin());
@@ -268,6 +276,22 @@ describe("replacing a login", () => {
       /^The earlier token for .* \(user aioue\) may still be in the system keyring/,
     );
     expect(put.fellBack).toBeUndefined();
+  });
+
+  // The read of the old secret raises the dialog first. Once it is dismissed, the write and the old
+  // entry's delete are not put to the person again: the login goes to the file and names the entry.
+  it("asks once when the unlock prompt is dismissed, and names the entry it left", async () => {
+    await store.put(fakeLogin());
+    kr.calls.length = 0;
+    kr.mode = "dismiss";
+    const put = await store.put(fakeLogin({ token: SECOND_TOKEN }));
+    expect(put.storage).toBe("file");
+    expect(kr.calls).toEqual(["get"]);
+    expect(put.warning).toMatch(/dismissed, so a write was not tried\); token saved in plain text/);
+    expect(put.warning).toMatch(
+      /The earlier token for .* \(user aioue\) may still be in the system keyring.*dismissed, so a delete was not tried.*"gxy:/,
+    );
+    expect(kr.data.get(entryKey)).toBe(FAKE_TOKEN);
   });
 
   it("removes the old keyring entry when the username changes", async () => {

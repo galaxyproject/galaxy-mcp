@@ -257,6 +257,112 @@ describe("version probe before the token is sent", () => {
   });
 });
 
+// A Galaxy that is switched off or restarting answers 5xx from the proxy in front of it. The address
+// is right, so nobody is sent to check it, and what the server says is shown. At that point nothing
+// has shown that it is a Galaxy, so what it says is untrusted.
+describe("a Galaxy that is down", () => {
+  const OFF = "This Galaxy is switched off until 07:00.";
+  const down = (status: number, body: string, contentType?: string) => {
+    galaxy.setVersionOverride({ status, body, contentType });
+    return authErrorOf(createWhoami()(base(), "fake-token-xyz"));
+  };
+  const saying = (err_msg: unknown) => down(503, JSON.stringify({ err_msg }));
+  const bare = (status = 503) =>
+    `${base()} answered HTTP ${status}. It may be down or restarting; try again later. No token was sent.`;
+
+  it("is a network error the server answered, with its message, and is sent no token", async () => {
+    const e = await saying(OFF);
+    expect(e.message).toBe(`${bare()} The server said: ${OFF}`);
+    expect([e.kind, wasAnswered(e), answeredStatus(e)]).toEqual(["network", true, 503]);
+    expect(galaxy.requestsTo("/api/users/current")).toHaveLength(0);
+  });
+
+  it.each([
+    ["an HTML page", "<html>Service Unavailable</html>", "text/html"],
+    ["plain text", "no healthy upstream", "text/plain"],
+    ["an empty body", "", undefined],
+    ["JSON null", "null", undefined],
+    ["a JSON string", '"err_msg"', undefined],
+    ["no err_msg", '{"error":"down"}', undefined],
+    ["an empty err_msg", '{"err_msg":""}', undefined],
+    ["a blank err_msg", '{"err_msg":" \\n\\t "}', undefined],
+    ["an err_msg of control characters", '{"err_msg":"\\u001b\\u0007\\u200b"}', undefined],
+    ["a null err_msg", '{"err_msg":null}', undefined],
+    ["an err_msg that is an object", '{"err_msg":{"a":1}}', undefined],
+    ["an err_msg that is a number", '{"err_msg":503}', undefined],
+  ])("quotes nothing from %s", async (_what, body, contentType) => {
+    const e = await down(502, body, contentType);
+    expect(e.message).toBe(bare(502));
+    expect([e.kind, answeredStatus(e)]).toEqual(["network", 502]);
+  });
+
+  it("puts the message on one line, without terminal escape codes", async () => {
+    const e = await saying("Down.\r\n\u001b[2J\u001b]0;title\u0007Back\n\n  at\u202e 7.\n");
+    expect(e.message).toBe(`${bare()} The server said: Down. [2J]0;titleBack at 7.`);
+  });
+
+  it("caps a long message", async () => {
+    const said = async (length: number) => (await saying("x".repeat(length))).message;
+    expect(await said(500)).toBe(`${bare()} The server said: ${"x".repeat(500)}`);
+    expect(await said(501)).toBe(`${bare()} The server said: ${"x".repeat(500)}...`);
+    expect(await said(100_000)).toBe(await said(501));
+    // The cut falls inside the emoji, and half a character is not left behind.
+    expect((await saying(`${"x".repeat(499)}😀`)).message).toBe(
+      `${bare()} The server said: ${"x".repeat(499)}...`,
+    );
+  });
+
+  it("counts a plain 500 as down", async () => {
+    expect((await down(500, "")).message).toBe(bare(500));
+  });
+
+  it.each([404, 200])("is still a wrong address on a %i, whatever it says", async (status) => {
+    const e = await down(status, JSON.stringify({ err_msg: OFF }));
+    expect([e.kind, wasAnswered(e)]).toEqual(["protocol", false]);
+    expect(e.message).toContain("does not look like a Galaxy API");
+    expect(e.message).not.toContain(OFF);
+    expect(galaxy.requestsTo("/api/users/current")).toHaveLength(0);
+  });
+
+  it("shows the message of a 5xx to the user lookup too", async () => {
+    galaxy.setUsersCurrentStatus(503, { err_msg: OFF });
+    const e = await authErrorOf(createWhoami()(base(), "fake-token-xyz"));
+    expect(e.message).toBe(`${base()} answered HTTP 503. The server said: ${OFF}`);
+    expect([e.kind, answeredStatus(e)]).toEqual(["network", 503]);
+  });
+
+  // The lookup carries the token, so its reply could quote it.
+  it.each([
+    ["as it is", "fake-token-xyz"],
+    ["split by a character that is not printed", "fake-\u200btoken-xyz"],
+    ["in base64", btoa("fake-token-xyz")],
+    ["broken across lines", "fake\n-tok\r\nen-x\nyz"],
+    ["in base64 that the cap cuts short", `${"x".repeat(465)} ${btoa("fake-token-xyz")}`],
+  ])("does not quote a reply to the user lookup that repeats the token %s", async (_how, echo) => {
+    galaxy.setUsersCurrentStatus(500, { err_msg: `bad header x-api-key: ${echo}` });
+    const e = await authErrorOf(createWhoami()(base(), "fake-token-xyz"));
+    expect(e.message).toBe(`${base()} answered HTTP 500.`);
+  });
+
+  it("quotes a reply to the user lookup that only sounds like a credential", async () => {
+    galaxy.setUsersCurrentStatus(503, { err_msg: "Basic maintenance until 07:00." });
+    const e = await authErrorOf(createWhoami()(base(), "fake-token-xyz"));
+    expect(e.message).toContain("The server said: Basic maintenance until 07:00.");
+  });
+
+  it("does not quote the token when the reply spells it with JSON escapes", async () => {
+    const fetchImpl = (async (input: Request | string | URL) =>
+      String(input instanceof Request ? input.url : input).endsWith("/api/version")
+        ? Response.json({ version_major: "26.1" })
+        : new Response('{"err_msg":"bad key \\u0066ake-token-xyz"}', {
+            status: 500,
+            headers: { "content-type": "application/json" },
+          })) as typeof fetch;
+    const e = await authErrorOf(createWhoami(fetchImpl)(base(), "fake-token-xyz"));
+    expect(e.message).toBe(`${base()} answered HTTP 500.`);
+  });
+});
+
 describe("network and TLS failures", () => {
   it("an unreachable host is a network error that names neither the CA setting nor the proxy", async () => {
     const dead = await startFakeGalaxy();

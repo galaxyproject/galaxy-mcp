@@ -28,13 +28,13 @@ Two differences with that server are recorded once here rather than as a row per
 
 | Status | Differences |
 | --- | --- |
-| `intentional` | `14` |
+| `intentional` | `15` |
 | `pending-port` | `0` |
 | `pending-decision` | `4` |
 | `unreviewed-gap` | `57` |
-| **total** | `75` |
+| **total** | `76` |
 
-These are counted apart and ratcheted apart -- at 57 -- because they are not this repository's to close on its own: each one is a rename, an addition or a removal somebody has to agree with galaxyproject/galaxy. 18 have been ruled on so far; the rest have not.
+These are counted apart and ratcheted apart -- at 57 -- because they are not this repository's to close on its own: each one is a rename, an addition or a removal somebody has to agree with galaxyproject/galaxy. 19 have been ruled on so far; the rest have not.
 
 ## What each surface is missing
 
@@ -151,7 +151,8 @@ A row per tool, then a row per parameter the surfaces disagree about. `--` means
 | `run_tool` |  | `15` | `write (tag)` | `write (hint)` | `write (mcp default)` |  |  |  |
 | `run_tool` | `purpose` |  | `type=string required=false default=none` | `type=string required=false default=none` | -- | `vs built-in: missing-builtin-param` | `intentional` | Only here, and on purpose: why the run was submitted, written as the annotation of the output datasets and collections Galaxy's reply lists, so the reason stays next to the result. Prefixed `AI assistant: `, so it reads apart from a note a person wrote. A collection's note counts only when Galaxy echoes it back, since Galaxy before 27.0 drops it. |
 | `run_tool` | `tool_version` |  | `type=string required=false default=none` | `type=string required=false default=none` | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | Ours can ask for a specific tool version (posted through to Galaxy, which may still fall back to an installed one); Galaxy's runs whatever version the toolbox resolves for the id and takes no version. |
-| `run_user_tool` |  | `5` | `write (tag)` | `write (hint)` | `write (mcp default)` |  |  |  |
+| `run_user_tool` |  | `6` | `write (tag)` | `write (hint)` | `write (mcp default)` |  |  |  |
+| `run_user_tool` | `purpose` |  | `type=string required=false default=none` | `type=string required=false default=none` | -- | `vs built-in: missing-builtin-param` | `intentional` | Only here, and on purpose: run_tool's purpose, for a user-defined tool's outputs. |
 | `search_iwc_workflows` |  | `5` | `read (tag)` | `read (hint)` | `write (mcp default)` |  |  |  |
 | `search_iwc_workflows` | `limit` |  | `type=integer required=false default=20` | `type=integer required=false default=20` | `type=integer required=false default=10` | `vs built-in: default-mismatch` | `unreviewed-gap` | Both cap the ranking and the caps differ: 20 here, 10 there. |
 | `search_iwc_workflows` | `offset` |  | `type=integer required=false default=0` | `type=integer required=false default=0` | -- | `vs built-in: missing-builtin-param` | `unreviewed-gap` | Ours pages the results; Galaxy's returns the top `limit` and no more. |

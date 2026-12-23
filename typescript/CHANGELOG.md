@@ -6,6 +6,48 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `gxy api` reads any Galaxy API path with your login
+
+`gxy api <path>` (also `galaxy-cli api`) makes one GET request to the Galaxy API and prints the body
+Galaxy sent on stdout, for an endpoint that no operation covers, like `gh api`. It uses the Galaxy and
+key an operation would, so a stored login needs no flags and the key never leaves gxy. The key goes
+only to that Galaxy's `/api/`: a path that climbs out of it, or a URL for anywhere else, is refused
+before anything is sent, and redirects are not followed. It only reads: `-X` with anything but GET is
+refused, so a change goes through an operation. Galaxy's `api_key` routes are refused too, however
+the path is spelled. `-f key=value` sends text and `-F key=value` JSON (or `@file`), in the query
+string. The body reaches a pipe or a file byte for byte; on a terminal JSON is indented and control
+characters are removed. On an error the body still goes to stdout, with one line on stderr quoting
+Galaxy's `err_msg`, and the exit code is the one an operation has for the same status. `GXY_DEBUG`
+traces the request. The skill file has a section on it, and its exit-code table now says not to
+retry a write that got a 5xx or no answer, since it may have gone through.
+
+### `gxy auth`: an unlock dialog you dismiss is not raised again
+
+When the system keyring is locked, gxy's keyring calls raise its unlock dialog. Escape or Cancel on
+it now ends the keyring's part of the command: the calls after it fail at once with "the system
+keyring's unlock prompt was dismissed, so a write was not tried", as they already did after a
+keyring that never answered. Before, each call asked again. A login over a keyring login raised the
+dialog up to three times (its read, its write and the old entry's delete), and an Escape on the
+first left the next one up, holding the command for a minute before it fell back to the file. The
+login still falls back to the plain-text file, and still names an old entry it could not remove.
+A logout dismissed at its read (of the token, to revoke it) asked again for its delete. Now it does
+not: it removes the login record and names the keyring entry it left, as it already did when the
+keyring would not confirm a delete. This covers the Secret Service (GNOME and KDE), where it was
+seen. A Cancel on the macOS Keychain's prompt is not recognised and still asks again, and Windows'
+Credential Manager has no unlock prompt.
+
+### `gxy` says when a Galaxy is down, and shows the server's message
+
+When a Galaxy, or a proxy in front of it, answers the `/api/version` check with 5xx,
+`gxy auth status` and `gxy auth login --with-token` say it may be down or restarting, where they used
+to say the address does not look like a Galaxy API. They add the `err_msg` from the reply, if it has
+one, as `The server said: …`, and so does `gxy doctor`. That login now exits 69 (try again later)
+instead of 76. `auth status` still exits 1, and `--json` still gives `status` as `error`, with the new
+text in `error`. No token is sent, as before. Plain `gxy auth login` already exited 69, but blamed
+the OAuth metadata and offered `--with-token`; when all of the Galaxy is down it now says that
+instead. `gxy doctor` no longer blames an ignored proxy when the Galaxy answers its login check with
+a 5xx or a 429.
+
 ### A request Galaxy refuses is `validation`, not `connection`
 
 Most 4xx replies other than 401, 403, 404, 408 and 429 (a 400, 409 or 422, say) are now
@@ -36,16 +78,17 @@ name, type, element count and history. On the CLI a list of objects is one JSON 
 `--elements`, now exits 64 with `--<flag> is not valid JSON: …` when its value is not JSON,
 instead of throwing a SyntaxError; a flag that also takes text still passes it through.
 
-### Purpose notes: `run_tool` and `create_history` take a `purpose`
+### Purpose notes: `run_tool`, `run_user_tool` and `create_history` take a `purpose`
 
-On both servers, `run_tool` and `create_history` take an optional `purpose`, saved in Galaxy
-as an annotation prefixed `AI assistant: `: on the output datasets, in one batch update, and
-collections a run's reply lists, or on the history straight after it is made. A collection's
-counts only when Galaxy keeps it (27.0 and newer). Leading and trailing whitespace is trimmed,
-and a blank purpose counts as none. One with a line break or other control character, or over
-300 characters for a run or 1000 for a history, is a `validation` failure before anything is
-sent. The message gives how many outputs kept the purpose, or whether the history did; a
-purpose that is not saved never fails the run or the creation.
+On both servers, `run_tool`, `run_user_tool` and `create_history` take an optional `purpose`,
+saved in Galaxy as an annotation prefixed `AI assistant: `: on the output datasets, in one batch
+update, and collections a run's reply lists, or on the history straight after it is made. A
+collection's counts only when Galaxy keeps it (27.0 and newer). Leading and trailing whitespace
+is trimmed, and a blank purpose counts as none. One with a line break or other control
+character, or over 300 characters for a run or 1000 for a history, is a `validation` failure
+before anything is sent. The message gives how many outputs kept the purpose, or whether the
+history did; a purpose that is not saved never fails the run or the creation. `run_tool` and
+`run_user_tool` ask for a purpose on every analysis run, though it stays optional.
 
 ### Uploads go to a history that takes them, and requests ignore a query on the Galaxy URL
 
@@ -338,6 +381,12 @@ guards: it binds to loopback unless `--allow-unauthenticated` is given, checks t
 `GALAXY_MCP_ALLOW_LOCAL_FILES` is set. stdio is unchanged, and remains the default. Unknown
 command-line arguments are now refused rather than ignored, and an address that cannot be
 listened on (a port in use, say) is reported in one line instead of a stack trace.
+
+### galaxy-mcp's over-HTTP refusal of `download_dataset` points to `get_dataset_details`
+
+When galaxy-mcp refuses `download_dataset(file_path=...)` over HTTP, it no longer says that leaving
+out `file_path` returns the content. It never did; the sentence now points to
+`get_dataset_details`, which previews text datasets.
 
 ### `invoke_workflow` takes a workflow `version`
 

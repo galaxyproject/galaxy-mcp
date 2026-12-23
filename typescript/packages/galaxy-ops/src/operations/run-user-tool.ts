@@ -6,6 +6,7 @@ import { legacyGet, legacyPost } from "../legacy";
 import { enrichedRunFailure, USER_TOOL_SHAPE_HINT } from "../tool-input-error";
 import { preflightToolInputs } from "../tool-preflight";
 import { envelopeFact, readFact, recordFact } from "./envelope-facts";
+import { ITEM_PURPOSE_MAX_CHARS, purposeClause, purposeNote, saveRunPurpose } from "./purpose";
 import { register, runOperation } from "./registry";
 import type { AnyOperation, Operation } from "./types";
 
@@ -20,8 +21,15 @@ const input = {
   historyId: z.string().describe("Galaxy history id where outputs will be placed"),
   toolUuid: z.string().describe("The UUID of the user-defined tool"),
   inputs: jsonObject().describe("tool inputs; dataset refs as {src:'hda',id}"),
+  purpose: z
+    .string()
+    .nullish()
+    .describe(
+      "Why this run is submitted, as briefly as makes it clear; one paragraph, at most 300 characters. " +
+        "Saved as the annotation of the outputs, as run_tool's is. No personal details. Give it for every analysis run.",
+    ),
 };
-type In = { historyId: string; toolUuid: string; inputs: Record<string, unknown> };
+type In = { historyId: string; toolUuid: string; inputs: Record<string, unknown>; purpose?: string | null };
 
 /** Minimal shape we read back from GET /api/unprivileged_tools/{tool_uuid}. */
 interface ToolLookup {
@@ -45,8 +53,11 @@ const userToolId = envelopeFact<string>("run_user_tool.tool_id");
  * carries a parameter list or it does not, and the second answer is the clause.
  */
 const uncheckedInputs = envelopeFact<string>("run_user_tool.unchecked_inputs");
+/** How many outputs took the purpose, when a purpose was given. */
+const purposeSaved = envelopeFact<number>("run_user_tool.purpose_saved");
 
 async function run(i: In, ctx: GalaxyContext): Promise<UserToolRun> {
+  const note = purposeNote(i.purpose, ITEM_PURPOSE_MAX_CHARS);
   // Step 1: look up tool_id and version from the UDT record.
   const toolInfo = await legacyGet<ToolLookup>(ctx, "/api/unprivileged_tools/{tool_uuid}", {
     params: { path: { tool_uuid: i.toolUuid } },
@@ -69,8 +80,9 @@ async function run(i: In, ctx: GalaxyContext): Promise<UserToolRun> {
   if (unchecked !== null) recordFact(ctx, uncheckedInputs, unchecked);
 
   // Step 2: run via POST /api/tools (the synchronous UDT path, off-schema -> legacyPost).
+  let result: UserToolRun;
   try {
-    return await legacyPost<UserToolRun>(ctx, "/api/tools", {
+    result = await legacyPost<UserToolRun>(ctx, "/api/tools", {
       body: {
         history_id: i.historyId,
         tool_uuid: i.toolUuid,
@@ -93,6 +105,8 @@ async function run(i: In, ctx: GalaxyContext): Promise<UserToolRun> {
       shapeHint: USER_TOOL_SHAPE_HINT,
     });
   }
+  if (note !== null) recordFact(ctx, purposeSaved, await saveRunPurpose(ctx, i.historyId, result, note));
+  return result;
 }
 
 export const runUserToolOp: Operation<typeof input, UserToolRun> = {
@@ -107,11 +121,13 @@ export const runUserToolOp: Operation<typeof input, UserToolRun> = {
   // means nobody collected the fact, not that Galaxy sent no tool_id.
   project: (_out, i, facts) => {
     const unchecked = readFact(facts, uncheckedInputs);
+    const saved = readFact(facts, purposeSaved);
     return {
       message:
         `Started user tool '${readFact(facts, userToolId) ?? ""}' (UUID: ${i.toolUuid}) ` +
         `in history '${i.historyId}'` +
-        (unchecked ? ` (inputs not pre-checked: ${unchecked})` : ""),
+        (unchecked ? ` (inputs not pre-checked: ${unchecked})` : "") +
+        (saved === undefined ? "" : purposeClause(saved)),
     };
   },
   // server.py, run_user_tool: the lookup is a raw GET it checks itself and the run is a

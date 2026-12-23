@@ -573,6 +573,21 @@ describe("storage lines", () => {
     expect(l.text()).toContain("keyring: read timed out (limit 30 ms)");
     expect(l.text()).toContain("keyring: read skipped: an earlier call timed out");
   });
+
+  // The call's own line says only "failed: Error" (never the message), so without these the trace
+  // could not tell a dismissed prompt from any other failure, nor say why the next call never ran.
+  it("KeyringStore says when an unlock prompt was dismissed, and that later calls were not tried", async () => {
+    const l = logger();
+    const keyring = new FakeKeyring();
+    keyring.mode = "dismiss";
+    const store = new KeyringStore(debugKeyring(keyring, l.debug), 30, { debug: l.debug });
+    await expect(store.get(HOST, "alice")).rejects.toThrow();
+    await expect(store.set(HOST, "alice", SECRET)).rejects.toThrow();
+    expect(l.text()).toContain("keyring: get -> failed: Error");
+    expect(l.text()).toContain("keyring: read: its unlock prompt was dismissed");
+    expect(l.text()).toContain("keyring: write skipped: its unlock prompt was dismissed");
+    expect(l.text()).not.toContain(SECRET);
+  });
 });
 
 describe("the approval countdown", () => {
