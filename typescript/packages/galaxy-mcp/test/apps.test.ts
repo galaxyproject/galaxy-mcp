@@ -191,6 +191,33 @@ describe("the datasets card", () => {
   });
 });
 
+describe("the datasets card given one dataset", () => {
+  it("opens on that dataset and reads its content, and Back lists it", async () => {
+    const card = runCard(cardPage(datasetsCard));
+    await card.initialize();
+    await card.open({ history_id: "h1", dataset_ids: ["d1"] }, { history_id: "h1", selected: [{ id: "d1", status: "available", dataset: detailed[0] }], available: 1 }, null);
+    expect(card.rows()).toEqual([]);
+    expect(card.root.text).toContain("fastqsanger");
+    expect(card.sent.at(-1)!.params).toEqual({ name: "get_dataset_details", arguments: { dataset_id: "d1", include_preview: true, preview_lines: 20 } });
+    await card.deliver({ id: card.sent.at(-1)!.id, result: toolResult({ dataset_id: "d1", dataset: detailed[0], preview: { lines: "@r1", preview_lines: 1, truncated: false } }) });
+    expect(card.root.all((n) => n.tag === "pre")[0]!.text).toBe("@r1");
+    await card.click("Back");
+    expect(card.rows()).toEqual(["reads.fastq"]);
+  });
+
+  it("lists one it cannot open, and any history card's single row", async () => {
+    const missing = runCard(cardPage(datasetsCard));
+    await missing.initialize();
+    await missing.open({}, { selected: [{ id: "gone", status: "unavailable" }], available: 0 }, null);
+    expect(missing.rows()).toEqual(["gone"]);
+
+    const history = runCard(cardPage(historyCard));
+    await history.initialize();
+    await history.open({ history_id: "h1" }, { history_id: "h1", contents: [contents[0]] }, null);
+    expect(history.rows()).toEqual(["reads.fastq"]);
+  });
+});
+
 describe("the history card", () => {
   it("names its scope from the arguments it was opened with", async () => {
     const card = runCard(cardPage(historyCard));

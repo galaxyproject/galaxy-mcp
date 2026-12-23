@@ -137,8 +137,9 @@ const showDatasetsDescription =
   '"dataset"), passing their id, not their hid. For "the latest successful ones", for example, read with ' +
   'order="create_time-dsc" and take the first entries whose state is "ok", paging on until you have enough ' +
   "or saying how far you read. Galaxy supplies every name and state; an id that is not in this history, or " +
-  "that the user cannot access, is shown as such. The card opens on five rows. Use a show_* tool only when " +
-  "the user wants to see something, and show at most one card per reply across all of them.";
+  "that the user cannot access, is shown as such. The card opens on five rows, or, given one id, on that " +
+  "dataset with the start of its content. Use a show_* tool only when the user wants to see something, and " +
+  "show at most one card per reply across all of them.";
 
 export interface ServerOptions extends ToolFilter {
   /** Whether tools may read or write paths on this machine. True over stdio. */

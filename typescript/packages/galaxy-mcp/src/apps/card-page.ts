@@ -46,6 +46,8 @@ export interface CardSpec {
    * it, or for a row without `content`, the detail is all there is.
    */
   content?: { tool: string; show: string };
+  /** Open the row of a result that holds only one, rather than list it. */
+  openSingle?: boolean;
   empty: string;
 }
 
@@ -169,6 +171,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   const ORIGINS = ${JSON.stringify(typeof galaxy === "object" ? galaxy : {})};
   const EMPTY = ${JSON.stringify(card.empty)};
   const CONTENT_TOOL = ${JSON.stringify(card.content?.tool ?? null)};
+  const OPEN_SINGLE = ${JSON.stringify(card.openSingle === true)};
   const read = ${card.read};
   const rowOf = ${card.row};
   const showContent = ${card.content?.show ?? "null"};
@@ -335,6 +338,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       failure = error.message;
     }
     closeRow();
+    if (OPEN_SINGLE && view?.items.length === 1 && rowOf(view.items[0]).detail) return openRow(0);
     render();
   }
 

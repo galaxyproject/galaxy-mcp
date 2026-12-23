@@ -148,5 +148,6 @@ export const datasetsCard: CardSpec = {
     return { name: name + (item.name_truncated ? "\\u2026" : ""), number: item.hid, kind: kindOf(item.extension), meta: [item.extension, bytes(item.file_size)], state: item.state, detail: ${datasetDetail}, content: ${datasetContent} };
   }`,
   content: readDataset,
+  openSingle: true,
   empty: "No datasets were selected.",
 };
