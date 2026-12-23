@@ -65,23 +65,22 @@ describe("update_purpose", () => {
       ctx,
     );
     expect(queries).toEqual([{ keys: "id,annotation" }]);
-    expect(out).toMatchObject({
-      data: { updated: ["d1"], kept: [], missing: [] },
-      message: "Updated 1 note(s). Galaxy's reply did not show the note on 1.",
-    });
+    // The count is in the message only: data is what the Python server's is.
+    expect(out.data).toEqual({ updated: ["d1"], kept: [], missing: [] });
+    expect(out.message).toBe("Updated 1 note(s). Galaxy's reply did not show the note on 1.");
   });
 
   it.each([
-    [NOTE, [historyId]],
-    [null, []],
-  ])("counts the history when Galaxy's reply shows the note %j", async (annotation, updated) => {
+    [NOTE, [historyId], 0],
+    [null, [], 1],
+  ])("counts the history when Galaxy's reply shows the note %j", async (annotation, updated, unshown) => {
     const client = mockClient({
       GET: () => ({ data: { id: historyId, annotation: null }, response: { status: 200 } }),
       PUT: () => ({ data: { id: historyId, annotation }, response: { status: 200 } }),
     });
     const ctx = { client, poll: DEFAULT_POLL } as GalaxyContext;
     const out = await updatePurpose({ historyId, purpose: "Check read quality before trimming" }, ctx);
-    expect(out).toMatchObject({ updated, kept: [], missing: [] });
+    expect(out).toEqual({ updated, kept: [], missing: [], unshown });
   });
 
   it("reads many datasets twenty ids at a time", async () => {

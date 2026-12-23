@@ -10,13 +10,12 @@ export interface UpdatedPurpose {
   updated: string[];
   kept: string[];
   missing: string[];
+  /** How many notes were written that Galaxy's reply did not show. The envelope says it in the message only. */
+  unshown: number;
 }
 
 /** The named datasets' notes are read this many ids to a request, so that no query string grows long. */
 const IDS_PER_READ = 20;
-
-/** Also how many notes were written that Galaxy's reply did not show; only the message says it. */
-type Written = UpdatedPurpose & { unshown: number };
 
 const input = {
   historyId: z.string().describe("Encoded id of the history"),
@@ -34,7 +33,7 @@ const input = {
 type In = { historyId: string; purpose: string; datasetIds?: string[] | null };
 type Annotated = { id: string; annotation?: string | null };
 
-async function run({ historyId, purpose, datasetIds }: In, ctx: GalaxyContext): Promise<Written> {
+async function run({ historyId, purpose, datasetIds }: In, ctx: GalaxyContext): Promise<UpdatedPurpose> {
   // An empty list is not "no list": it must not fall through to the history's note.
   if (datasetIds?.length === 0) {
     throw new GalaxyValidationError("dataset_ids must name at least one dataset. Nothing was sent to Galaxy.");
@@ -89,7 +88,7 @@ async function run({ historyId, purpose, datasetIds }: In, ctx: GalaxyContext): 
   };
 }
 
-export const updatePurposeOp: Operation<typeof input, Written> = {
+export const updatePurposeOp: Operation<typeof input, UpdatedPurpose> = {
   name: "update_purpose",
   domain: "histories",
   summary:
