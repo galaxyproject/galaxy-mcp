@@ -6,6 +6,8 @@ on:
     paths:
       - "typescript/**"
       - ".github/workflows/agent-tools-tests.yml"
+      # The keyring-desktop job sources kde-wallet.sh from here.
+      - ".github/scripts/**"
       # The parity checks read everything under contract/ -- the Python surface manifest,
       # the golden results, the built-in server snapshot and the divergence registry -- so a
       # change to any of it has to run this workflow or a new gap lands unnoticed.
@@ -18,6 +20,8 @@ on:
     paths:
       - "typescript/**"
       - ".github/workflows/agent-tools-tests.yml"
+      # The keyring-desktop job sources kde-wallet.sh from here.
+      - ".github/scripts/**"
       # The parity checks read everything under contract/ -- the Python surface manifest,
       # the golden results, the built-in server snapshot and the divergence registry -- so a
       # change to any of it has to run this workflow or a new gap lands unnoticed.
@@ -381,3 +385,9 @@ jobs:
               GXY_KEYRING_CONTRACT_BUS="$DBUS_SESSION_BUS_ADDRESS" GXY_KEYRING_CONTRACT_DISPLAY="$DISPLAY" \
               pnpm --filter @galaxyproject/galaxy-cli test:keyring
           '
+
+      # The wallet's side of a failure. Each step above starts the log afresh, and a failed one stops
+      # the job, so this is the failed step's.
+      - name: ksecretd's log
+        if: failure() && matrix.desktop == 'kde'
+        run: cat /tmp/ksecretd.log
