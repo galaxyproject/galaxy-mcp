@@ -4,6 +4,10 @@
 const FORMAT = "\\p{Cf}";
 const EVERYTHING = new RegExp(`[\\u0000-\\u001f\\u007f-\\u009f${FORMAT}]`, "gu");
 const WITH_NEWLINES = new RegExp(`[\\u0000-\\u0009\\u000b-\\u001f\\u007f-\\u009f${FORMAT}]`, "gu");
+const WITH_NEWLINES_AND_TABS = new RegExp(
+  `[\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f${FORMAT}]`,
+  "gu",
+);
 
 /**
  * Make a server-supplied string safe to print on a terminal.
@@ -24,8 +28,19 @@ const WITH_NEWLINES = new RegExp(`[\\u0000-\\u0009\\u000b-\\u001f\\u007f-\\u009f
  * `keepNewlines` keeps `\n` only, for our own multi-line messages, which carry server text
  * only after it has been sanitised at its source. CR is still removed: a bare CR returns the
  * cursor to column 0, so the rest of a line could overwrite the start of it.
+ *
+ * `keepTabs` (with `keepNewlines`) keeps tab as well, for a body `gxy api` shows on a terminal: a
+ * tabular dataset is what Galaxy most often returns that is not JSON, and its columns are tabs.
+ * A tab only moves the cursor right, to the next stop, so it cannot hide or rewrite anything.
  */
-export function sanitize(value: string, options: { keepNewlines?: boolean } = {}): string {
-  const pattern = options.keepNewlines ? WITH_NEWLINES : EVERYTHING;
+export function sanitize(
+  value: string,
+  options: { keepNewlines?: boolean; keepTabs?: boolean } = {},
+): string {
+  const pattern = !options.keepNewlines
+    ? EVERYTHING
+    : options.keepTabs
+      ? WITH_NEWLINES_AND_TABS
+      : WITH_NEWLINES;
   return value.replace(pattern, "");
 }

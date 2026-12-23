@@ -6,6 +6,21 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `gxy api` reads any Galaxy API path with your login
+
+`gxy api <path>` (also `galaxy-cli api`) makes one GET request to the Galaxy API and prints the body
+Galaxy sent on stdout, for an endpoint that no operation covers, like `gh api`. It uses the Galaxy and
+key an operation would, so a stored login needs no flags and the key never leaves gxy. The key goes
+only to that Galaxy's `/api/`: a path that climbs out of it, or a URL for anywhere else, is refused
+before anything is sent, and redirects are not followed. It only reads: `-X` with anything but GET is
+refused, so a change goes through an operation. Galaxy's `api_key` routes are refused too, however
+the path is spelled. `-f key=value` sends text and `-F key=value` JSON (or `@file`), in the query
+string. The body reaches a pipe or a file byte for byte; on a terminal JSON is indented and control
+characters are removed. On an error the body still goes to stdout, with one line on stderr quoting
+Galaxy's `err_msg`, and the exit code is the one an operation has for the same status. `GXY_DEBUG`
+traces the request. The skill file has a section on it, and its exit-code table now says not to
+retry a write that got a 5xx or no answer, since it may have gone through.
+
 ### `gxy auth`: an unlock dialog you dismiss is not raised again
 
 When the system keyring is locked, gxy's keyring calls raise its unlock dialog. Escape or Cancel on
@@ -370,6 +385,12 @@ guards: it binds to loopback unless `--allow-unauthenticated` is given, checks t
 `GALAXY_MCP_ALLOW_LOCAL_FILES` is set. stdio is unchanged, and remains the default. Unknown
 command-line arguments are now refused rather than ignored, and an address that cannot be
 listened on (a port in use, say) is reported in one line instead of a stack trace.
+
+### galaxy-mcp's over-HTTP refusal of `download_dataset` points to `get_dataset_details`
+
+When galaxy-mcp refuses `download_dataset(file_path=...)` over HTTP, it no longer says that leaving
+out `file_path` returns the content. It never did; the sentence now points to
+`get_dataset_details`, which previews text datasets.
 
 ### `invoke_workflow` takes a workflow `version`
 

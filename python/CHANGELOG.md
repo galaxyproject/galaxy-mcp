@@ -182,6 +182,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   substring of any one of them, such as `count occurrences` for Count ("occurrences of
   each record"), found nothing. Punctuation around a word is ignored; a query with a
   single-character word finds no more.
+- `download_dataset` no longer says that leaving out `file_path` returns the content. It never
+  did; the tool now points to `get_dataset_details`, which previews text datasets.
 - The code-mode instructions' `search_tools_by_name` example passed `name`; the parameter
   is `query`, so a model copying the example got a validation error.
 - `upload_file` without a `history_id` picks the most recently used history before sending
