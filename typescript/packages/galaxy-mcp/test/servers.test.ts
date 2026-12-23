@@ -351,8 +351,10 @@ describe("a server over several Galaxies", () => {
     expect(listed.data.connections).toEqual([{ server: "eu", url: "https://eu.example/", default: true, connected: false }]);
     expect(listed.message).toBe("Not connected to any Galaxy.");
     for (const name of ["get_histories", "show_histories", "create_history"]) {
-      const refused = await client.callTool({ name, arguments: name === "create_history" ? { history_name: "x" } : {} });
-      expect(text(refused)).toBe(`Error calling tool '${name}': ${contract.sentences.not_connected} ${hint}`);
+      for (const named of [{}, { server: "eu" }]) {
+        const refused = await client.callTool({ name, arguments: { ...named, ...(name === "create_history" && { history_name: "x" }) } });
+        expect(text(refused)).toBe(`Error calling tool '${name}': ${contract.sentences.not_connected} ${hint}`);
+      }
     }
     // A tool that never reaches Galaxy still answers.
     const offGalaxy = await client.callTool({ name: "recommend_biocontainer", arguments: { packages: [" "] } });

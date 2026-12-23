@@ -208,7 +208,8 @@ export function readGalaxies(
     names,
     contexts: new Map(Object.entries(given)),
     notConnected: new Map(Object.entries(notConnected)),
-    named: names.length > 1 || serverParameter === "always",
+    // A Galaxy that is not connected is still one to name, if only to be told why it cannot be used.
+    named: names.length > 1 || lost.length > 0 || serverParameter === "always",
     ...(defaultServer !== undefined && { defaultName: defaultServer }),
   };
 }
