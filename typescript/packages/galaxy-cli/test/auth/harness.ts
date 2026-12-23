@@ -134,9 +134,14 @@ export class FakeKeyring implements KeyringBackend {
   data = new Map<string, string>();
   /** Every call made to it, in order, as "get", "set" or "delete": a test can show it was never asked. */
   calls: ("get" | "set" | "delete")[] = [];
-  mode: "ok" | "throw" | "hang" | "lossy" | "wrong" | "undeletable" = "ok";
+  mode: "ok" | "throw" | "hang" | "lossy" | "wrong" | "undeletable" | "dismiss" = "ok";
   private gate() {
     if (this.mode === "throw") return Promise.reject(new Error("no secret service"));
+    // What the Secret Service answers when the person presses Escape on its unlock dialog.
+    if (this.mode === "dismiss")
+      return Promise.reject(
+        new Error("Couldn't access platform storage: Secret Service: unlock prompt was dismissed"),
+      );
     if (this.mode === "hang") return new Promise<never>(() => {});
     return undefined;
   }

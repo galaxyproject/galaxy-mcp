@@ -6,6 +6,21 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `gxy auth`: an unlock dialog you dismiss is not raised again
+
+When the system keyring is locked, gxy's keyring calls raise its unlock dialog. Escape or Cancel on
+it now ends the keyring's part of the command: the calls after it fail at once with "the system
+keyring's unlock prompt was dismissed, so a write was not tried", as they already did after a
+keyring that never answered. Before, each call asked again. A login over a keyring login raised the
+dialog up to three times (its read, its write and the old entry's delete), and an Escape on the
+first left the next one up, holding the command for a minute before it fell back to the file. The
+login still falls back to the plain-text file, and still names an old entry it could not remove.
+A logout dismissed at its read (of the token, to revoke it) asked again for its delete. Now it does
+not: it removes the login record and names the keyring entry it left, as it already did when the
+keyring would not confirm a delete. This covers the Secret Service (GNOME and KDE), where it was
+seen. A Cancel on the macOS Keychain's prompt is not recognised and still asks again, and Windows'
+Credential Manager has no unlock prompt.
+
 ### `gxy` says when a Galaxy is down, and shows the server's message
 
 When a Galaxy, or a proxy in front of it, answers the `/api/version` check with 5xx,
