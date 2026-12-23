@@ -119,7 +119,7 @@ export const finishFileUploadOp: Operation<typeof finishInput, UploadResult> = {
       "Galaxy does not have this upload, or it expired. Start again with start_file_upload.",
     );
     const [received, size] = [answer.get("upload-offset"), answer.get("upload-length")];
-    if (received === null || size === null) {
+    if (![received, size].every((value) => /^[0-9]+$/.test(value ?? ""))) {
       throw new GalaxyConnectionError(
         "Galaxy did not say how many bytes of the upload it has, so nothing was added. Try finish_file_upload again.",
       );
