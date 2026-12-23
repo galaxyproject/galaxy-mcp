@@ -1,10 +1,10 @@
-"""Purpose notes: run_tool's and create_history's purpose."""
+"""Purpose notes: run_tool's, run_user_tool's and create_history's purpose."""
 
 from unittest.mock import patch
 
 import pytest
 
-from .test_helpers import create_history_fn, galaxy_state, run_tool_fn
+from .test_helpers import create_history_fn, galaxy_state, run_tool_fn, run_user_tool_fn
 
 NOTE = "AI assistant: Check read quality before trimming"
 
@@ -124,6 +124,36 @@ class TestRunToolPurpose:
             "control characters. Nothing was sent to Galaxy."
         )
         mock_galaxy_instance.tools.run_tool.assert_not_called()
+
+
+class TestRunUserToolPurpose:
+    def test_saves_the_purpose_on_the_outputs(self, mock_galaxy_instance):
+        mock_galaxy_instance.url = "https://galaxy.test/api"
+        mock_galaxy_instance.make_get_request.return_value.json.return_value = {
+            "tool_id": "row_filter",
+            "representation": {"version": "1.0"},
+        }
+        mock_galaxy_instance.make_post_request.return_value = {
+            "outputs": [{"id": "d1"}],
+            "jobs": [{"id": "j1"}],
+        }
+        mock_galaxy_instance.make_put_request.return_value = _kept(["d1"])
+        with _connected(mock_galaxy_instance):
+            result = run_user_tool_fn(
+                "h1",
+                "61d15277-a911-45ef-aa66-5385146578cc",
+                {},
+                purpose="Check read quality before trimming",
+            )
+        mock_galaxy_instance.make_put_request.assert_called_once_with(
+            "https://galaxy.test/api/histories/h1/contents",
+            payload={
+                "items": [{"history_content_type": "dataset", "id": "d1"}],
+                "annotation": NOTE,
+            },
+            params={"keys": "id,annotation"},
+        )
+        assert result.message.endswith(". Purpose saved on 1 output(s).")
 
 
 class TestCreateHistoryPurpose:
