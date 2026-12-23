@@ -36,15 +36,42 @@ describe("the preview's sample results", () => {
   });
 
   it("open each card as a host would, with every kind of selected dataset", async () => {
-    for (const [name, card] of Object.entries({ histories: historiesCard, history: historyCard, datasets: datasetsCard })) {
+    for (const [name, card] of Object.entries({ histories: historiesCard, history: historyCard, datasets: datasetsCard, dataset: datasetsCard })) {
       const { tool, args } = openings[name]!;
       const shown = runCard(cardPage(card));
       await shown.initialize();
       await shown.deliver({ method: "ui/notifications/tool-input", params: { arguments: args } });
       await shown.deliver({ method: "ui/notifications/tool-result", params: result(tool, args) });
-      expect(shown.rows().length, name).toBeGreaterThan(0);
+      // Opened on its one dataset, or listing its rows.
+      expect(shown.rows().length || shown.root.text.includes("Back"), name).toBeTruthy();
     }
     const selected = (answer("show_datasets", openings.datasets!.args).data as { selected: { status: string }[] }).selected;
     expect(new Set(selected.map((entry) => entry.status))).toEqual(new Set(["available", "unavailable", "inaccessible"]));
+  });
+
+  it("open a text, a table and an HTML report, each as the card shows it", async () => {
+    const opened = async (id: string) => {
+      const card = runCard(cardPage(datasetsCard, "usegalaxy.example", "https://usegalaxy.example/"));
+      await card.initialize();
+      const args = { history_id: "h1", dataset_ids: [id] };
+      await card.deliver({ method: "ui/notifications/tool-input", params: { arguments: args } });
+      await card.deliver({ method: "ui/notifications/tool-result", params: result("show_datasets", args) });
+      const call = card.sent.at(-1)!;
+      expect(call.params.name).toBe("get_dataset_details");
+      await card.deliver({ id: call.id, result: result(call.params.name, call.params.arguments) });
+      return card;
+    };
+    const fasta = await opened("d4");
+    expect(fasta.root.all((n) => n.tag === "pre")[0]!.text.split("\n")).toHaveLength(20);
+    expect(fasta.root.text).toContain("The first 20 lines; the assistant can read more.");
+    const counts = await opened("d23");
+    expect(counts.root.all((n) => n.tag === "pre")[0]!.text).toContain("Assigned\t812345");
+    const report = await opened("d8");
+    const copy = report.root.all((n) => n.className === "content report")[0]!;
+    expect(copy.all((n) => n.tag === "img")).toHaveLength(1);
+    expect(copy.all((n) => n.tag === "table")).toHaveLength(1);
+    expect(copy.text).not.toContain("interactive control");
+    const bam = await opened("d16");
+    expect(bam.root.text).toContain("No text preview");
   });
 });
