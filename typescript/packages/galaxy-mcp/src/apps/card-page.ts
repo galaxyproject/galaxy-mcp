@@ -457,6 +457,8 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       view ? [view.scope, counts()].filter(Boolean).join(" \\u00b7 ") : failure ? "Could not load" : "Waiting for Galaxy\\u2026");
     if (collapsed) return root.replaceChildren(header, status);
     root.replaceChildren(header, status, ...(opened === null ? list() : detail()).filter(Boolean));
+    // An opened row's content is the same nodes on every render, put back where they were scrolled.
+    for (const node of content?.nodes ?? []) if (node?.scrolled) [node.scrollTop, node.scrollLeft] = node.scrolled;
   }
 
   function list() {
@@ -539,9 +541,15 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     return content.nodes;
   }
 
+  /** A box of its own that scrolls, and keeps where it was scrolled to for the next render. */
+  function scrollBox(tag, className, ...children) {
+    const box = el(tag, { className, tabIndex: 0, onscroll: () => { box.scrolled = [box.scrollTop, box.scrollLeft]; } }, ...children);
+    return box;
+  }
+
   /** Text as it is, in a box of its own that scrolls. */
   function textBlock(text) {
-    return el("pre", { className: "content", tabIndex: 0 }, text);
+    return scrollBox("pre", "content", text);
   }
 
   // What a static copy of an HTML report keeps: these tags, rebuilt here, with their text.
@@ -602,7 +610,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     const [namespaceOf, tagOf, bodyOf] = [getter(Element, "namespaceURI"), getter(Element, "localName"), getter(Document, "body")];
     const attribute = (element, name) => Element.prototype.getAttribute.call(element, name);
     const report = new DOMParser().parseFromString(html, "text/html");
-    const copy = el("div", { className: "content report", tabIndex: 0 });
+    const copy = scrollBox("div", "content report");
     let seen = 0;
     let shown = false;
     let cut = false;

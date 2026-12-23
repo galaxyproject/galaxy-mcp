@@ -101,6 +101,8 @@ export class Node {
     this.children.push(...nodes);
   }
   replaceChildren(...nodes: (Node | string)[]) {
+    // As in a browser, a box taken out of the page loses where it was scrolled to.
+    for (const child of this.children) if (typeof child !== "string" && "scrollTop" in child) Object.assign(child, { scrollTop: 0, scrollLeft: 0 });
     this.children = nodes;
   }
   addEventListener(type: string, listener: () => unknown) {

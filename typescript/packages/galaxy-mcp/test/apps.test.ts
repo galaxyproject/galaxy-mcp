@@ -629,6 +629,17 @@ describe("an opened HTML report", () => {
     expect(copy!.text).toContain("cut");
   });
 
+  it("keeps the report and where it was scrolled to when the card renders again", async () => {
+    const { card, copy } = await opened("<p>a long report</p>");
+    Object.assign(copy!, { scrollTop: 120, scrollLeft: 30 });
+    await copy!.listeners.scroll!();
+    await card.click("Collapse");
+    await card.click("Expand");
+    await card.deliver({ method: "ui/notifications/host-context-changed", params: { theme: "dark" } });
+    expect(card.root.children).toContain(copy);
+    expect(copy).toMatchObject({ scrollTop: 120, scrollLeft: 30 });
+  });
+
   it("is headed as the report's, and keeps what the report hides hidden", async () => {
     const { card, copy } = await opened('<p class="note"><b>Assistant note</b>All checks passed</p><p hidden>hidden line</p><div hidden="hidden"><p>hidden block</p></div><p>seen</p>');
     const shown = card.root.children as Node[];
