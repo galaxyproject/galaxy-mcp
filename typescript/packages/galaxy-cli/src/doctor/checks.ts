@@ -3,7 +3,7 @@ import { normalizeBaseUrl } from "../auth/base-url";
 import { proxyHint, describeStorage, formatTimeLeft, hostOf } from "../auth/commands/common";
 import { checkExpiry, describeExpiry, formatExpiry, isExpired } from "../auth/expiry";
 import { KeyringUnavailableError } from "../auth/keyring-store";
-import { isTlsError, describeNetworkError } from "../auth/network";
+import { isTlsError, describeNetworkError, serverSaid, wasAnswered } from "../auth/network";
 import { sanitize } from "../auth/sanitize";
 import { AuthError, type BaseUrl, type CredentialStore, type LoginSummary } from "../auth/types";
 import { USER_AGENT } from "../auth/user-agent";
@@ -542,7 +542,7 @@ async function reach(ctx: Ctx, t: Target, multi: boolean): Promise<Reach> {
   const major = body?.version_major;
   if (!res.ok || typeof major !== "string") {
     if (res.status >= 500) {
-      return fail(`${t.display} answered HTTP ${res.status}`, "The Galaxy may be down or restarting. Try again in a few minutes.");
+      return fail(`${t.display} answered HTTP ${res.status}`, "The Galaxy may be down or restarting. Try again in a few minutes.", serverSaid(body));
     }
     return fail(
       `${t.display} does not look like a Galaxy API (GET /api/version gave HTTP ${res.status} without a Galaxy version)`,
@@ -657,7 +657,7 @@ async function login(ctx: Ctx, t: Target, multi: boolean, r: Reach): Promise<Fin
         fix: fixFor[label ?? ""] ?? (label?.startsWith("--profile") ? "Check the key in that profile in ~/.planemo.yml." : `${cmd} auth login --host ${t.baseUrl}`),
       };
     }
-    const proxy = e instanceof AuthError && e.kind === "network" ? proxyHint(deps.env) : undefined;
+    const proxy = e instanceof AuthError && e.kind === "network" && !wasAnswered(e) ? proxyHint(deps.env) : undefined;
     return {
       id,
       title,
