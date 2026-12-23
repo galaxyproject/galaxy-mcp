@@ -715,8 +715,8 @@ describe("an opened HTML report", () => {
     const sof = (marker: number, width: number, height: number) => [0xff, marker, 0, 11, 8, height >> 8, height & 255, width >> 8, width & 255, 1, 1, 0x11, 0];
     // A comment holding a small frame's bytes, after a stuffed FF 00 whose next bytes would read as a length.
     const comment = [0xff, 0xfe, 0, 15, ...sof(0xc0, 1, 1)];
-    // DHT, JPG and DAC sit among the SOF markers but are not frames.
-    const others = [0xc4, 0xc8, 0xcc].flatMap((marker) => [0xff, marker, 0, 15, ...sof(0xc0, 1, 1)]);
+    // DHT, JPG and DAC sit among the SOF markers but are not frames: read as one, each says 1 by 1.
+    const others = [0xc4, 0xc8, 0xcc].flatMap((marker) => sof(marker, 1, 1));
     const { copy } = await opened([
       `<img src="${jpeg([0xff, 0x00, 0x00, 0x06], comment, [0xff, 0xff], sof(0xc0, 5000, 5000))}" alt="stuffed">`,
       `<img src="${jpeg(others, sof(0xc2, 5000, 5000))}" alt="others">`,
@@ -725,6 +725,29 @@ describe("an opened HTML report", () => {
     expect(copy!.all((n) => n.tag === "img").map((n) => (n as Node & { alt: string }).alt)).toEqual(["fits"]);
     expect(copy!.text).toContain("[stuffed: too large to show here]");
     expect(copy!.text).toContain("[others: too large to show here]");
+  });
+
+  it("reads a WebP's size from each of its three kinds of header", async () => {
+    const riff = (chunk: string, data: number[]) => {
+      const body = Buffer.concat([Buffer.from("WEBP" + chunk, "latin1"), Buffer.from([data.length, 0, 0, 0]), Buffer.from(data)]);
+      return `data:image/webp;base64,${Buffer.concat([Buffer.from("RIFF", "latin1"), Buffer.from([body.length & 255, body.length >> 8, 0, 0]), body]).toString("base64")}`;
+    };
+    // Lossless: 14 bits each of width and height, less one, after its signature byte.
+    const lossless = (width: number, height: number) => {
+      const bits = (width - 1) | ((height - 1) << 14);
+      return riff("VP8L", [0x2f, bits & 255, (bits >> 8) & 255, (bits >> 16) & 255, (bits >>> 24) & 255]);
+    };
+    // Lossy: a frame tag, the start code, then 14 bits each of width and height.
+    const lossy = (width: number, height: number) => riff("VP8 ", [0, 0, 0, 0x9d, 0x01, 0x2a, width & 255, width >> 8, height & 255, height >> 8]);
+    const extended = (width: number, height: number) => riff("VP8X", [0, 0, 0, 0, (width - 1) & 255, (width - 1) >> 8, 0, (height - 1) & 255, (height - 1) >> 8, 0]);
+    // Each at the limit, and one pixel wider.
+    const { copy } = await opened([
+      [lossless(4001, 4000), "big lossless"], [lossless(4000, 4000), "small lossless"],
+      [lossy(4001, 4000), "big lossy"], [lossy(4000, 4000), "small lossy"],
+      [extended(4001, 4000), "big extended"], [extended(4000, 4000), "small extended"],
+    ].map(([src, alt]) => `<img src="${src}" alt="${alt}">`).join(""));
+    expect(copy!.all((n) => n.tag === "img").map((n) => (n as Node & { alt: string }).alt)).toEqual(["small lossless", "small lossy", "small extended"]);
+    for (const kind of ["lossless", "lossy", "extended"]) expect(copy!.text).toContain(`[big ${kind}: too large to show here]`);
   });
 
   it("says an embedded image whose header is cut short or empty could not be read", async () => {
