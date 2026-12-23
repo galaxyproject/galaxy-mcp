@@ -29,7 +29,11 @@ type In = { historyId: string; purpose: string; datasetIds?: string[] | null };
 type Annotated = { id: string; annotation?: string | null };
 
 async function run({ historyId, purpose, datasetIds }: In, ctx: GalaxyContext): Promise<UpdatedPurpose> {
-  const named = datasetIds?.length ? [...new Set(datasetIds)] : null;
+  // An empty list is not "no list": it must not fall through to the history's note.
+  if (datasetIds?.length === 0) {
+    throw new GalaxyValidationError("dataset_ids must name at least one dataset. Nothing was sent to Galaxy.");
+  }
+  const named = datasetIds ? [...new Set(datasetIds)] : null;
   const note = purposeNote(purpose, named ? ITEM_PURPOSE_MAX_CHARS : HISTORY_PURPOSE_MAX_CHARS);
   if (note === null) throw new GalaxyValidationError("purpose is empty. Nothing was sent to Galaxy.");
   const history = `/api/histories/${encodeURIComponent(historyId)}`;

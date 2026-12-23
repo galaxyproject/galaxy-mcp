@@ -55,4 +55,11 @@ describe("update_purpose", () => {
       new GalaxyValidationError("purpose is empty. Nothing was sent to Galaxy."),
     );
   });
+
+  it("refuses an empty dataset_ids before anything is sent", async () => {
+    const ctx = { client: mockClient({}), poll: DEFAULT_POLL } as GalaxyContext;
+    await expect(updatePurpose({ historyId, purpose: "RNA-seq of sample A", datasetIds: [] }, ctx)).rejects.toThrow(
+      new GalaxyValidationError("dataset_ids must name at least one dataset. Nothing was sent to Galaxy."),
+    );
+  });
 });
