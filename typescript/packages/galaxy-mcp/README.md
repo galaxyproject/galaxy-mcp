@@ -141,7 +141,9 @@ server.registerTool("get_management_link", { description: "…" }, async () => (
 ```
 
 The card calls that tool with no arguments and asks the host to open the `url` it answers with,
-which must be https. The button shows only where the host relays tool calls and opens links.
+which must be https. The button shows only where the host relays tool calls and opens links. Besides
+the reads they page through, the cards may then call this tool. Registered as above, the model can
+call it too; to keep it to the cards, give it `_meta: { ui: { visibility: ["app"] } }`.
 
 ## Hiding tools
 
