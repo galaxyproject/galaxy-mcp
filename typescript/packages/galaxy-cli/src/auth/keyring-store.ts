@@ -161,6 +161,11 @@ function isNoReply(e: unknown): boolean {
  * again, and one they leave alone holds the command for the whole interactive timeout. Seen on
  * both desktops: a login over a keyring login asked three times (its read, its write and the old
  * entry's delete), and an Escape on the first left the second waiting a minute.
+ *
+ * The text is `dbus-secret-service`'s for every prompt that ends dismissed, not only an unlock: a
+ * dismissed prompt to create the keyring (GNOME, when there is none yet) reads the same. That crate
+ * also returns it when its D-Bus connection fails while a prompt is up. Only the Secret Service says
+ * it; the macOS Keychain's Cancel is not matched, and Windows' Credential Manager has no prompt.
  */
 const DISMISSED = /unlock prompt was dismissed/i;
 
@@ -337,6 +342,7 @@ export class KeyringStore {
         this.opts.debug?.log("keyring", `${what} timed out (limit ${timeoutMs} ms)`);
       } else if (isDismissed(err)) {
         this.dismissed = true;
+        this.opts.debug?.log("keyring", `${what}: its unlock prompt was dismissed`);
       }
       throw err;
     } finally {

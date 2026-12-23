@@ -184,12 +184,14 @@ class TestLocalFileTools:
         with (
             patch.object(http_security, "in_http_request", return_value=True),
             patch.dict(server.galaxy_state, {"connected": True, "gi": mock_galaxy_instance}),
-            pytest.raises(ValueError, match="disabled over HTTP"),
+            pytest.raises(ValueError, match="disabled over HTTP.*Use get_dataset_details"),
         ):
             download_dataset_fn("dataset_1", file_path="/tmp/out.txt")
         mock_galaxy_instance.make_get_request.assert_not_called()
 
-    def test_download_to_memory_still_works_over_http(self, mock_galaxy_instance, monkeypatch):
+    def test_download_without_file_path_still_works_over_http(
+        self, mock_galaxy_instance, monkeypatch
+    ):
         monkeypatch.delenv("GALAXY_MCP_ALLOW_LOCAL_FILES", raising=False)
         mock_galaxy_instance.datasets.show_dataset.return_value = {
             "id": "dataset_1",
