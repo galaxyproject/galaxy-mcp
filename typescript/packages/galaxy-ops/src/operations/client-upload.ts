@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { GalaxyContext } from "../context";
 import { GalaxyConnectionError, GalaxyNotFoundError, GalaxyValidationError, httpError } from "../errors";
-import { uploadPathIn, uploadRouteOf } from "../upload-route";
+import { UPLOAD_ID, uploadPathIn, uploadRouteOf } from "../upload-route";
 import { addUpload, type UploadResult } from "./add-upload";
 import { register, runOperation } from "./registry";
 import type { AnyOperation, Operation } from "./types";
@@ -102,10 +102,8 @@ export const finishFileUploadOp: Operation<typeof finishInput, UploadResult> = {
     "it creates nothing and says how many Galaxy has; send the rest from there and call it again.",
   input: finishInput,
   run: async ({ historyId, sessionId, fileName }, ctx) => {
-    const { prefix } = uploadRouteOf(ctx.baseUrl!);
-    const path = `${prefix}${sessionId}`;
-    // The id goes into the request's path with the API key: only one that names an upload.
-    if (uploadPathIn(path, prefix) !== path) {
+    // The id goes into the HEAD's path with the API key and into the fetch: only an upload's.
+    if (!UPLOAD_ID.test(sessionId)) {
       throw new GalaxyValidationError(
         "session_id must be the one start_file_upload answered with. Nothing was sent to Galaxy.",
       );
@@ -114,7 +112,7 @@ export const finishFileUploadOp: Operation<typeof finishInput, UploadResult> = {
     const answer = await uploadRequest(
       ctx,
       "HEAD",
-      path,
+      `${uploadRouteOf(ctx.baseUrl!).prefix}${sessionId}`,
       {},
       "Galaxy does not have this upload, or it expired. Start again with start_file_upload.",
     );

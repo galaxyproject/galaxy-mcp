@@ -94,7 +94,7 @@ describe("finish_file_upload", () => {
     expect(seen).toHaveLength(1);
   });
 
-  it.each(["", "../../version", `${SESSION}#x`])("sends nothing for the session id %j", async (sessionId) => {
+  it.each(["", "../../version", `${SESSION}#x`, `${SESSION}?part=1`, `${SESSION}?`])("sends nothing for the session id %j", async (sessionId) => {
     const { ctx, seen } = galaxy();
     await expect(finishFileUpload({ ...finish, sessionId }, ctx)).rejects.toThrow("Nothing was sent to Galaxy");
     expect(seen).toHaveLength(0);
