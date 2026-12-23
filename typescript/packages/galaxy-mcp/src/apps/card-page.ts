@@ -590,7 +590,18 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     const le16 = (i) => at(i) + at(i + 1) * 256;
     const le24 = (i) => le16(i) + at(i + 2) * 65536;
     if (bytes.startsWith("\\x89PNG")) return [be16(16) * 65536 + be16(18), be16(20) * 65536 + be16(22)];
-    if (bytes.startsWith("GIF8")) return [le16(6), le16(8)];
+    if (bytes.startsWith("GIF8")) {
+      if (le16(6) === 0 || le16(8) === 0) return null;
+      // A browser grows the canvas to fit the first frame, so that frame bounds the size too. It
+      // follows the global colour table and any extension blocks, each a run of sized sub-blocks.
+      let i = 13 + (at(10) & 0x80 ? 3 << ((at(10) & 7) + 1) : 0);
+      while (at(i) === 0x21) {
+        for (i += 2; at(i) > 0; i += at(i) + 1);
+        i++;
+      }
+      if (at(i) !== 0x2c) return null;
+      return [Math.max(le16(6), le16(i + 1) + le16(i + 5)), Math.max(le16(8), le16(i + 3) + le16(i + 7))];
+    }
     if (bytes.startsWith("RIFF") && bytes.slice(8, 12) === "WEBP") {
       const chunk = bytes.slice(12, 16);
       if (chunk === "VP8X") return [1 + le24(24), 1 + le24(27)];

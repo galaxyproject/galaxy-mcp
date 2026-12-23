@@ -680,7 +680,7 @@ describe("an opened HTML report", () => {
     const u32 = (n: number) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
     const huge = [
       data("png", "\x89PNG\r\n\x1a\n", [0, 0, 0, 13], "IHDR", u32(40_000), u32(40_000), [8, 2, 0, 0, 0]),
-      data("gif", "GIF89a", [0x40, 0x9c, 0x40, 0x9c], [0, 0, 0]),
+      data("gif", "GIF89a", [0x40, 0x9c, 0x40, 0x9c], [0, 0, 0], [0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0]),
       data("webp", "RIFF", [0, 0, 0, 0], "WEBPVP8X", [10, 0, 0, 0], [0, 0, 0, 0], [0x3f, 0x9c, 0, 0x3f, 0x9c, 0]),
       data("jpeg", [0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0x9c, 0x40, 0x9c, 0x40, 3, 0, 0, 0]),
     ];
@@ -690,6 +690,24 @@ describe("an opened HTML report", () => {
     expect(copy!.all((n) => n.tag === "img").map((n) => (n as Node & { alt: string }).alt)).toEqual(["small"]);
     for (let i = 0; i < huge.length; i++) expect(copy!.text).toContain(`[plot ${i}: too large to show here]`);
     expect(copy!.text).toContain("[cut: could not be read]");
+  });
+
+  it("bounds a GIF by its first frame as well as its screen", async () => {
+    const gif = (screen: [number, number], frame: [number, number, number, number], colours = 0) => {
+      const u16 = (n: number) => [n & 255, n >> 8];
+      const table = colours ? [0x80 | (colours - 1), 0, 0, ...Array(3 << colours).fill(0)] : [0, 0, 0];
+      const control = [0x21, 0xf9, 4, 0, 0, 0, 0, 0];
+      const bytes = [..."GIF89a"].map((c) => c.charCodeAt(0)).concat(u16(screen[0]), u16(screen[1]), table, control, 0x2c, ...frame.flatMap(u16), 0, 2, 0, 0x3b);
+      return `data:image/gif;base64,${Buffer.from(bytes).toString("base64")}`;
+    };
+    const { copy } = await opened([
+      `<img src="${gif([1, 1], [0, 0, 5000, 5000])}" alt="big frame">`,
+      `<img src="${gif([10, 10], [4000, 4000, 10, 10], 2)}" alt="far frame">`,
+      `<img src="${gif([100, 100], [0, 0, 100, 100], 3)}" alt="fits">`,
+    ].join(""));
+    expect(copy!.all((n) => n.tag === "img").map((n) => (n as Node & { alt: string }).alt)).toEqual(["fits"]);
+    expect(copy!.text).toContain("[big frame: too large to show here]");
+    expect(copy!.text).toContain("[far frame: too large to show here]");
   });
 
   it("says an embedded image whose header is cut short or empty could not be read", async () => {
