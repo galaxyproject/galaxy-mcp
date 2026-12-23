@@ -104,6 +104,18 @@ describe("MCP Apps cards", () => {
     }
   });
 
+  it("put the embedder's button on every card when it is given one", async () => {
+    const cardLink = { label: "Manage connections", tool: "get_management_link" };
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await buildServer(ctx, { apps: true, cardLink }).connect(serverSide);
+    const client = new Client({ name: "apps-test", version: "0" });
+    await client.connect(clientSide);
+    for (const card of [historiesCard, historyCard, datasetsCard]) {
+      const { contents: served } = await client.readResource({ uri: card.uri });
+      expect(served).toEqual([expect.objectContaining({ text: cardPage(card, "galaxy.invalid", cardLink) })]);
+    }
+  });
+
   it("name a Galaxy by its host and the path it is served under", () => {
     expect(galaxyLabel("https://usegalaxy.org/")).toBe("usegalaxy.org");
     expect(galaxyLabel("https://example.org:8443/galaxy/")).toBe("example.org:8443/galaxy");
