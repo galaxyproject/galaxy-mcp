@@ -85,6 +85,7 @@ from galaxy_mcp.tool_inputs import (
 )
 from galaxy_mcp.tus_upload import (
     UPLOAD_CHUNK_SIZE,
+    UPLOAD_ID,
     is_redirect_status,
     redirect_refusal,
     upload_path_in,
@@ -4909,19 +4910,18 @@ def finish_file_upload(history_id: str, session_id: str, file_name: str) -> Gala
         GalaxyResult with the new dataset in data.outputs and the job that reads it in data.jobs
     """
     gi: GalaxyInstance = ensure_connected()["gi"]
-    origin, prefix = upload_route(gi.base_url)
-    path = f"{prefix}{session_id}"
-    # The id goes into the request's path with the API key: only one that names an upload.
-    if upload_path_in(path, prefix) != path:
+    # The id goes into the HEAD's path with the API key and into the fetch: only an upload's.
+    if not UPLOAD_ID.fullmatch(session_id):
         raise ValueError(
             "session_id must be the one start_file_upload answered with. "
             "Nothing was sent to Galaxy."
         )
+    origin, prefix = upload_route(gi.base_url)
     # Galaxy would make a dataset of a partial upload without a word.
     answer = _upload_request(
         gi,
         "HEAD",
-        f"{origin}{path}",
+        f"{origin}{prefix}{session_id}",
         "Finish file upload",
         gone="Galaxy does not have this upload, or it expired. Start again with start_file_upload.",
     )

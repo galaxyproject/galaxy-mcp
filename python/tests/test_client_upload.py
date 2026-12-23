@@ -107,7 +107,9 @@ def test_finish_creates_nothing_without_every_byte(status, headers, message):
     assert len(responses.calls) == 1
 
 
-@pytest.mark.parametrize("session_id", ["", "../../version", f"{SESSION}#x"])
+@pytest.mark.parametrize(
+    "session_id", ["", "../../version", f"{SESSION}#x", f"{SESSION}?part=1", f"{SESSION}?"]
+)
 @responses.activate
 def test_finish_sends_only_an_upload_id(session_id):
     with pytest.raises(ValueError, match="Nothing was sent to Galaxy"):
