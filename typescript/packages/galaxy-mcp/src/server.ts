@@ -3,6 +3,7 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { z, type ZodRawShape } from "zod";
 import {
   allOperations,
+  createGalaxyContext,
   describeOperation,
   getHistoryName,
   getSelectedDatasets,
@@ -272,6 +273,9 @@ export function buildServer(
   // may leave none.
   const server = new McpServer({ name: "galaxy", version }, { capabilities: { tools: {} } });
   const callable = cardCallable(hidden);
+  // What the tools that never reach Galaxy are handed. With none connected, a context with no
+  // Galaxy behind it: they read nothing from it.
+  const offGalaxy = galaxies.contexts.values().next().value ?? createGalaxyContext({ baseUrl: "http://galaxy.invalid", apiKey: "" });
   const annotations = toolAnnotations();
   const shapes = new Map<string, ZodRawShape>();
   const register = (name: string, op: (typeof allOperations)[number], extra: { guidance?: string; _meta?: Record<string, unknown>; also?: Also } = {}) => {
@@ -301,7 +305,7 @@ export function buildServer(
           return toolResult(name, { success: false, message: localFilesRefusal(localFiles) });
         }
         if (use === "none") {
-          return toolResult(name, await runWithEnvelope(op as never, input as never, galaxies.contexts.values().next().value!));
+          return toolResult(name, await runWithEnvelope(op as never, input as never, offGalaxy));
         }
         const galaxy = galaxyFor(name, use === "read", args as Record<string, unknown>);
         if ("error" in galaxy) return toolResult(name, { success: false, message: galaxy.error });
@@ -342,7 +346,9 @@ export function buildServer(
       const listed = {
         success: true,
         data: { connections },
-        message: `${connected.length} of ${connections.length} Galaxy connection(s) connected: ${connected.join(", ")}`,
+        message: connected.length
+          ? `${connected.length} of ${connections.length} Galaxy connection(s) connected: ${connected.join(", ")}`
+          : "Not connected to any Galaxy.",
         count: connections.length,
         pagination: null,
       };
@@ -357,9 +363,10 @@ export function buildServer(
     const labelOf = (name: string) => galaxyLabel(galaxies.contexts.get(name)!.baseUrl);
     const labels = new Map([...galaxies.contexts.keys()].map((name) => [name, labelOf(name) ?? name]));
     const shared = (label: string) => [...labels.values()].filter((other) => other === label).length > 1;
+    const [only] = galaxies.contexts.keys();
     const origin = galaxies.named
       ? Object.fromEntries([...labels].map(([name, label]) => [name, shared(label) ? `${name} \u00b7 ${label}` : label]))
-      : labelOf(galaxies.names[0]!);
+      : only === undefined ? undefined : labelOf(only);
     for (const { name, operation, card, guidance, also } of readCards) {
       if (hidden.has(name)) continue;
       registerCard(server, name, card, origin);

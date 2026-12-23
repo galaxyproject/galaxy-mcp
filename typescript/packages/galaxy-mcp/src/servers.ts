@@ -174,7 +174,8 @@ function isContext(value: GalaxyContext | Record<string, GalaxyContext>): value 
  * it has always been. Several add `server`; `always` adds it for one named Galaxy too, for a
  * host whose users each bring a different number of them and should see one tool list.
  * Galaxies that are not connected come after the connected ones and count as names: a call
- * meant for one, even through the default, is refused rather than sent to another.
+ * meant for one, even through the default, is refused rather than sent to another. They may be
+ * all there is.
  */
 export function readGalaxies(
   given: GalaxyContext | Record<string, GalaxyContext>,
@@ -190,7 +191,8 @@ export function readGalaxies(
     return { names: ["default"], contexts: new Map([["default", given]]), notConnected: new Map(), named: false };
   }
   const connected = Object.keys(given);
-  if (!connected.length) throw new Error("buildServer needs at least one Galaxy");
+  // None connected is a user whose every sign-in lapsed: the server lists them and refuses.
+  if (!connected.length && !lost.length) throw new Error("buildServer needs at least one Galaxy");
   const clash = lost.find((name) => connected.includes(name));
   if (clash !== undefined) throw new Error(`"${clash}" is both connected and in notConnected`);
   const names = [...connected, ...lost];

@@ -344,6 +344,21 @@ describe("a server over several Galaxies", () => {
     expect(seen).toEqual(["GET us.example key-us"]);
   });
 
+  it("serves a user none of whose Galaxies is connected: lists them and refuses every call to Galaxy", async () => {
+    const hint = "The user can sign in again from the connection page.";
+    const client = await connect({}, { apps: true, notConnected: { eu: { url: "https://eu.example", hint } } });
+    const listed = JSON.parse(text(await client.callTool({ name: "get_galaxy_connections", arguments: {} })));
+    expect(listed.data.connections).toEqual([{ server: "eu", url: "https://eu.example/", default: true, connected: false }]);
+    expect(listed.message).toBe("Not connected to any Galaxy.");
+    for (const name of ["get_histories", "show_histories", "create_history"]) {
+      const refused = await client.callTool({ name, arguments: name === "create_history" ? { history_name: "x" } : {} });
+      expect(text(refused)).toBe(`Error calling tool '${name}': ${contract.sentences.not_connected} ${hint}`);
+    }
+    // A tool that never reaches Galaxy still answers.
+    const offGalaxy = await client.callTool({ name: "recommend_biocontainer", arguments: { packages: [" "] } });
+    expect(text(offGalaxy)).toBe("Error calling tool 'recommend_biocontainer': invalid package entry ' ': expected 'name' or 'name=version'");
+  });
+
   it("refuses names a model could not type back, and a default that is not connected", () => {
     const seen: string[] = [];
     expect(() => buildServer({ "US East": galaxy("us", seen) })).toThrow(/not a usable server name/);

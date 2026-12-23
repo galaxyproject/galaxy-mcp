@@ -14,7 +14,9 @@ them after the connected ones with `connected: false`, and its message counts on
 ones. A call that names one, or a read whose default is one, is refused before anything is sent
 with "Not connected to Galaxy." and the hint. That is the sentence the Python server starts with
 when a session's unnamed connection is gone, and `contract/server-selection.json` now holds it. A
-name that is also connected fails the build. Without the option nothing changes.
+name that is also connected fails the build. They may be all the server has, for a user whose
+every sign-in lapsed: it then lists only them, says "Not connected to any Galaxy.", and refuses
+every tool that reaches Galaxy. Without the option nothing changes.
 
 ### `gxy api` reads any Galaxy API path with your login
 
