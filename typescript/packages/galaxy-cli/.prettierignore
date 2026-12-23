@@ -1,13 +1,17 @@
-# Prettier formats the `gxy auth` code only: src/auth, test/auth and test/support (and the ESLint
-# config, which is ours). Everything else in the package is left as its authors wrote it, so an
-# editor that formats on save does not reformat it either. This file alone sets Prettier's scope
-# (`pnpm format` runs `prettier .`); eslint.config.js lists the same scope for ESLint.
+# Prettier formats the `gxy auth` and `gxy api` code only: src/auth, src/api, src/connect.ts,
+# test/auth, test/api and test/support (and the ESLint config, which is ours). Everything else in
+# the package is left as its authors wrote it, so an editor that formats on save does not reformat
+# it either. This file alone sets Prettier's scope (`pnpm format` runs `prettier .`);
+# eslint.config.js lists the same scope for ESLint.
 /*
 !/src
 /src/*
 !/src/auth
+!/src/api
+!/src/connect.ts
 !/test
 /test/*
 !/test/auth
+!/test/api
 !/test/support
 !/eslint.config.js
