@@ -198,9 +198,22 @@ const CARDS: { name: string; card: CardSpec }[] = [
   { name: "show_datasets", card: datasetsCard },
 ];
 
-/** The tools a card's frame calls: the reads it pages through and reopens. */
-const cardCalls = (card: CardSpec): string[] =>
+/** The tools a card cannot work without: the reads it pages through and reopens. */
+const cardNeeds = (card: CardSpec): string[] =>
   [card.pageTool, card.openTool].filter((tool): tool is string => tool !== undefined);
+
+/** Every tool a card's frame calls: those it needs, and the read an opened row shows. */
+const cardCalls = (card: CardSpec): string[] => [...cardNeeds(card), ...(card.content ? [card.content.tool] : [])];
+
+/**
+ * A card as this server serves it. An opened row reads its content only while that read is
+ * shown; with it hidden the row shows its detail alone, so hiding it costs the card nothing else.
+ */
+function servedCard(card: CardSpec, hidden: Set<string>): CardSpec {
+  if (!card.content || !hidden.has(card.content.tool)) return card;
+  const { content: _hidden, ...rest } = card;
+  return rest;
+}
 
 /**
  * With the cards on, a card's frame can call this server's tools. A card only calls the reads its
@@ -213,14 +226,15 @@ const cardCallable = (hidden: Set<string>): Set<string> =>
 
 /**
  * The tools these options hide. Throws when the filter names a tool no server has, or, with the
- * cards on, hides a tool a shown card calls: the card would open and then fail. Without the cards
- * any tool can be hidden. Call it at startup to refuse a bad configuration before serving.
+ * cards on, hides a tool a shown card pages through or reopens with: the card would open and then
+ * fail. Without the cards any tool can be hidden. Call it at startup to refuse a bad configuration
+ * before serving.
  */
 export function checkToolFilter({ apps = false, ...filter }: ServerOptions = {}): Set<string> {
   const hidden = hiddenTools(filter);
   if (apps) {
     for (const { name, card } of CARDS) {
-      const needed = cardCalls(card).find((tool) => hidden.has(tool));
+      const needed = cardNeeds(card).find((tool) => hidden.has(tool));
       if (!hidden.has(name) && needed) {
         throw new Error(`${name} calls ${needed}, which is hidden: hide ${name} too, or leave ${needed} shown`);
       }
@@ -341,12 +355,12 @@ export function buildServer(
       : labelOf(galaxies.names[0]!);
     for (const { name, operation, card, guidance, also } of readCards) {
       if (hidden.has(name)) continue;
-      registerCard(server, name, card, origin);
+      registerCard(server, name, servedCard(card, hidden), origin);
       const op = allOperations.find((candidate) => candidate.name === operation)!;
       register(name, op, { guidance, _meta: { ui: { resourceUri: card.uri } }, ...(also && { also }) });
     }
     if (!hidden.has("show_datasets")) {
-      registerCard(server, "show_datasets", datasetsCard, origin);
+      registerCard(server, "show_datasets", servedCard(datasetsCard, hidden), origin);
       const shownShape = { ...showDatasetsShape, ...serverParam };
       shapes.set("show_datasets", shownShape);
       server.registerTool(

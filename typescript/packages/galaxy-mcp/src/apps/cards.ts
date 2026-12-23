@@ -21,6 +21,28 @@ const datasetDetail = `[
   ["Deleted", item.deleted ? "yes" : ""], ["Hidden", item.visible === false ? "yes" : ""], ["ID", item.id],
 ]`;
 
+/**
+ * How many lines of a dataset an opened row asks for: a glimpse, which keeps the reply small.
+ * Reading more is the assistant's job, which can quote lines or tabulate them in the chat.
+ */
+const PREVIEW_LINES = 20;
+
+// Its arguments for get_dataset_details. Only a dataset in the ok state has a preview to read.
+const datasetContent = `item.state === "ok" ? { dataset_id: item.id, include_preview: true, preview_lines: ${PREVIEW_LINES} } : undefined`;
+
+/** What get_dataset_details gives for an opened dataset, drawn under its detail. */
+const showDataset = `(data) => {
+  const preview = data.preview;
+  const said = (text) => el("p", { className: "message" }, text);
+  if (!preview) return [said("Galaxy has no preview of this dataset while it is " + data.dataset.state + ".")];
+  if (preview.lines === null) return [said(preview.error)];
+  if (preview.lines === "") return [said("The dataset is empty.")];
+  const cut = preview.truncated ? "The first " + preview.preview_lines + " lines" : preview.content_truncated_by_galaxy ? "The start of the dataset" : "";
+  return [textBlock(preview.lines), cut ? said(cut + "; the assistant can read more.") : null];
+}`;
+
+const readDataset = { tool: "get_dataset_details", show: showDataset };
+
 export const historiesCard: CardSpec = {
   uri: HISTORIES_CARD_URI,
   title: "Galaxy histories",
@@ -81,7 +103,9 @@ export const historyCard: CardSpec = {
         meta: [item.extension, item.deleted ? "deleted" : "", item.visible === false ? "hidden" : ""],
         state: item.state,
         detail: ${datasetDetail},
+        content: ${datasetContent},
       }`,
+  content: readDataset,
   empty: "Nothing in this history matches.",
 };
 
@@ -107,7 +131,8 @@ export const datasetsCard: CardSpec = {
     // A dash where the datatype would be, so these rows line up with the ones Galaxy returned.
     if (entry.status === "unavailable") return { name, number: item.hid, kind: "\\u2013", meta: ["Not available in this history"], state: "" };
     if (entry.status === "inaccessible") return { name, number: item.hid, kind: "\\u2013", meta: ["You do not have access to this dataset"], state: "" };
-    return { name: name + (item.name_truncated ? "\\u2026" : ""), number: item.hid, kind: kindOf(item.extension), meta: [item.extension, bytes(item.file_size)], state: item.state, detail: ${datasetDetail} };
+    return { name: name + (item.name_truncated ? "\\u2026" : ""), number: item.hid, kind: kindOf(item.extension), meta: [item.extension, bytes(item.file_size)], state: item.state, detail: ${datasetDetail}, content: ${datasetContent} };
   }`,
+  content: readDataset,
   empty: "No datasets were selected.",
 };

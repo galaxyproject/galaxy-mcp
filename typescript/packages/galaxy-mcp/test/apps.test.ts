@@ -5,7 +5,7 @@ import { createGalaxyContext } from "@galaxyproject/galaxy-ops";
 import { cardPage, galaxyLabel } from "../src/apps/card-page";
 import { DATASETS_CARD_URI, HISTORIES_CARD_URI, HISTORY_CARD_URI, datasetsCard, historiesCard, historyCard } from "../src/apps/cards";
 import { buildServer, toolNames } from "../src/server";
-import { runCard } from "./card-host";
+import { runCard, toolResult } from "./card-host";
 
 const histories = [
   { id: "h1", name: "RNA-seq", count: 4, update_time: "2026-10-21T12:00:00.000000" },
@@ -19,7 +19,8 @@ const detailed = [
   { id: "d1", hid: 1, name: "reads.fastq", history_content_type: "dataset", extension: "fastqsanger", state: "ok", accessible: true, file_size: 2048 },
   { id: "d2", hid: 5, name: "counts.tsv", history_content_type: "dataset", extension: "tabular", state: "ok", accessible: true, file_size: 4096 },
 ];
-// A Galaxy that only knows its history list and one history's contents.
+const reads = "@r1\nACGT\n+\nIIII\n@r2\nTTGA\n+\nIIII\n";
+// A Galaxy that only knows its history list, one history's contents and one dataset's text.
 const ctx = createGalaxyContext({
   baseUrl: "http://galaxy.invalid",
   apiKey: "k",
@@ -34,6 +35,8 @@ const ctx = createGalaxyContext({
     // h9 lists its contents like h1 but will not give its own record, and so not its name.
     if (/^\/api\/histories\/h[19]\/contents$/.test(url.pathname)) return Response.json({ contents, stats: { total_matches: contents.length } });
     if (url.pathname === "/api/histories/h1") return Response.json({ id: "h1", name: "RNA-seq run" });
+    if (url.pathname === "/api/datasets/d1") return Response.json({ ...contents[0], file_size: 2048 });
+    if (url.pathname === "/api/datasets/d1/get_content_as_text") return Response.json({ item_data: reads, truncated: false });
     return new Response("not found", { status: 404 });
   },
 });
@@ -79,14 +82,15 @@ describe("MCP Apps cards", () => {
     }
   });
 
-  it("let a card's frame call only the reads it pages through, keeping every other tool to the model", async () => {
+  it("let a card's frame call only the reads it pages through and opens rows with, keeping every other tool to the model", async () => {
     const { tools } = await (await connect(true)).listTools();
     const visibility = (name: string) => (tools.find((t) => t.name === name)!._meta?.ui as { visibility?: string[] } | undefined)?.visibility;
-    for (const name of ["get_histories", "get_history_contents", "show_datasets"]) expect(visibility(name), name).toBeUndefined();
-    // Those three are what the cards' own definitions name, which is where the server reads them from.
-    const named = [historiesCard, historyCard, datasetsCard].flatMap((card) => [card.pageTool, card.openTool]).filter(Boolean);
-    expect([...new Set(named)].sort()).toEqual(["get_histories", "get_history_contents", "show_datasets"]);
-    for (const tool of tools.filter((t) => !["get_histories", "get_history_contents", "show_datasets"].includes(t.name))) {
+    const callable = ["get_dataset_details", "get_histories", "get_history_contents", "show_datasets"];
+    for (const name of callable) expect(visibility(name), name).toBeUndefined();
+    // Those four are what the cards' own definitions name, which is where the server reads them from.
+    const named = [historiesCard, historyCard, datasetsCard].flatMap((card) => [card.pageTool, card.openTool, card.content?.tool]).filter(Boolean);
+    expect([...new Set(named)].sort()).toEqual(callable);
+    for (const tool of tools.filter((t) => !callable.includes(t.name))) {
       expect(visibility(tool.name), tool.name).toEqual(["model"]);
     }
     expect(visibility("run_tool")).toEqual(["model"]);
@@ -293,5 +297,123 @@ describe("the histories card", () => {
     expect(unnamed.scope()).toBe("Named \u201c\u201d · Showing 0 of 0");
     void card.click("Show more");
     expect(card.sent.at(-1)!.params.arguments).toEqual({ name: "RNA-seq", limit: 20, offset: 1 });
+  });
+});
+
+describe("an opened dataset", () => {
+  const openRow = async (card: ReturnType<typeof runCard>, index: number) => {
+    await card.root.all((n) => n.tag === "button" && n.className === "row")[index]!.listeners.click!();
+  };
+  const preview = (lines: string | null, extra: Record<string, unknown> = {}) => ({
+    dataset_id: "d1",
+    dataset: { ...detailed[0], metadata_column_names: [] },
+    preview: { lines, preview_lines: lines === null ? undefined : lines.split("\n").length, truncated: false, content_truncated_by_galaxy: false, ...extra },
+  });
+  const pre = (card: ReturnType<typeof runCard>) => card.root.all((n) => n.tag === "pre")[0];
+
+  it("reads its content with get_dataset_details and shows Galaxy's text as text", async () => {
+    const client = await connect(true);
+    const card = runCard(cardPage(historyCard));
+    await card.initialize();
+    await card.open({ history_id: "h1" }, { history_id: "h1", contents }, null);
+    await openRow(card, 0);
+    const call = card.sent.at(-1)!;
+    expect(call.params).toEqual({ name: "get_dataset_details", arguments: { dataset_id: "d1", include_preview: true, preview_lines: 20 } });
+    expect(card.root.text).toContain("Loading content\u2026");
+    await card.deliver({ id: call.id, result: await client.callTool(call.params) });
+    expect(card.root.text).not.toContain("Loading");
+    // One text child: what Galaxy sent, never parsed.
+    expect(pre(card)!.children).toEqual([reads]);
+    expect(card.root.text).toContain("fastqsanger"); // the detail stays above it
+  });
+
+  it("says when it shows only the start", async () => {
+    const card = runCard(cardPage(datasetsCard));
+    await card.initialize();
+    await card.open({}, { selected: [{ id: "d1", status: "available", dataset: detailed[0] }, { id: "d2", status: "available", dataset: detailed[1] }], available: 2 }, null);
+    await openRow(card, 0);
+    await card.deliver({ id: card.sent.at(-1)!.id, result: toolResult(preview("a\nb", { truncated: true, preview_lines: 2 })) });
+    expect(card.root.text).toContain("The first 2 lines; the assistant can read more.");
+    await card.click("Back");
+    await openRow(card, 0);
+    await card.deliver({ id: card.sent.at(-1)!.id, result: toolResult(preview("a\nb", { content_truncated_by_galaxy: true })) });
+    expect(card.root.text).toContain("The start of the dataset; the assistant can read more.");
+  });
+
+  it("drops a reply for a row the user has left", async () => {
+    const card = runCard(cardPage(datasetsCard));
+    await card.initialize();
+    await card.open({}, { selected: [{ id: "d1", status: "available", dataset: detailed[0] }, { id: "d2", status: "available", dataset: detailed[1] }], available: 2 }, null);
+    await openRow(card, 0);
+    const first = card.sent.at(-1)!;
+    await card.click("Back");
+    await openRow(card, 1);
+    const second = card.sent.at(-1)!;
+    expect(second.params.arguments.dataset_id).toBe("d2");
+    await card.deliver({ id: first.id, result: toolResult(preview("from d1")) });
+    expect(pre(card)).toBeUndefined();
+    expect(card.root.text).toContain("Loading content");
+    await card.deliver({ id: second.id, result: toolResult(preview("from d2")) });
+    expect(pre(card)!.text).toBe("from d2");
+    // Nor does a late reply land on the list.
+    await card.click("Back");
+    await openRow(card, 0);
+    const late = card.sent.at(-1)!;
+    await card.click("Back");
+    await card.deliver({ id: late.id, result: toolResult(preview("late")) });
+    expect(card.rows()).toEqual(["reads.fastq", "counts.tsv"]);
+    expect(pre(card)).toBeUndefined();
+  });
+
+  it("says why there is no content, and retries a read that failed", async () => {
+    const card = runCard(cardPage(historyCard));
+    await card.initialize();
+    await card.open({ history_id: "h1" }, { history_id: "h1", contents }, null);
+    await openRow(card, 0);
+    await card.deliver({ id: card.sent.at(-1)!.id, result: toolResult(preview(null, { error: "No text preview: Galaxy previews text datatypes only" })) });
+    expect(card.root.text).toContain("No text preview: Galaxy previews text datatypes only");
+    await card.click("Back");
+    await openRow(card, 0);
+    await card.deliver({ id: card.sent.at(-1)!.id, result: toolResult(preview("")) });
+    expect(card.root.text).toContain("The dataset is empty.");
+    await card.click("Back");
+    await openRow(card, 0);
+    const failed = card.sent.at(-1)!;
+    await card.deliver({ id: failed.id, error: { message: "Galaxy is down" } });
+    expect(card.root.text).toContain("Galaxy is down");
+    expect(card.root.text).toContain("fastqsanger"); // the detail is kept
+    const retrying = card.click("Retry");
+    expect(card.sent.at(-1)!.params).toEqual(failed.params);
+    await card.deliver({ id: card.sent.at(-1)!.id, result: toolResult(preview("ACGT")) });
+    await retrying;
+    expect(pre(card)!.text).toBe("ACGT");
+  });
+
+  it("reads nothing for a dataset that is not ok, or where the host relays no calls", async () => {
+    const card = runCard(cardPage(historyCard));
+    await card.initialize();
+    await card.open({ history_id: "h1" }, { history_id: "h1", contents: [{ ...contents[0], state: "running" }] }, null);
+    const before = card.sent.length;
+    await openRow(card, 0);
+    expect(card.sent).toHaveLength(before);
+    expect(card.root.text).toContain("running");
+
+    const quiet = runCard(cardPage(historyCard));
+    await quiet.deliver({ id: quiet.sent[0]!.id, result: { hostCapabilities: {} } });
+    await quiet.open({ history_id: "h1" }, { history_id: "h1", contents }, null);
+    const sent = quiet.sent.length;
+    await openRow(quiet, 0);
+    expect(quiet.sent).toHaveLength(sent);
+    expect(quiet.root.text).toContain("fastqsanger");
+  });
+
+  it("reads from the Galaxy the card's result came from", async () => {
+    const card = runCard(cardPage(historyCard, { us: "usegalaxy.org", eu: "usegalaxy.eu" }));
+    await card.initialize();
+    await card.deliver({ method: "ui/notifications/tool-input", params: { arguments: { history_id: "h1" } } });
+    const answer = { success: true, data: { history_id: "h1", contents }, pagination: null, server: "eu" };
+    await card.deliver({ method: "ui/notifications/tool-result", params: { content: [{ type: "text", text: JSON.stringify(answer) }] } });
+    await openRow(card, 0);
+    expect(card.sent.at(-1)!.params.arguments).toEqual({ dataset_id: "d1", include_preview: true, preview_lines: 20, server: "eu" });
   });
 });
