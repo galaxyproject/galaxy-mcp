@@ -610,12 +610,16 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       return null;
     }
     if (!bytes.startsWith("\\xff\\xd8")) return null;
-    // A JPEG's size is in its start-of-frame segment, after any others.
-    for (let i = 2; i + 9 < bytes.length; ) {
-      if (at(i) !== 0xff) return null;
+    // A JPEG's size is in its start-of-frame segment. The markers before it are walked as libjpeg
+    // walks them: bytes that are not a marker are skipped, as are fill bytes and a stuffed FF 00,
+    // markers that stand alone take no length, and every other segment is skipped by its length.
+    for (let i = 2; i + 8 < bytes.length; ) {
       const marker = at(i + 1);
-      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return [be16(i + 7), be16(i + 5)];
-      i += marker === 0xff ? 1 : marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8) ? 2 : 2 + be16(i + 2);
+      if (at(i) !== 0xff || marker === 0xff) i += 1;
+      else if (marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) i += 2;
+      // Every SOFn: C4, C8 and CC, between them, are other segments.
+      else if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return [be16(i + 7), be16(i + 5)];
+      else i += 2 + be16(i + 2);
     }
     return null;
   }

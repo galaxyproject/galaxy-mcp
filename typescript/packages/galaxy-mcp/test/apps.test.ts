@@ -710,6 +710,23 @@ describe("an opened HTML report", () => {
     expect(copy!.text).toContain("[far frame: too large to show here]");
   });
 
+  it("finds a JPEG's frame as a decoder does, past stuffed bytes, comments and other segments", async () => {
+    const jpeg = (...parts: number[][]) => `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, ...parts.flat()]).toString("base64")}`;
+    const sof = (marker: number, width: number, height: number) => [0xff, marker, 0, 11, 8, height >> 8, height & 255, width >> 8, width & 255, 1, 1, 0x11, 0];
+    // A comment holding a small frame's bytes, after a stuffed FF 00 whose next bytes would read as a length.
+    const comment = [0xff, 0xfe, 0, 15, ...sof(0xc0, 1, 1)];
+    // DHT, JPG and DAC sit among the SOF markers but are not frames.
+    const others = [0xc4, 0xc8, 0xcc].flatMap((marker) => [0xff, marker, 0, 15, ...sof(0xc0, 1, 1)]);
+    const { copy } = await opened([
+      `<img src="${jpeg([0xff, 0x00, 0x00, 0x06], comment, [0xff, 0xff], sof(0xc0, 5000, 5000))}" alt="stuffed">`,
+      `<img src="${jpeg(others, sof(0xc2, 5000, 5000))}" alt="others">`,
+      `<img src="${jpeg([0xff, 0xe0, 0, 4, 0, 0], sof(0xc1, 400, 300))}" alt="fits">`,
+    ].join(""));
+    expect(copy!.all((n) => n.tag === "img").map((n) => (n as Node & { alt: string }).alt)).toEqual(["fits"]);
+    expect(copy!.text).toContain("[stuffed: too large to show here]");
+    expect(copy!.text).toContain("[others: too large to show here]");
+  });
+
   it("says an embedded image whose header is cut short or empty could not be read", async () => {
     const data = (type: string, bytes: number[] | string) => `data:image/${type};base64,${Buffer.from(bytes as never, "latin1").toString("base64")}`;
     const images = [
