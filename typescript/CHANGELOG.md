@@ -6,6 +6,16 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### galaxy-mcp lists Galaxies an embedder cannot connect
+
+`buildServer` takes `notConnected`: Galaxies by name that the embedder knows but cannot use now,
+each with its URL and an optional `hint` on what the user can do. `get_galaxy_connections` lists
+them after the connected ones with `connected: false`, and its message counts only the connected
+ones. A call that names one, or a read whose default is one, is refused before anything is sent
+with "Not connected to Galaxy." and the hint. That is the sentence the Python server starts with
+when a session's unnamed connection is gone, and `contract/server-selection.json` now holds it. A
+name that is also connected fails the build. Without the option nothing changes.
+
 ### `gxy api` reads any Galaxy API path with your login
 
 `gxy api <path>` (also `galaxy-cli api`) makes one GET request to the Galaxy API and prints the body
