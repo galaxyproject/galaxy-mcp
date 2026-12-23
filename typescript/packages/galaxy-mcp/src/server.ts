@@ -184,11 +184,13 @@ const readCards: { name: string; operation: string; card: CardSpec; guidance: st
       "to see something, and show at most one card per reply across all of them. For your own lookups and " +
       "polling use get_history_contents, which shows nothing. To show only some datasets, use show_datasets.",
     // The card is titled with the history's name and links to it in Galaxy; its contents carry
-    // neither. A history that will not give its name is still shown, under the card's own title.
+    // neither. A history that will not give its name is still shown, under the card's own title,
+    // and one on a Galaxy whose address get_galaxy_connections would not show has no link.
     also: async (input, ctx) => {
       const id = String(input.historyId);
       const name = await getHistoryName(id, ctx).catch(() => undefined);
-      return { ...(name !== undefined && { history_name: name }), history_url: `${shownUrl(ctx.baseUrl)}histories/view?id=${id}` };
+      const base = shownUrl(ctx.baseUrl);
+      return { ...(name !== undefined && { history_name: name }), ...(base && { history_url: `${base}histories/view?id=${id}` }) };
     },
   },
 ];

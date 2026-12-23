@@ -126,6 +126,18 @@ describe("MCP Apps cards", () => {
     expect(await envelope("show_history", { history_id: "h9", limit: 5 })).toEqual({ ...unnamed, data: { ...unnamed.data, history_url: "http://galaxy.invalid/histories/view?id=h9" } });
   });
 
+  it("leave the address out of show_history where get_galaxy_connections would not show it", async () => {
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    // A path with `;` in it is one of the addresses shownUrl gives null for.
+    await buildServer({ ...ctx, baseUrl: "http://galaxy.invalid/galaxy;jsessionid=abc" }, { apps: true }).connect(serverSide);
+    const client = new Client({ name: "apps-test", version: "0" });
+    await client.connect(clientSide);
+    const result = await client.callTool({ name: "show_history", arguments: { history_id: "h1", limit: 5 } });
+    const { data } = JSON.parse((result.content as { text: string }[])[0]!.text);
+    expect(data.history_name).toBe("RNA-seq run");
+    expect(data).not.toHaveProperty("history_url");
+  });
+
   it("each carry a script that parses", () => {
     for (const card of [historiesCard, historyCard, datasetsCard]) {
       const script = cardPage(card).match(/<script>([\s\S]*)<\/script>/)![1]!;
