@@ -41,6 +41,7 @@ describe("tools that take a path on the server", () => {
     const download = await client.callTool({ name: "download_dataset", arguments: { dataset_id: "d1", file_path: "/tmp/out" } });
     expect(download.isError).toBe(true);
     expect(text(download)).toContain("download_dataset(file_path=...) is disabled over HTTP");
+    expect(text(download)).toContain("Use get_dataset_details to read the start of a text dataset.");
   });
 
   it("let an empty file_path through, as Python does, since it writes nothing", async () => {

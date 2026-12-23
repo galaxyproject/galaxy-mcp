@@ -53,7 +53,7 @@ def _serves_display(mock, **kwargs):
     mock.get(DISPLAY, match=[matchers.query_param_matcher({"to_ext": "bed"})], **kwargs)
 
 
-def test_in_memory_reads_display(galaxy):
+def test_without_file_path_reads_display(galaxy):
     _serves_display(galaxy, body=CONTENT)
     result = download_dataset_fn(DATASET)
     assert result.success

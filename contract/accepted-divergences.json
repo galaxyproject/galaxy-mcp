@@ -786,7 +786,7 @@
         "where": "data.note",
         "kind": "shape-mismatch",
         "server": "python",
-        "observed": "python's data always carries `note` (\"Content downloaded to memory...\" or \"File saved to specified path.\"); typescript's never does",
+        "observed": "python's data always carries `note` (\"The content is not in this result; use get_dataset_details to read the start of a text dataset.\" or \"File saved to specified path.\"); typescript's never does",
         "adapter": {
           "drop": [
             "data.note"

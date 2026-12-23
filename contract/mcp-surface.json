@@ -306,7 +306,7 @@
               }
             ],
             "default": null,
-            "description": "Local filesystem path where to save the downloaded file\n      (e.g., '/path/to/data.txt', requires write access to filesystem)\n      If not provided, downloads to memory instead"
+            "description": "Local filesystem path where to save the downloaded file\n      (e.g., '/path/to/data.txt', requires write access to filesystem)"
           },
           "use_default_filename": {
             "default": true,
