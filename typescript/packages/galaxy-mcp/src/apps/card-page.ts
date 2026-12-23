@@ -142,6 +142,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     body { padding: 4px; }
     .card { padding: 12px; border-radius: 14px; }
     header { flex-wrap: wrap; gap: 8px; }
+    .header-actions { flex: 1 1 100%; flex-wrap: wrap; }
     .row { align-items: flex-start; }
     .side span { white-space: nowrap; }
   }
