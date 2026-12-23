@@ -2572,6 +2572,9 @@ PURPOSE_NOTE_PREFIX = "AI assistant: "
 # a history's.
 ITEM_PURPOSE_MAX_CHARS = 300
 HISTORY_PURPOSE_MAX_CHARS = 1000
+# update_purpose reads the named datasets' notes this many ids to a request, so that no query
+# string grows long.
+PURPOSE_IDS_PER_READ = 20
 # Control characters, and the line and paragraph separators, which also break a line.
 _CONTROL_CHARACTER = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
@@ -3191,20 +3194,28 @@ def update_purpose(
         raise ValueError("purpose is empty. Nothing was sent to Galaxy.")
     gi: GalaxyInstance = ensure_connected()["gi"]
     history_url = f"{gi.url}/histories/{history_id}"
-    params: dict[str, Any] = {"keys": "id,annotation"}
+    keys = {"keys": "id,annotation"}
     try:
         if named:
-            params |= {
-                "v": "dev",
-                "limit": len(named),
-                "q": ["type_id-in"],
-                "qv": [",".join(f"dataset-{dataset_id}" for dataset_id in named)],
-            }
-            response = gi.make_get_request(f"{history_url}/contents", params=params)
+            items = []
+            for start in range(0, len(named), PURPOSE_IDS_PER_READ):
+                batch = named[start : start + PURPOSE_IDS_PER_READ]
+                response = gi.make_get_request(
+                    f"{history_url}/contents",
+                    params={
+                        **keys,
+                        "v": "dev",
+                        "limit": len(batch),
+                        "q": ["type_id-in"],
+                        "qv": [",".join(f"dataset-{dataset_id}" for dataset_id in batch)],
+                    },
+                )
+                response.raise_for_status()
+                items += response.json()
         else:
-            response = gi.make_get_request(history_url, params=params)
-        response.raise_for_status()
-        items = response.json() if named else [response.json()]
+            response = gi.make_get_request(history_url, params=keys)
+            response.raise_for_status()
+            items = [response.json()]
         notes = {item["id"]: item.get("annotation") or "" for item in items}
         asked = named or list(notes)
         writable = [

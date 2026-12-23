@@ -302,6 +302,22 @@ class TestUpdatePurpose:
         }
         assert result.data == {"updated": updated, "kept": [], "missing": []}
 
+    def test_reads_many_datasets_twenty_ids_at_a_time(self, mock_galaxy_instance):
+        named = [f"d{n}" for n in range(45)]
+        mock_galaxy_instance.make_get_request.return_value.json.side_effect = [
+            [{"id": item_id, "annotation": None} for item_id in named[start : start + 20]]
+            for start in (0, 20, 40)
+        ]
+        mock_galaxy_instance.make_put_request.return_value = _kept(named)
+        with _connected(mock_galaxy_instance):
+            result = update_purpose_fn("h1", "Check read quality before trimming", named)
+        reads = [
+            call.kwargs["params"] for call in mock_galaxy_instance.make_get_request.call_args_list
+        ]
+        assert [read["limit"] for read in reads] == [20, 20, 5]
+        assert reads[2]["qv"] == [",".join(f"dataset-{item_id}" for item_id in named[40:])]
+        assert result.data == {"updated": named, "kept": [], "missing": []}
+
     def test_an_empty_dataset_list_is_refused(self, mock_galaxy_instance):
         with (
             _connected(mock_galaxy_instance),
