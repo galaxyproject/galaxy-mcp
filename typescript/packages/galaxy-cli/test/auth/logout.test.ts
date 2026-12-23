@@ -299,6 +299,23 @@ describe("logout with the Galaxy down, over the real store", () => {
     expect(h.cap.err).toContain("Could not revoke the token on the server");
   });
 
+  // Logout reads the token (to revoke it) before it deletes it, and both raise a locked keyring's
+  // unlock dialog. Once the person has dismissed it for the read, the delete is not put to them
+  // again: the record goes, as for any delete the keyring cannot confirm, and the entry is named.
+  it("asks once when the unlock prompt is dismissed, and names the entry it left", async () => {
+    await store.put(fakeLogin());
+    keyring.calls.length = 0;
+    keyring.mode = "dismiss";
+    const h = logoutHarness();
+    expect(await logoutCommand({}, h.deps)).toBe(1);
+    expect(keyring.calls).toEqual(["get"]);
+    expect(await file.list()).toEqual([]);
+    expect(keyring.data.size).toBe(1);
+    expect(h.cap.err).toMatch(/could not be read: .*unlock prompt was dismissed/);
+    expect(h.cap.err).toMatch(/dismissed, so a delete was not tried.*"gxy:https:\/\/dev\.galaxy/s);
+    expect(h.cap.err).not.toContain(FAKE_TOKEN);
+  });
+
   const json = (h: ReturnType<typeof logoutHarness>) => {
     h.deps.format = "json";
     return () => JSON.parse(h.cap.out) as Record<string, unknown>;

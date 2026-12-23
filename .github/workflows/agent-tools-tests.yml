@@ -132,3 +132,61 @@ jobs:
 
       - name: Build
         run: pnpm -r build
+
+  # The system's own opener handing the approval page to a real default browser, which then asks
+  # the fake Galaxy for it. Each OS gets a browser that opens with no first-run screen.
+  system-browser:
+    name: system browser (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: typescript/package.json
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: pnpm
+          cache-dependency-path: typescript/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # No desktop: a screen (Xvfb), and the runner's Chrome made the default for web pages with a
+      # .desktop file of its own, as a desktop's settings would. xdg-open then has no desktop to ask,
+      # so it asks xdg-mime, which reads that.
+      - name: Make Chrome the default browser (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xdg-utils
+          Xvfb :99 -screen 0 1280x800x24 &
+          mkdir -p ~/.local/share/applications
+          printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Chrome for the test' \
+            "Exec=google-chrome --no-first-run --no-default-browser-check --disable-gpu --user-data-dir=$RUNNER_TEMP/chrome %U" \
+            'MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;' \
+            > ~/.local/share/applications/test-chrome.desktop
+          xdg-mime default test-chrome.desktop x-scheme-handler/http x-scheme-handler/https
+
+      # Edge is the default; its policy skips the first-run pages.
+      - name: Skip Edge's first run (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' | Out-Null
+          Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' HideFirstRunExperience 1 -Type DWord
+
+      - name: System browser
+        env:
+          GXY_SYSTEM_BROWSER: "1"
+          GXY_SYSTEM_BROWSER_DISPLAY: ${{ runner.os == 'Linux' && ':99' || '' }}
+        run: pnpm --filter @galaxyproject/galaxy-cli test:browser

@@ -49,7 +49,8 @@ const input = {
       'Why this run is submitted, as briefly as makes it clear, e.g. "Check read quality before trimming"; one ' +
         "paragraph, at most 300 characters. Saved as the annotation of the outputs Galaxy reports, so the reason " +
         "stays next to the result; a collection keeps one only from Galaxy 27.0, and the result message says how " +
-        "many outputs kept it. It is kept in Galaxy: the analysis purpose only, no personal details. Optional.",
+        "many outputs kept it. It is kept in Galaxy: the analysis purpose only, no personal details. " +
+        "Give it for every analysis run.",
     ),
 };
 

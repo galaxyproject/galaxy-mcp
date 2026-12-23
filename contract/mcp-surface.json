@@ -1779,7 +1779,7 @@
               }
             ],
             "default": null,
-            "description": "Why this run is submitted, as briefly as makes it clear, e.g. \"Check\n     read quality before trimming\"; one paragraph, at most 300 characters.\n     Saved as the annotation of the outputs Galaxy reports, so the reason\n     stays next to the result; a collection keeps one only from Galaxy\n     27.0, and the result message says how many outputs kept it. It is\n     kept in Galaxy: the analysis purpose only, no personal details.\n     Optional."
+            "description": "Why this run is submitted, as briefly as makes it clear, e.g. \"Check\n     read quality before trimming\"; one paragraph, at most 300 characters.\n     Saved as the annotation of the outputs Galaxy reports, so the reason\n     stays next to the result; a collection keeps one only from Galaxy\n     27.0, and the result message says how many outputs kept it. It is\n     kept in Galaxy: the analysis purpose only, no personal details.\n     Give it for every analysis run."
           }
         },
         "required": [
@@ -1813,6 +1813,18 @@
             "additionalProperties": true,
             "type": "object",
             "description": "Tool input parameters. Dataset inputs use:\n    {\"input_name\": {\"src\": \"hda\", \"id\": \"dataset_id\"}}\n    Scalar parameters use direct values:\n    {\"param_name\": value}"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Why this run is submitted, as briefly as makes it clear; one paragraph, at\n     most 300 characters. Saved as the annotation of the outputs, as run_tool's\n     is. No personal details. Give it for every analysis run."
           }
         },
         "required": [

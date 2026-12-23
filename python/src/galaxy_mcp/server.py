@@ -2742,7 +2742,7 @@ def run_tool(
                  stays next to the result; a collection keeps one only from Galaxy
                  27.0, and the result message says how many outputs kept it. It is
                  kept in Galaxy: the analysis purpose only, no personal details.
-                 Optional.
+                 Give it for every analysis run.
 
     Returns:
         GalaxyResult with:
@@ -6758,7 +6758,9 @@ def delete_user_tool(uuid: str) -> GalaxyResult:
 
 
 @mcp.tool(tags={"tools", "write", "extended"})
-def run_user_tool(history_id: str, tool_uuid: str, inputs: dict[str, Any]) -> GalaxyResult:
+def run_user_tool(
+    history_id: str, tool_uuid: str, inputs: dict[str, Any], purpose: str | None = None
+) -> GalaxyResult:
     """Run a user-defined tool via the standard Galaxy tools API.
 
     Submits the UDT with POST /api/tools carrying the tool UUID. This
@@ -6775,6 +6777,9 @@ def run_user_tool(history_id: str, tool_uuid: str, inputs: dict[str, Any]) -> Ga
                 {"input_name": {"src": "hda", "id": "dataset_id"}}
                 Scalar parameters use direct values:
                 {"param_name": value}
+        purpose: Why this run is submitted, as briefly as makes it clear; one paragraph, at
+                 most 300 characters. Saved as the annotation of the outputs, as run_tool's
+                 is. No personal details. Give it for every analysis run.
 
     Returns:
         GalaxyResult with job info and output dataset IDs.
@@ -6794,6 +6799,7 @@ def run_user_tool(history_id: str, tool_uuid: str, inputs: dict[str, Any]) -> Ga
         ...     }
         ... )
     """
+    note = _purpose_note(purpose, ITEM_PURPOSE_MAX_CHARS)
     state = ensure_connected()
     gi: GalaxyInstance = state["gi"]
 
@@ -6826,12 +6832,15 @@ def run_user_tool(history_id: str, tool_uuid: str, inputs: dict[str, Any]) -> Ga
         result = gi.make_post_request(tools_url, payload=payload)
 
         unchecked_msg = f" (inputs not pre-checked: {unchecked})" if unchecked else ""
+        purpose_msg = (
+            "" if note is None else _purpose_clause(_save_run_purpose(gi, history_id, result, note))
+        )
         return GalaxyResult(
             data=result,
             success=True,
             message=(
                 f"Started user tool '{tool_id}' (UUID: {tool_uuid}) "
-                f"in history '{history_id}'{unchecked_msg}"
+                f"in history '{history_id}'{unchecked_msg}{purpose_msg}"
             ),
         )
     except ToolInputValidationError:

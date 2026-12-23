@@ -322,7 +322,7 @@ the same Galaxy tools API as a catalog tool.
 - `get_user_tool`: One tool by UUID, with its full representation, without paging the list for it
 - `create_user_tool`: Create one from a tool representation
 - `delete_user_tool`: Deactivate one, so it stops loading into the toolbox
-- `run_user_tool`: Run one in a history
+- `run_user_tool`: Run one in a history; `purpose` as for `run_tool`
 
 ### Workflows and invocations
 

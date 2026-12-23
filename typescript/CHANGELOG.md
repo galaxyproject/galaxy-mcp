@@ -13,6 +13,21 @@ read, such as one attached to a conversation. The first opens an upload on Galax
 its address, where the client sends the bytes itself; the second adds the file to a history once
 Galaxy has every byte.
 
+### `gxy auth`: an unlock dialog you dismiss is not raised again
+
+When the system keyring is locked, gxy's keyring calls raise its unlock dialog. Escape or Cancel on
+it now ends the keyring's part of the command: the calls after it fail at once with "the system
+keyring's unlock prompt was dismissed, so a write was not tried", as they already did after a
+keyring that never answered. Before, each call asked again. A login over a keyring login raised the
+dialog up to three times (its read, its write and the old entry's delete), and an Escape on the
+first left the next one up, holding the command for a minute before it fell back to the file. The
+login still falls back to the plain-text file, and still names an old entry it could not remove.
+A logout dismissed at its read (of the token, to revoke it) asked again for its delete. Now it does
+not: it removes the login record and names the keyring entry it left, as it already did when the
+keyring would not confirm a delete. This covers the Secret Service (GNOME and KDE), where it was
+seen. A Cancel on the macOS Keychain's prompt is not recognised and still asks again, and Windows'
+Credential Manager has no unlock prompt.
+
 ### `gxy` says when a Galaxy is down, and shows the server's message
 
 When a Galaxy, or a proxy in front of it, answers the `/api/version` check with 5xx,
@@ -55,16 +70,17 @@ name, type, element count and history. On the CLI a list of objects is one JSON 
 `--elements`, now exits 64 with `--<flag> is not valid JSON: …` when its value is not JSON,
 instead of throwing a SyntaxError; a flag that also takes text still passes it through.
 
-### Purpose notes: `run_tool` and `create_history` take a `purpose`
+### Purpose notes: `run_tool`, `run_user_tool` and `create_history` take a `purpose`
 
-On both servers, `run_tool` and `create_history` take an optional `purpose`, saved in Galaxy
-as an annotation prefixed `AI assistant: `: on the output datasets, in one batch update, and
-collections a run's reply lists, or on the history straight after it is made. A collection's
-counts only when Galaxy keeps it (27.0 and newer). Leading and trailing whitespace is trimmed,
-and a blank purpose counts as none. One with a line break or other control character, or over
-300 characters for a run or 1000 for a history, is a `validation` failure before anything is
-sent. The message gives how many outputs kept the purpose, or whether the history did; a
-purpose that is not saved never fails the run or the creation.
+On both servers, `run_tool`, `run_user_tool` and `create_history` take an optional `purpose`,
+saved in Galaxy as an annotation prefixed `AI assistant: `: on the output datasets, in one batch
+update, and collections a run's reply lists, or on the history straight after it is made. A
+collection's counts only when Galaxy keeps it (27.0 and newer). Leading and trailing whitespace
+is trimmed, and a blank purpose counts as none. One with a line break or other control
+character, or over 300 characters for a run or 1000 for a history, is a `validation` failure
+before anything is sent. The message gives how many outputs kept the purpose, or whether the
+history did; a purpose that is not saved never fails the run or the creation. `run_tool` and
+`run_user_tool` ask for a purpose on every analysis run, though it stays optional.
 
 ### Uploads go to a history that takes them, and requests ignore a query on the Galaxy URL
 
