@@ -12,6 +12,9 @@ export interface UpdatedPurpose {
   missing: string[];
 }
 
+/** The named datasets' notes are read this many ids to a request, so that no query string grows long. */
+const IDS_PER_READ = 20;
+
 /** Also how many notes were written that Galaxy's reply did not show; only the message says it. */
 type Written = UpdatedPurpose & { unshown: number };
 
@@ -41,19 +44,22 @@ async function run({ historyId, purpose, datasetIds }: In, ctx: GalaxyContext): 
   if (note === null) throw new GalaxyValidationError("purpose is empty. Nothing was sent to Galaxy.");
   const history = `/api/histories/${encodeURIComponent(historyId)}`;
 
-  const items = named
-    ? await legacyGet<Annotated[]>(ctx, `${history}/contents`, {
-        params: {
-          query: {
-            keys: "id,annotation",
-            v: "dev",
-            limit: named.length,
-            q: ["type_id-in"],
-            qv: [named.map((id) => `dataset-${id}`).join(",")],
-          },
-        },
-      })
-    : [await legacyGet<Annotated>(ctx, history, { params: { query: { keys: "id,annotation" } } })];
+  const items: Annotated[] = [];
+  if (named) {
+    for (let start = 0; start < named.length; start += IDS_PER_READ) {
+      const batch = named.slice(start, start + IDS_PER_READ);
+      const query = {
+        keys: "id,annotation",
+        v: "dev",
+        limit: batch.length,
+        q: ["type_id-in"],
+        qv: [batch.map((id) => `dataset-${id}`).join(",")],
+      };
+      items.push(...(await legacyGet<Annotated[]>(ctx, `${history}/contents`, { params: { query } })));
+    }
+  } else {
+    items.push(await legacyGet<Annotated>(ctx, history, { params: { query: { keys: "id,annotation" } } }));
+  }
   const notes = new Map(items.map((item) => [item.id, item.annotation ?? ""]));
   const asked = named ?? [...notes.keys()];
   const found = asked.filter((id) => notes.has(id));

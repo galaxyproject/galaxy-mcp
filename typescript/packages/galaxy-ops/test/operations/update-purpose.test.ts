@@ -84,6 +84,25 @@ describe("update_purpose", () => {
     expect(out).toMatchObject({ updated, kept: [], missing: [] });
   });
 
+  it("reads many datasets twenty ids at a time", async () => {
+    const named = Array.from({ length: 45 }, (_, n) => `d${n}`);
+    const reads: { limit: number; qv: string[] }[] = [];
+    const client = mockClient({
+      GET: (_path, init) => {
+        const { limit, qv } = init.params.query;
+        reads.push({ limit, qv });
+        const ids = (qv[0] as string).split(",").map((typeId) => typeId.slice("dataset-".length));
+        return { data: ids.map((id) => ({ id, annotation: null })), response: { status: 200 } };
+      },
+      PUT: () => ({ data: named.map((id) => ({ id, annotation: NOTE })), response: { status: 200 } }),
+    });
+    const ctx = { client, poll: DEFAULT_POLL } as GalaxyContext;
+    const out = await updatePurpose({ historyId, purpose: "Check read quality before trimming", datasetIds: named }, ctx);
+    expect(reads.map((read) => read.limit)).toEqual([20, 20, 5]);
+    expect(reads[2]!.qv).toEqual([named.slice(40).map((id) => `dataset-${id}`).join(",")]);
+    expect(out).toMatchObject({ updated: named, kept: [], missing: [] });
+  });
+
   it("refuses an empty purpose before anything is sent", async () => {
     const ctx = { client: mockClient({}), poll: DEFAULT_POLL } as GalaxyContext;
     await expect(updatePurpose({ historyId, purpose: "  " }, ctx)).rejects.toThrow(
