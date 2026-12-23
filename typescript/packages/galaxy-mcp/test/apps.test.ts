@@ -215,6 +215,15 @@ describe("an opened dataset's page in Galaxy", () => {
     expect((await opened(cardPage(historyCard, "galaxy.example"), true)).button("Open in Galaxy")).toBeUndefined();
   });
 
+  it("puts the dataset's id in the path whole, whatever it holds", async () => {
+    const card = runCard(cardPage(historyCard, "galaxy.example", "https://galaxy.example/"));
+    await card.deliver({ id: card.sent[0]!.id, result: { hostCapabilities: { serverTools: {}, openLinks: {} } } });
+    await card.open({ history_id: "h1" }, { history_id: "h1", contents: [{ ...contents[0], id: "d 1/../?x#y" }] }, null);
+    await card.root.all((n) => n.tag === "button" && n.className === "row")[0]!.listeners.click!();
+    await card.click("Open in Galaxy");
+    expect(card.sent.at(-1)!.params.url).toBe("https://galaxy.example/datasets/d%201%2F..%2F%3Fx%23y/preview");
+  });
+
   it("is on the Galaxy the card's result came from, and not offered for one with no address shown", async () => {
     const page = cardPage(historyCard, { us: "usegalaxy.org", eu: "usegalaxy.eu" }, { eu: "https://usegalaxy.eu/" });
     for (const [server, url] of [["eu", "https://usegalaxy.eu/datasets/d1/preview"], ["us", undefined]] as const) {
@@ -496,6 +505,19 @@ describe("an opened dataset", () => {
     expect(card.button("Retry")).toBeDefined();
   });
 
+  it("goes back to the list, and drops a pending reply, when the card gets a new result", async () => {
+    const card = runCard(cardPage(historyCard));
+    await card.initialize();
+    await card.open({ history_id: "h1" }, { history_id: "h1", contents }, null);
+    await openRow(card, 0);
+    const pending = card.sent.at(-1)!;
+    await card.deliver({ method: "ui/notifications/tool-result", params: toolResult({ history_id: "h1", contents }) });
+    expect(card.rows()).toEqual(["reads.fastq", "samples"]);
+    await card.deliver({ id: pending.id, result: toolResult(preview("late")) });
+    expect(card.rows()).toEqual(["reads.fastq", "samples"]);
+    expect(pre(card)).toBeUndefined();
+  });
+
   it("says why there is no content, and retries a read that failed", async () => {
     const card = runCard(cardPage(historyCard));
     await card.initialize();
@@ -585,6 +607,7 @@ describe("an opened HTML report", () => {
       <iframe src="https://evil.example/"></iframe><object data="https://evil.example/x"></object><embed src="https://evil.example/x">
       <form action="https://evil.example/"><input value="typed"><button>Send</button><textarea>area</textarea></form>
       <table><tr><th colspan="2" rowspan="javascript:alert(1)">Measure</th></tr><tr><td rowspan="3" style="background:url(https://evil.example/x)">Total sequences</td><td>1000</td></tr></table>
+      <style>p { color: hotpink }</style><img src="${PNG}  " alt="spaced image">
       <ul><li>pass</li></ul><p>end</p></body></html>`;
     const { card, copy } = await opened(hostile);
     expect(copy).toBeDefined();
@@ -605,7 +628,9 @@ describe("an opened HTML report", () => {
     expect(images.map((image) => [image.src, image.alt])).toEqual([[PNG, "per-base quality"]]);
     const text = copy!.text;
     for (const kept of ["QC report", "tracker", "Measure", "Total sequences", "1000", "pass", "end"]) expect(text).toContain(kept);
-    for (const gone of ["alert", "background", "no script", "template", "svg text", "math text", "typed", "Send", "area", "evil"]) expect(text).not.toContain(gone);
+    for (const gone of ["alert", "background", "no script", "template", "svg text", "math text", "typed", "Send", "area", "evil", "hotpink"]) expect(text).not.toContain(gone);
+    // An image is kept only when its whole source is image data: here not, for the spaces after it.
+    expect(text).toContain("spaced image");
     expect(nodes.filter((node) => node.tag === "th").map((node) => [(node as { colSpan?: number }).colSpan, (node as { rowSpan?: number }).rowSpan])).toEqual([[2, undefined]]);
     expect(nodes.filter((node) => node.tag === "td").map((node) => (node as { rowSpan?: number }).rowSpan)).toEqual([3, undefined]);
     expect(card.root.text).toContain("The report's text, tables and images, without its scripts, styles and links.");
