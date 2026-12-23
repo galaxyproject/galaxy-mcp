@@ -118,6 +118,22 @@ describe("MCP Apps cards", () => {
     }
   });
 
+  it("leave the embedder's tool, registered as the README shows, callable from the cards", async () => {
+    const url = "https://example.org/connections/abc";
+    const server = buildServer(ctx, { apps: true, cardLink: { label: "Manage connections", tool: "get_management_link" } });
+    server.registerTool("get_management_link", { description: "A link to manage connections." }, async () => ({
+      content: [{ type: "text" as const, text: url }],
+      structuredContent: { url },
+    }));
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverSide);
+    const client = new Client({ name: "apps-test", version: "0" });
+    await client.connect(clientSide);
+    const listed = (await client.listTools()).tools.find((t) => t.name === "get_management_link")!;
+    expect(listed._meta).toBeUndefined();
+    expect((await client.callTool({ name: "get_management_link", arguments: {} })).structuredContent).toEqual({ url });
+  });
+
   it("name a Galaxy by its host and the path it is served under", () => {
     expect(galaxyLabel("https://usegalaxy.org/")).toBe("usegalaxy.org");
     expect(galaxyLabel("https://example.org:8443/galaxy/")).toBe("example.org:8443/galaxy");
