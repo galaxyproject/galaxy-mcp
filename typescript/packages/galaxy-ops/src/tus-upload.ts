@@ -10,6 +10,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { basename } from "node:path";
 import { DefaultHttpStack, DetailedError, Upload, type HttpRequest, type HttpStack } from "tus-js-client";
+import { uploadPathIn, uploadRouteOf } from "./upload-route";
 import {
   GalaxyConnectionError,
   GalaxyError,
@@ -26,29 +27,6 @@ export interface TusUploadOptions {
   signal?: AbortSignal;
 }
 
-const UPLOAD_ROUTE = "/api/upload/resumable_upload";
-
-/**
- * The upload's path and query, if `location` names an upload under `prefix`; else undefined.
- *
- * Decided on the raw string, before any URL parser has had the chance to collapse a `..` or
- * a `%2e%2e` into a path that looks fine. Strict on purpose: Galaxy's upload ids are one plain
- * segment, so anything that needs dots, slashes, escapes or backslashes to spell is refused.
- * The fragment is dropped (it is never sent anyway); the query is kept, since it belongs to
- * the upload and goes to the configured origin with everything else.
- */
-export function uploadPathIn(location: string, prefix: string): string | undefined {
-  const noFragment = location.split("#")[0]!;
-  const authority = /^(?:[A-Za-z][A-Za-z0-9+.-]*:)?\/\/[^/?#\\]*/.exec(noFragment);
-  const rest = authority ? noFragment.slice(authority[0].length) : noFragment;
-  const q = rest.indexOf("?");
-  const path = q === -1 ? rest : rest.slice(0, q);
-  const query = q === -1 ? "" : rest.slice(q);
-  if (!path.startsWith(prefix)) return undefined;
-  if (!/^[A-Za-z0-9_-]+$/.test(path.slice(prefix.length))) return undefined;
-  return path + query;
-}
-
 /**
  * Upload `path` over tus and hand back the session id Galaxy's fetch API takes.
  *
@@ -63,15 +41,12 @@ export function uploadPathIn(location: string, prefix: string): string | undefin
 export function tusUploadFile(opts: TusUploadOptions): Promise<string> {
   return new Promise((resolve, reject) => {
     const { apiKey, path, signal } = opts;
-    // Without a query or fragment, which would end up in the middle of the upload's path.
-    const baseUrl = opts.baseUrl.split(/[?#]/, 1)[0]!.replace(/\/+$/, "");
     const file = basename(path);
     const data = readFileSync(path);
     const size = statSync(path).size;
 
-    const endpoint = `${baseUrl}${UPLOAD_ROUTE}`;
-    const base = new URL(baseUrl);
-    const prefix = `${base.pathname.replace(/\/+$/, "")}${UPLOAD_ROUTE}/`;
+    const { origin, prefix } = uploadRouteOf(opts.baseUrl);
+    const endpoint = `${origin}${prefix.slice(0, -1)}`;
 
     const refuse = (where: string) =>
       new GalaxyConnectionError(
@@ -84,10 +59,10 @@ export function tusUploadFile(opts: TusUploadOptions): Promise<string> {
       if (url === endpoint) return url;
       const kept = uploadPathIn(url, prefix);
       if (kept === undefined) throw refuse(url);
-      const target = `${base.origin}${kept}`;
+      const target = `${origin}${kept}`;
       // Checked again on what is about to be sent, not just on what was asked for.
       const sent = new URL(target);
-      if (sent.origin !== base.origin || `${sent.pathname}${sent.search}` !== kept) {
+      if (sent.origin !== origin || `${sent.pathname}${sent.search}` !== kept) {
         throw refuse(url);
       }
       return target;

@@ -2735,7 +2735,7 @@ def run_tool(
                  stays next to the result; a collection keeps one only from Galaxy
                  27.0, and the result message says how many outputs kept it. It is
                  kept in Galaxy: the analysis purpose only, no personal details.
-                 Optional.
+                 Give it for every analysis run.
 
     Returns:
         GalaxyResult with:
@@ -2774,7 +2774,7 @@ def run_tool(
     - Check job status: get_job_details(output_dataset_id)
     - A failed job's logs: get_job_logs(job_id)
     - View outputs: get_history_contents(history_id)
-    - Download results: download_dataset(output_id)
+    - Download results: download_dataset(output_id, file_path=...)
 
     ERROR HANDLING:
     - "Tool not found": Verify tool_id with search_tools_by_name()
@@ -4698,14 +4698,16 @@ def download_dataset(
     require_ok_state: bool = True,
 ) -> GalaxyResult:
     """
-    Download a dataset from Galaxy to the local filesystem or memory
+    Download a dataset from Galaxy to the local filesystem
+
+    Without file_path the content is fetched and discarded, and the result describes the dataset
+    only. To read the start of a text dataset, use get_dataset_details.
 
     Args:
         dataset_id: Galaxy dataset ID - a hexadecimal hash string identifying the dataset
                    (a 16-character hex string)
         file_path: Local filesystem path where to save the downloaded file
                   (e.g., '/path/to/data.txt', requires write access to filesystem)
-                  If not provided, downloads to memory instead
         use_default_filename: Deprecated - use file_path for specific locations
                              (default: True, ignored when file_path not provided)
         require_ok_state: Only allow download if dataset processing state is 'ok'
@@ -4713,20 +4715,16 @@ def download_dataset(
 
     Returns:
         GalaxyResult with download information in data field:
-        - file_path: Path where file was saved (None if downloaded to memory)
+        - file_path: Path where file was saved (None without file_path)
         - suggested_filename: Recommended filename based on dataset name
         - content_available: Whether content was successfully downloaded
         - file_size: Size of downloaded content in bytes
         - dataset_info: Dataset metadata (name, extension, state, genome build)
-
-    IMPORTANT FOR LLMs: If you don't have filesystem write access (common in sandboxed
-    environments), omit the file_path parameter to download content to memory. Only
-    specify file_path if you can actually write files to the local filesystem.
     """
     if file_path:
         require_local_files(
             "download_dataset(file_path=...)",
-            "Omit file_path to receive the content in the response instead.",
+            "Use get_dataset_details to read the start of a text dataset.",
         )
     state = ensure_connected()
     gi: GalaxyInstance = state["gi"]
@@ -4764,7 +4762,8 @@ def download_dataset(
                 "content_available": True,
                 "file_size": file_size,  # Keep consistent with existing API
                 "note": (
-                    "Content downloaded to memory. Use file_path parameter to save to a location."
+                    "The content is not in this result; use get_dataset_details to read "
+                    "the start of a text dataset."
                     if not file_path
                     else "File saved to specified path."
                 ),
@@ -6756,7 +6755,9 @@ def delete_user_tool(uuid: str) -> GalaxyResult:
 
 
 @mcp.tool(tags={"tools", "write", "extended"})
-def run_user_tool(history_id: str, tool_uuid: str, inputs: dict[str, Any]) -> GalaxyResult:
+def run_user_tool(
+    history_id: str, tool_uuid: str, inputs: dict[str, Any], purpose: str | None = None
+) -> GalaxyResult:
     """Run a user-defined tool via the standard Galaxy tools API.
 
     Submits the UDT with POST /api/tools carrying the tool UUID. This
@@ -6773,6 +6774,9 @@ def run_user_tool(history_id: str, tool_uuid: str, inputs: dict[str, Any]) -> Ga
                 {"input_name": {"src": "hda", "id": "dataset_id"}}
                 Scalar parameters use direct values:
                 {"param_name": value}
+        purpose: Why this run is submitted, as briefly as makes it clear; one paragraph, at
+                 most 300 characters. Saved as the annotation of the outputs, as run_tool's
+                 is. No personal details. Give it for every analysis run.
 
     Returns:
         GalaxyResult with job info and output dataset IDs.
@@ -6792,6 +6796,7 @@ def run_user_tool(history_id: str, tool_uuid: str, inputs: dict[str, Any]) -> Ga
         ...     }
         ... )
     """
+    note = _purpose_note(purpose, ITEM_PURPOSE_MAX_CHARS)
     state = ensure_connected()
     gi: GalaxyInstance = state["gi"]
 
@@ -6824,12 +6829,15 @@ def run_user_tool(history_id: str, tool_uuid: str, inputs: dict[str, Any]) -> Ga
         result = gi.make_post_request(tools_url, payload=payload)
 
         unchecked_msg = f" (inputs not pre-checked: {unchecked})" if unchecked else ""
+        purpose_msg = (
+            "" if note is None else _purpose_clause(_save_run_purpose(gi, history_id, result, note))
+        )
         return GalaxyResult(
             data=result,
             success=True,
             message=(
                 f"Started user tool '{tool_id}' (UUID: {tool_uuid}) "
-                f"in history '{history_id}'{unchecked_msg}"
+                f"in history '{history_id}'{unchecked_msg}{purpose_msg}"
             ),
         )
     except ToolInputValidationError:

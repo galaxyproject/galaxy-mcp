@@ -105,6 +105,30 @@ describe("run_user_tool", () => {
     );
   });
 
+  it("saves a purpose on the outputs Galaxy reports", async () => {
+    const note = "AI assistant: Keep the rows that pass";
+    let put: [string, unknown, unknown] | undefined;
+    const client = mockClient({
+      GET: () => ({ data: { tool_id: "row_filter", representation: { version: "1.0" } }, response: { status: 200 } }),
+      POST: () => ({ data: { outputs: [{ id: "d1" }], jobs: [{ id: "j1" }] }, response: { status: 200 } }),
+      PUT: (path, init) => {
+        put = [path, init?.params?.query, init?.body];
+        return { data: [{ id: "d1", annotation: note }], response: { status: 200 } };
+      },
+    });
+    const out = await runWithEnvelope(
+      runUserToolOp as never,
+      { historyId: HISTORY_ID, toolUuid: TOOL_UUID, inputs: {}, purpose: "Keep the rows that pass" },
+      ctxWith(client),
+    );
+    expect(put).toEqual([
+      `/api/histories/${HISTORY_ID}/contents`,
+      { keys: "id,annotation" },
+      { items: [{ history_content_type: "dataset", id: "d1" }], annotation: note },
+    ]);
+    expect(out.message).toMatch(/\. Purpose saved on 1 output\(s\)\.$/);
+  });
+
   // A representation with no parameter list is not checkable, and the other server says so
   // in the success message rather than implying the inputs were vetted.
   it("says the inputs went unchecked when the representation carries no parameter list", async () => {

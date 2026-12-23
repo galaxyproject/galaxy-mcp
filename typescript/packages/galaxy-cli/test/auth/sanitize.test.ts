@@ -29,6 +29,18 @@ describe("sanitize", () => {
     expect(sanitize("a\nb\u001b[0m\r", { keepNewlines: true })).toBe("a\nb[0m");
   });
 
+  // For a tabular dataset `gxy api` shows on a terminal: its columns are tabs.
+  it("can keep tabs as well as newlines, and nothing else", () => {
+    expect(
+      sanitize("a\tb\nc\u001b[2J\r\u0007\u0008\u000b\u000c\u009b\u202e", {
+        keepNewlines: true,
+        keepTabs: true,
+      }),
+    ).toBe("a\tb\nc[2J");
+    // Tabs on their own are not kept: a one-line message has no use for them.
+    expect(sanitize("a\tb", { keepTabs: true })).toBe("ab");
+  });
+
   it.each([
     "\u061c",
     "\u200b",

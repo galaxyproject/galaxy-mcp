@@ -3815,6 +3815,37 @@ def user_tool_mutation_cases(add: AddCase) -> None:
         ),
         [lookup, route("/api/tools", submission, method="POST")],
     )
+    add(
+        "run_user_tool",
+        "with_purpose",
+        "the purpose saved as the annotation of the output",
+        {
+            "history_id": "h0000",
+            "tool_uuid": "61d15277-a911-45ef-aa66-5385146578cc",
+            "inputs": {"threshold": 5},
+            "purpose": "Keep the rows that pass",
+        },
+        lambda: run_user_tool_fn(
+            "h0000",
+            "61d15277-a911-45ef-aa66-5385146578cc",
+            {"threshold": 5},
+            purpose="Keep the rows that pass",
+        ),
+        [
+            lookup,
+            route("/api/tools", submission, method="POST"),
+            route(
+                "/api/histories/h0000/contents",
+                [{"id": "d0000010", "annotation": "AI assistant: Keep the rows that pass"}],
+                method="PUT",
+                query={"keys": "id,annotation"},
+                json_body={
+                    "items": [{"history_content_type": "dataset", "id": "d0000010"}],
+                    "annotation": "AI assistant: Keep the rows that pass",
+                },
+            ),
+        ],
+    )
 
 
 def run_tool_cases(add: AddCase) -> None:

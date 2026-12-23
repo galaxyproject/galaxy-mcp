@@ -158,7 +158,7 @@ HTTP transports come with a few guards:
   `GALAXY_MCP_ALLOWED_ORIGINS` is set.
 - **No server-filesystem access.** `upload_file` and `download_dataset(file_path=...)` take paths
   on the machine running the server, which is only what you want when that machine is yours.
-  They are disabled over HTTP; use `upload_file_from_url` and in-memory downloads instead. A
+  They are disabled over HTTP; use `upload_file_from_url` and `get_dataset_details` instead. A
   trusted single-user deployment can turn them back on with `GALAXY_MCP_ALLOW_LOCAL_FILES=1`.
   Never set that on a server other people can reach -- it lets every caller read and write
   whatever the server process can.
@@ -321,7 +321,7 @@ the same Galaxy tools API as a catalog tool.
 - `get_user_tool`: One tool by UUID, with its full representation, without paging the list for it
 - `create_user_tool`: Create one from a tool representation
 - `delete_user_tool`: Deactivate one, so it stops loading into the toolbox
-- `run_user_tool`: Run one in a history
+- `run_user_tool`: Run one in a history; `purpose` as for `run_tool`
 
 ### Workflows and invocations
 

@@ -116,6 +116,20 @@ export type VersionMode = "ok" | "redirect" | "html";
 export type MetadataMode =
   "ok" | "not-found" | "not-json" | "malformed" | "wrong-issuer" | "unavailable";
 
+/**
+ * What a route added with `setRoute` answers. `body` is sent as it is (a string as UTF-8), with
+ * `content-type: application/json` unless `headers` names another. `hang` never answers, and
+ * `truncate` sends the headers and the first half of the body, promising all of it, then drops the
+ * connection, as a Galaxy that dies mid-download does.
+ */
+export interface RouteAnswer {
+  status?: number;
+  body?: string | Uint8Array;
+  headers?: Record<string, string>;
+  hang?: boolean;
+  truncate?: boolean;
+}
+
 export interface FakeGalaxy {
   /** `http://127.0.0.1:<port><pathPrefix>`: the Galaxy base URL and the issuer. */
   readonly baseUrl: string;
@@ -146,6 +160,8 @@ export interface FakeGalaxy {
   setMetadataMode(mode: MetadataMode): void;
   /** What `/api/version` answers: the version (default), a 302 to another origin, or an HTML page. */
   setVersionMode(mode: VersionMode): void;
+  /** Make `/api/version` answer this instead, as a proxy does for a Galaxy that is down. */
+  setVersionOverride(r: { status: number; body: string; contentType?: string } | null): void;
   /** What `/api/users/current` says for an unknown key: 200 with the anonymous shape (default, observed), or 403 (a guess). */
   setInvalidKeyResponse(kind: "anonymous" | "forbidden"): void;
   /** Make the device authorization endpoint answer this response instead (e.g. malformed JSON). */
@@ -177,10 +193,20 @@ export interface FakeGalaxy {
   ): void;
   /** Merge these fields over the discovery metadata (e.g. an endpoint on another origin). */
   setMetadataOverrides(fields: Record<string, unknown> | null): void;
-  /** Make `/api/users/current` answer this status with an empty JSON body; `null` restores it. */
-  setUsersCurrentStatus(status: number | null): void;
+  /** Make `/api/users/current` answer this status with `body` (default `{}`); `null` restores it. */
+  setUsersCurrentStatus(status: number | null, body?: unknown): void;
   /** Make `/api/users/current` never answer, so a test can cancel a login while its whoami is out. */
   hangUsersCurrent(on: boolean): void;
+  /**
+   * Answer `method` requests for `path` (under the path prefix, query ignored) with `answer`, or
+   * with what `answer` returns for the request as recorded; `null` removes the route. For `gxy api`,
+   * which can call any route. Checked after `setRedirect` and before every built-in route.
+   */
+  setRoute(
+    method: string,
+    path: string,
+    answer: RouteAnswer | ((req: RecordedRequest) => RouteAnswer) | null,
+  ): void;
   /** Issue a token as a finished device login would, without running the flow. */
   issueToken(options?: Approval): string;
   /** Tokens issued so far, in order, revoked or not. */
@@ -223,10 +249,12 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
   let metadataMode: MetadataMode = "ok";
   let versionMode: VersionMode = "ok";
   let invalidKey: "anonymous" | "forbidden" = "anonymous";
+  let versionOverride: { status: number; body: string; contentType?: string } | null = null;
   let deviceOverride: { status: number; body: string; contentType?: string } | null = null;
   let tokenOverride: { status: number; body: string; contentType?: string } | null = null;
   let slowDowns = 0;
   const redirects = new Map<string, { location: string; status: number }>();
+  const routes = new Map<string, RouteAnswer | ((req: RecordedRequest) => RouteAnswer)>();
 
   const requests: RecordedRequest[] = [];
   const devices = new Map<string, DeviceEntry>(); // by user code
@@ -257,6 +285,7 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
   let tokenFault: Parameters<FakeGalaxy["failTokenPolls"]>[1] = { reset: true };
   let metadataOverrides: Record<string, unknown> = {};
   let usersCurrentStatus: number | null = null;
+  let usersCurrentBody: unknown = {};
   let usersCurrentHang = false;
 
   const metadata = () => ({
@@ -297,13 +326,14 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
     if ((req.headers["content-type"] ?? "").includes("application/x-www-form-urlencoded")) {
       for (const [k, v] of new URLSearchParams(body)) form[k] = v;
     }
-    requests.push({
+    const recorded: RecordedRequest = {
       method: req.method ?? "GET",
       url: req.url ?? "",
       headers: { ...req.headers },
       body,
       form,
-    });
+    };
+    requests.push(recorded);
 
     const path = new URL(req.url ?? "/", "http://x").pathname;
     const method = req.method ?? "GET";
@@ -313,6 +343,25 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
         res.writeHead(r.status, { location: r.location });
         return void res.end();
       }
+    }
+
+    const route = routes.get(`${method} ${path}`);
+    if (route) {
+      const a = typeof route === "function" ? route(recorded) : route;
+      if (a.hang) return;
+      const bytes = Buffer.from(a.body ?? "");
+      res.writeHead(a.status ?? 200, {
+        "content-type": "application/json",
+        "content-length": String(bytes.length),
+        ...a.headers,
+      });
+      if (a.truncate) {
+        res.write(bytes.subarray(0, Math.floor(bytes.length / 2)));
+        // Flushed first, so the client has the half before the connection goes.
+        setTimeout(() => req.socket.destroy(), 20);
+        return;
+      }
+      return void res.end(bytes);
     }
 
     if (method === "GET" && path === `/.well-known/oauth-authorization-server${prefix}`) {
@@ -469,6 +518,10 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
     }
 
     if (method === "GET" && local === "/api/version") {
+      if (versionOverride) {
+        raw(res, versionOverride);
+        return;
+      }
       if (versionMode === "redirect")
         return void (
           res.writeHead(302, { location: "https://elsewhere.example/api/version" }),
@@ -485,7 +538,7 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
     if (method === "GET" && local === "/api/users/current") {
       if (usersCurrentHang) return;
       if (usersCurrentStatus !== null) {
-        json(res, usersCurrentStatus, {});
+        json(res, usersCurrentStatus, usersCurrentBody);
         return;
       }
       const key = req.headers["x-api-key"];
@@ -553,6 +606,7 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
     setRevocationEndpoint: (on) => void (revocation = on),
     setMetadataMode: (m) => void (metadataMode = m),
     setVersionMode: (m) => void (versionMode = m),
+    setVersionOverride: (r) => void (versionOverride = r),
     setInvalidKeyResponse: (k) => void (invalidKey = k),
     setDeviceAuthorizationOverride: (r) => void (deviceOverride = r),
     setTokenOverride: (r) => void (tokenOverride = r),
@@ -561,8 +615,16 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
       tokenFault = fault;
     },
     setMetadataOverrides: (f) => void (metadataOverrides = f ?? {}),
-    setUsersCurrentStatus: (c) => void (usersCurrentStatus = c),
+    setUsersCurrentStatus(c, body = {}) {
+      usersCurrentStatus = c;
+      usersCurrentBody = body;
+    },
     hangUsersCurrent: (on) => void (usersCurrentHang = on),
+    setRoute(method, path, answer) {
+      const key = `${method.toUpperCase()} ${prefix}${path}`;
+      if (answer === null) routes.delete(key);
+      else routes.set(key, answer);
+    },
     setRedirect(suffix, location, status = 302) {
       if (location === null) redirects.delete(suffix);
       else redirects.set(suffix, { location, status });
