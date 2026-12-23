@@ -78,8 +78,21 @@ const index = readJson<{ cases: CaseEntry[] }>("index.json");
 /** Tools only the MCP server serves, so the CLI has no command to replay them through. */
 const MCP_ONLY = new Set(["get_galaxy_connections"]);
 const replayable = index.cases.filter((c) => c.outcome === "success" && !MCP_ONLY.has(c.tool));
-/** An empty list has no spelling on a command line: a list flag needs at least one value. */
-const spellable = (c: CaseEntry) => !Object.values(c.input).some((v) => Array.isArray(v) && v.length === 0);
+/** The op's own name for a parameter the wire spells in snake_case. */
+const wireName = (key: string): string => key.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`);
+
+/**
+ * A repeatable list flag needs at least one value, so an empty list given to one has no
+ * spelling on a command line (update_purpose's `dataset_ids: []`); the MCP replay covers
+ * those cases. An empty list for a JSON flag is spelled `'[]'` and stays in.
+ */
+const spellable = (c: CaseEntry): boolean => {
+  const op = allOperations.find((o) => o.name === c.tool);
+  return !Object.entries(op?.input ?? {}).some(([key, schema]) => {
+    const value = c.input[wireName(key)];
+    return Array.isArray(value) && value.length === 0 && classifyField(schema as never) === "array";
+  });
+};
 const failures = index.cases.filter((c) => c.outcome === "failure" && spellable(c));
 
 /** The canned replies, matched the way the generator registered them. */
@@ -156,9 +169,6 @@ async function sentJson(input: unknown, init?: { body?: unknown }): Promise<Reco
     return undefined;
   }
 }
-
-/** The op's own name for a parameter the wire spells in snake_case. */
-const wireName = (key: string): string => key.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`);
 
 /**
  * The command line that makes this call.
