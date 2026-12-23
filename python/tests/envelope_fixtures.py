@@ -4818,13 +4818,11 @@ def client_upload_cases(add: AddCase) -> None:
     )
 
 
-def upload_held(received: str) -> dict[str, Any]:
-    return route(
-        f"{UPLOADS}{UPLOAD}",
-        None,
-        method="HEAD",
-        headers={"Upload-Offset": received, "Upload-Length": "12"},
-    )
+def upload_held(received: str, size: str | None = "12") -> dict[str, Any]:
+    headers = {"Upload-Offset": received}
+    if size is not None:
+        headers["Upload-Length"] = size
+    return route(f"{UPLOADS}{UPLOAD}", None, method="HEAD", headers=headers)
 
 
 def client_upload_failure_cases(add: AddFailure) -> None:
@@ -4841,6 +4839,34 @@ def client_upload_failure_cases(add: AddFailure) -> None:
         "Galaxy has only part of the file, so nothing is created",
         FINISH_UPLOAD,
         [upload_held("5")],
+    )
+    add(
+        "finish_file_upload",
+        "size_not_said",
+        "Galaxy's answer leaves out the upload's size, so nothing is created",
+        FINISH_UPLOAD,
+        [upload_held("12", None)],
+    )
+    add(
+        "finish_file_upload",
+        "byte_counts_empty",
+        "Galaxy's answer gives both byte counts empty, which is not a whole upload",
+        FINISH_UPLOAD,
+        [upload_held("", "")],
+    )
+    add(
+        "finish_file_upload",
+        "session_id_with_a_query",
+        "an id with a query is not an upload's, so nothing is sent",
+        {**FINISH_UPLOAD, "session_id": f"{UPLOAD}?part=1"},
+        [],
+    )
+    add(
+        "finish_file_upload",
+        "session_id_with_a_path",
+        "an id that climbs out of the upload route is not an upload's, so nothing is sent",
+        {**FINISH_UPLOAD, "session_id": "../../version"},
+        [],
     )
     add(
         "finish_file_upload",
