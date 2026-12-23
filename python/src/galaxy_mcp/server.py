@@ -4641,7 +4641,8 @@ def download_dataset(
                 "content_available": True,
                 "file_size": file_size,  # Keep consistent with existing API
                 "note": (
-                    "The content is not in this result."
+                    "The content is not in this result; use get_dataset_details to read "
+                    "the start of a text dataset."
                     if not file_path
                     else "File saved to specified path."
                 ),
