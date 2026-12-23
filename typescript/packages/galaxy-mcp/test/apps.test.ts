@@ -103,8 +103,8 @@ describe("MCP Apps cards", () => {
     const client = await connect(true);
     for (const card of [historiesCard, historyCard, datasetsCard]) {
       const { contents: served } = await client.readResource({ uri: card.uri });
-      // Each page names the Galaxy this server is over.
-      expect(served).toEqual([expect.objectContaining({ uri: card.uri, mimeType: "text/html;profile=mcp-app", text: cardPage(card, "galaxy.invalid") })]);
+      // Each page names the Galaxy this server is over, and links to it at the address it shows.
+      expect(served).toEqual([expect.objectContaining({ uri: card.uri, mimeType: "text/html;profile=mcp-app", text: cardPage(card, "galaxy.invalid", "http://galaxy.invalid/") })]);
     }
   });
 
@@ -188,6 +188,55 @@ describe("the datasets card", () => {
     expect(card.root.text).toContain("Not available in this history");
     expect(card.root.text).toContain("You do not have access to this dataset");
     expect(card.button("Show more")).toBeUndefined();
+  });
+});
+
+describe("an opened dataset's page in Galaxy", () => {
+  const opened = async (page: string, openLinks: boolean) => {
+    const card = runCard(page);
+    await card.deliver({ id: card.sent[0]!.id, result: { hostCapabilities: { serverTools: {}, ...(openLinks && { openLinks: {} }) } } });
+    await card.open({ history_id: "h1" }, { history_id: "h1", contents }, null);
+    await card.root.all((n) => n.tag === "button" && n.className === "row")[0]!.listeners.click!();
+    return card;
+  };
+
+  it("opens where the host opens links, at the Galaxy's shown address", async () => {
+    const card = await opened(cardPage(historyCard, "galaxy.example", "https://galaxy.example/sub/"), true);
+    await card.click("Open in Galaxy");
+    expect(card.sent.at(-1)).toMatchObject({ method: "ui/open-link", params: { url: "https://galaxy.example/sub/datasets/d1/preview" } });
+    // A host that will not open it changes nothing in the card.
+    await card.deliver({ id: card.sent.at(-1)!.id, error: { message: "The user declined" } });
+    expect(card.root.text).not.toContain("declined");
+
+    expect((await opened(cardPage(historyCard, "galaxy.example", "https://galaxy.example/"), false)).button("Open in Galaxy")).toBeUndefined();
+    expect((await opened(cardPage(historyCard, "galaxy.example"), true)).button("Open in Galaxy")).toBeUndefined();
+  });
+
+  it("is on the Galaxy the card's result came from, and not offered for one with no address shown", async () => {
+    const page = cardPage(historyCard, { us: "usegalaxy.org", eu: "usegalaxy.eu" }, { eu: "https://usegalaxy.eu/" });
+    for (const [server, url] of [["eu", "https://usegalaxy.eu/datasets/d1/preview"], ["us", undefined]] as const) {
+      const card = runCard(page);
+      await card.deliver({ id: card.sent[0]!.id, result: { hostCapabilities: { serverTools: {}, openLinks: {} } } });
+      await card.deliver({ method: "ui/notifications/tool-input", params: { arguments: { history_id: "h1" } } });
+      const answer = { success: true, data: { history_id: "h1", contents }, pagination: null, server };
+      await card.deliver({ method: "ui/notifications/tool-result", params: { content: [{ type: "text", text: JSON.stringify(answer) }] } });
+      await card.root.all((n) => n.tag === "button" && n.className === "row")[0]!.listeners.click!();
+      if (url === undefined) expect(card.button("Open in Galaxy")).toBeUndefined();
+      else {
+        await card.click("Open in Galaxy");
+        expect(card.sent.at(-1)!.params).toEqual({ url });
+      }
+    }
+  });
+
+  it("gets each Galaxy's shown address from the server, and none for one it does not show", async () => {
+    const at = (baseUrl: string) => createGalaxyContext({ baseUrl, apiKey: "k" });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await buildServer({ us: at("https://usegalaxy.org"), odd: at("not a url") }, { apps: true }).connect(serverSide);
+    const client = new Client({ name: "apps-test", version: "0" });
+    await client.connect(clientSide);
+    const { contents: served } = await client.readResource({ uri: HISTORY_CARD_URI });
+    expect((served[0] as { text: string }).text).toContain('const ADDRESSES = {"us":"https://usegalaxy.org/"};');
   });
 });
 

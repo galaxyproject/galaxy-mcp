@@ -10,7 +10,7 @@
  *
  * Protocol: https://github.com/modelcontextprotocol/ext-apps (`ui/initialize`,
  * `ui/notifications/tool-input` and `tool-result`, `tools/call`, `ui/request-display-mode`,
- * `ui/resource-teardown`, `ui/notifications/size-changed`).
+ * `ui/open-link`, `ui/resource-teardown`, `ui/notifications/size-changed`).
  */
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
@@ -37,7 +37,8 @@ export interface CardSpec {
    * `number` is the item's place in its history, shown before the name. `kind` is a few letters for
    * the tile that leads the row; rows without one have no tile. `meta` goes under the name; `state`,
    * Galaxy's own word for it, and `side` go at the row's end. Rows without `detail` cannot be
-   * opened. `content` is the arguments for the card's content read, for a row that has some.
+   * opened. `content` is the arguments for the card's content read, for a row that has some, and
+   * `page` the path of the item's own page under the Galaxy's address.
    */
   row: string;
   /**
@@ -68,10 +69,11 @@ export function galaxyLabel(baseUrl: string | undefined): string | undefined {
 }
 
 /**
- * The page for one card. `galaxy` names the Galaxy it shows, under its title. With several
- * Galaxies it is a label for each server name, and the card shows the one its result came from.
+ * The page for one card. `galaxy` names the Galaxy it shows, under its title, and `address` is
+ * that Galaxy's address, which an opened row's page is under. With several Galaxies each is
+ * given for each server name, and the card uses the one its result came from.
  */
-export function cardPage(card: CardSpec, galaxy?: string | Record<string, string>): string {
+export function cardPage(card: CardSpec, galaxy?: string | Record<string, string>, address?: string | Record<string, string>): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -169,6 +171,8 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   const TITLE = ${JSON.stringify(card.title)};
   const GALAXY = ${JSON.stringify(typeof galaxy === "string" ? galaxy : null)};
   const ORIGINS = ${JSON.stringify(typeof galaxy === "object" ? galaxy : {})};
+  const ADDRESS = ${JSON.stringify(typeof address === "string" ? address : null)};
+  const ADDRESSES = ${JSON.stringify(typeof address === "object" ? address : {})};
   const EMPTY = ${JSON.stringify(card.empty)};
   const CONTENT_TOOL = ${JSON.stringify(card.content?.tool ?? null)};
   const OPEN_SINGLE = ${JSON.stringify(card.openSingle === true)};
@@ -179,6 +183,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   const pending = new Map();
   let nextId = 1;
   let canCallTools = false;
+  let canOpenLinks = false;
   let displayModes = [];
   let displayMode = "inline";
   // What the card holds and shows. Showing fewer rows never forgets rows or moves the cursor.
@@ -193,6 +198,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   let loading = false;
   let failure = null;
   let origin = GALAXY;
+  let galaxyAddress = ADDRESS;
 
   function post(message) {
     window.parent.postMessage(message, "*");
@@ -325,6 +331,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     kept.server = answer.server;
     opening = { ...opening, server: answer.server };
     origin = ORIGINS[answer.server] ?? answer.server;
+    galaxyAddress = ADDRESSES[answer.server] ?? null;
     return answer;
   }
 
@@ -495,11 +502,21 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     const item = view.items[opened];
     const row = rowOf(item);
     return [
-      el("div", { className: "actions" }, el("button", { type: "button", className: "link", onclick: () => { closeRow(); render(); } }, "Back")),
+      el("div", { className: "actions" },
+        el("button", { type: "button", className: "link", onclick: () => { closeRow(); render(); } }, "Back"),
+        row.page && galaxyAddress && canOpenLinks
+          ? el("button", { type: "button", className: "link", onclick: () => openLink(galaxyAddress + row.page) }, "Open in Galaxy")
+          : null,
+      ),
       el("b", { className: "opened" }, numbered(row), row.name),
       el("dl", {}, ...row.detail.filter(([, value]) => value !== "" && value !== undefined && value !== null).flatMap(([label, value]) => [el("dt", {}, label), el("dd", {}, String(value))])),
       ...contentOf(item),
     ];
+  }
+
+  function openLink(url) {
+    // The host may ask the user first; when they say no there is nothing to undo.
+    request("ui/open-link", { url }).catch(() => {});
   }
 
   function contentOf(item) {
@@ -594,6 +611,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     protocolVersion: "2026-01-26",
   }).then((result) => {
     canCallTools = Boolean(result?.hostCapabilities?.serverTools);
+    canOpenLinks = Boolean(result?.hostCapabilities?.openLinks);
     applyHost(result?.hostContext);
     render();
     post({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} });
@@ -612,8 +630,14 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
 }
 
 /** Serve a card's page. A tool shows it by naming its URI in `_meta.ui.resourceUri`. */
-export function registerCard(server: McpServer, name: string, card: CardSpec, galaxy?: string | Record<string, string>): void {
-  const html = cardPage(card, galaxy);
+export function registerCard(
+  server: McpServer,
+  name: string,
+  card: CardSpec,
+  galaxy?: string | Record<string, string>,
+  address?: string | Record<string, string>,
+): void {
+  const html = cardPage(card, galaxy, address);
   const meta = { ui: { prefersBorder: false } };
   server.registerResource(name, card.uri, { title: card.title, mimeType: MIME_TYPE, _meta: meta }, (uri) => ({
     contents: [{ uri: uri.href, mimeType: MIME_TYPE, text: html, _meta: meta }],

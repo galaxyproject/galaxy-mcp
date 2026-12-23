@@ -21,6 +21,9 @@ const datasetDetail = `[
   ["Deleted", item.deleted ? "yes" : ""], ["Hidden", item.visible === false ? "yes" : ""], ["ID", item.id],
 ]`;
 
+// Its own page in Galaxy, with its content and every detail.
+const datasetPage = `"datasets/" + encodeURIComponent(item.id) + "/preview"`;
+
 /**
  * How many lines of a dataset an opened row asks for: a glimpse, which keeps the reply small.
  * Reading more is the assistant's job, which can quote lines or tabulate them in the chat.
@@ -118,6 +121,7 @@ export const historyCard: CardSpec = {
         state: item.state,
         detail: ${datasetDetail},
         content: ${datasetContent},
+        page: ${datasetPage},
       }`,
   content: readDataset,
   empty: "Nothing in this history matches.",
@@ -145,7 +149,7 @@ export const datasetsCard: CardSpec = {
     // A dash where the datatype would be, so these rows line up with the ones Galaxy returned.
     if (entry.status === "unavailable") return { name, number: item.hid, kind: "\\u2013", meta: ["Not available in this history"], state: "" };
     if (entry.status === "inaccessible") return { name, number: item.hid, kind: "\\u2013", meta: ["You do not have access to this dataset"], state: "" };
-    return { name: name + (item.name_truncated ? "\\u2026" : ""), number: item.hid, kind: kindOf(item.extension), meta: [item.extension, bytes(item.file_size)], state: item.state, detail: ${datasetDetail}, content: ${datasetContent} };
+    return { name: name + (item.name_truncated ? "\\u2026" : ""), number: item.hid, kind: kindOf(item.extension), meta: [item.extension, bytes(item.file_size)], state: item.state, detail: ${datasetDetail}, content: ${datasetContent}, page: ${datasetPage} };
   }`,
   content: readDataset,
   openSingle: true,

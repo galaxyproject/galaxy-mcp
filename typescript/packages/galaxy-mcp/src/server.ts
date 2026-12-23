@@ -354,14 +354,19 @@ export function buildServer(
     const origin = galaxies.named
       ? Object.fromEntries([...labels].map(([name, label]) => [name, shared(label) ? `${name} \u00b7 ${label}` : label]))
       : labelOf(galaxies.names[0]!);
+    // And links to it, at the address get_galaxy_connections shows; to none where that shows none.
+    const addressOf = (name: string) => shownUrl(galaxies.contexts.get(name)!.baseUrl) ?? undefined;
+    const address = galaxies.named
+      ? Object.fromEntries(galaxies.names.flatMap((name) => (addressOf(name) ? [[name, addressOf(name)!]] : [])))
+      : addressOf(galaxies.names[0]!);
     for (const { name, operation, card, guidance, also } of readCards) {
       if (hidden.has(name)) continue;
-      registerCard(server, name, servedCard(card, hidden), origin);
+      registerCard(server, name, servedCard(card, hidden), origin, address);
       const op = allOperations.find((candidate) => candidate.name === operation)!;
       register(name, op, { guidance, _meta: { ui: { resourceUri: card.uri } }, ...(also && { also }) });
     }
     if (!hidden.has("show_datasets")) {
-      registerCard(server, "show_datasets", servedCard(datasetsCard, hidden), origin);
+      registerCard(server, "show_datasets", servedCard(datasetsCard, hidden), origin, address);
       const shownShape = { ...showDatasetsShape, ...serverParam };
       shapes.set("show_datasets", shownShape);
       server.registerTool(
