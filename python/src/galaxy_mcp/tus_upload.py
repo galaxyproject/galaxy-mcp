@@ -102,6 +102,26 @@ class _NoRedirectTusRequest(TusRequest):
             raise TusUploadFailed(error) from error
 
 
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def upload_route(galaxy_url: str) -> tuple[str, str]:
+    """A Galaxy's origin and the path its uploads live under, with a trailing slash.
+
+    Read off the URL requests would send, so uploads go where every other Galaxy call goes, and
+    spelled as the TypeScript server spells it. contract/upload-route.json lists the cases.
+    """
+    prepared = requests.PreparedRequest()
+    prepared.prepare_url(f"{galaxy_url.rstrip('/')}{UPLOAD_ROUTE}/", None)
+    sent = urlsplit(str(prepared.url))
+    host = sent.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    if sent.port not in (None, _DEFAULT_PORTS.get(sent.scheme)):
+        host = f"{host}:{sent.port}"
+    return f"{sent.scheme}://{host}", sent.path
+
+
 class GalaxyTusUploader(Uploader):
     """tusclient's Uploader with every request kept on the configured Galaxy.
 
@@ -110,9 +130,7 @@ class GalaxyTusUploader(Uploader):
     """
 
     def __init__(self, *args: Any, galaxy_url: str, **kwargs: Any) -> None:
-        base = urlsplit(galaxy_url)
-        self._origin = urlunsplit((base.scheme, base.netloc, "", "", ""))
-        self._prefix = f"{base.path.rstrip('/')}{UPLOAD_ROUTE}/"
+        self._origin, self._prefix = upload_route(galaxy_url)
         super().__init__(*args, **kwargs)
 
     def _refuse(self, where: str) -> TusRefusedError:
