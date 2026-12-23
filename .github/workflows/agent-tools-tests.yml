@@ -71,9 +71,10 @@ jobs:
         run: pnpm format:check
 
       # The completion tests run the generated scripts in real shells and skip a shell that
-      # is not installed. ubuntu-latest has bash and pwsh, but not zsh or fish.
-      - name: Install zsh and fish
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh fish
+      # is not installed. ubuntu-latest has bash and pwsh, but not zsh or fish. nginx is for
+      # galaxy-cli's nginx.test.ts, which skips without it.
+      - name: Install zsh, fish and nginx
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh fish nginx
 
       - name: Test
         run: pnpm -r test
@@ -91,6 +92,46 @@ jobs:
       - name: Parity report
         if: ${{ !cancelled() }}
         run: pnpm --silent parity:report:print >> "$GITHUB_STEP_SUMMARY"
+
+  # The tests and the build on Windows, where paths, consoles, shells and file modes differ. Lint,
+  # format, the boundary lint and the parity report read the source and say the same on any OS, so
+  # they run once, above. git checks out CRLF line ends here, which Prettier would object to.
+  # bash is Git Bash's; zsh and fish are not installed, so their completion tests skip.
+  windows:
+    name: windows (Node ${{ matrix.node }})
+    runs-on: windows-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22.19.0", "26"]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: typescript/package.json
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+          cache-dependency-path: typescript/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        run: pnpm -r typecheck
+
+      - name: Test
+        run: pnpm -r test
+
+      - name: Build
+        run: pnpm -r build
 
   # gxy against each system's real credential store: Secret Service (gnome-keyring), Credential
   # Manager and Keychain. Every other test fakes the keyring or turns it off. One Node version:

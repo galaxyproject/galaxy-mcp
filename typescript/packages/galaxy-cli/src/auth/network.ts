@@ -52,6 +52,30 @@ export function describeNetworkError(err: Error, target: string): string {
   return `Could not reach ${target}: ${detail}.`;
 }
 
+/** Long enough for a maintenance notice, short enough not to push our own words off the screen. */
+const SERVER_MESSAGE_MAX = 500;
+
+/**
+ * What a failed answer says for itself, as `The server said: …`: the `err_msg` of Galaxy's error
+ * body, which a proxy's maintenance page can send too. `body` is the parsed JSON; anything else (an
+ * HTML page, no `err_msg`, one that is not a string or has nothing to print) is undefined.
+ *
+ * The server may not be a Galaxy at all, so its text is put on one line, cleaned and capped. Callers
+ * put it last in their message, or on a line of its own, so that where it ends is never in doubt.
+ */
+export function serverSaid(body: unknown): string | undefined {
+  const message = (body as { err_msg?: unknown } | null | undefined)?.err_msg;
+  if (typeof message !== "string") return undefined;
+  // Cut roughly first, so a message of megabytes is not cleaned whole.
+  const start = message.slice(0, 4 * SERVER_MESSAGE_MAX);
+  const text = sanitize(start.replace(/\s+/g, " ")).trim();
+  if (!text) return undefined;
+  if (text.length <= SERVER_MESSAGE_MAX) return `The server said: ${text}`;
+  // Without the first half of a character that the cut split.
+  const shown = text.slice(0, SERVER_MESSAGE_MAX).replace(/[\ud800-\udbff]$/, "");
+  return `The server said: ${shown}...`;
+}
+
 const answered = new WeakMap<AuthError, number | undefined>();
 
 /**
