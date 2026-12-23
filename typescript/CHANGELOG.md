@@ -6,6 +6,19 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### galaxy-mcp cards show an opened dataset
+
+Opening a dataset in the `show_history` or `show_datasets` card now reads it with
+`get_dataset_details`, where the host relays tool calls, and shows what Galaxy previews under its
+details. An HTML report becomes a static copy: its text, headings, lists, tables and the images it
+carries as `data:` URLs, without its scripts, styles, links, forms, outside images or attributes.
+Other text shows its first 20 lines. `show_datasets` given one id opens on that dataset. An opened
+dataset offers Open in Galaxy, for its page in Galaxy, where the host opens links and
+`get_galaxy_connections` shows the Galaxy's address. With the cards on, `get_dataset_details` is
+callable by the cards as well as the model; hiding it is still allowed, and an opened dataset then
+shows its details alone. With the cards off nothing changes. `pnpm cards:preview` has datasets to
+open.
+
 ### `gxy api` reads any Galaxy API path with your login
 
 `gxy api <path>` (also `galaxy-cli api`) makes one GET request to the Galaxy API and prints the body
@@ -107,7 +120,7 @@ The tools carry the Python server's tags, and `GALAXY_MCP_INCLUDE_TAGS` and
 `GALAXY_MCP_EXCLUDE_TAGS` filter them as they do there. `GALAXY_MCP_EXCLUDE_TOOLS`, new on both
 servers, hides tools by name. `buildServer` takes the same filters as `includeTags`, `excludeTags`
 and `excludeTools`. A hidden tool is not registered. A name no tool has stops the server at
-startup, and so, with the cards on, does hiding a tool a shown card calls.
+startup, and so, with the cards on, does hiding a tool a shown card pages through.
 
 ### `get_invocations`: `failing` while a failed invocation's jobs still run, `cancelled` for deleted jobs
 
@@ -349,7 +362,7 @@ it was opened with.
 That is a helper, not an operation, so it adds no tool. Cards are off by default, so the tool
 list and the parity report are unchanged unless they are turned on. With them on, a card's frame
 is declared to call only the reads it pages through (`get_histories`, `get_history_contents`,
-`show_datasets`); every other tool is advertised with `_meta.ui.visibility: ["model"]`, which
+`show_datasets`) and `get_dataset_details`; every other tool is advertised with `_meta.ui.visibility: ["model"]`, which
 hosts that honour it enforce.
 
 ### `extract_workflow_from_history`: the tools already run, as a workflow
