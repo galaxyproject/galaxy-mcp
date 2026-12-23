@@ -4926,7 +4926,7 @@ def finish_file_upload(history_id: str, session_id: str, file_name: str) -> Gala
         gone="Galaxy does not have this upload, or it expired. Start again with start_file_upload.",
     )
     received, size = answer.get("upload-offset"), answer.get("upload-length")
-    if received is None or size is None:
+    if not all(re.fullmatch("[0-9]+", value or "") for value in (received, size)):
         raise ValueError(
             "Galaxy did not say how many bytes of the upload it has, so nothing was added. "
             "Try finish_file_upload again."

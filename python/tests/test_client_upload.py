@@ -91,6 +91,8 @@ def test_finish_adds_a_whole_upload_to_the_history():
         (200, {"Upload-Offset": "5", "Upload-Length": "12"}, "Galaxy has 5 of 12 bytes"),
         (200, {}, "did not say how many bytes"),
         (200, {"Upload-Length": "12"}, "did not say how many bytes"),
+        (200, {"Upload-Offset": "", "Upload-Length": ""}, "did not say how many bytes"),
+        (200, {"Upload-Offset": "-1", "Upload-Length": "-1"}, "did not say how many bytes"),
         (404, {}, "Start again with start_file_upload"),
         (410, {}, "Start again with start_file_upload"),
         (503, {}, "Finish file upload failed"),
