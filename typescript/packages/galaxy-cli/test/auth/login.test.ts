@@ -742,6 +742,48 @@ describe("login when discovery fails with a network error", () => {
     expect(h.server.startedWith).toEqual([]);
   });
 
+  // The metadata path is at the root of the origin and Galaxy may not be, so its 5xx alone does not
+  // say that Galaxy is down. `/api/version` does, and then a pasted key would fail the same way.
+  describe("and the version probe", () => {
+    const run = async (probeError: AuthError | undefined) => {
+      const h = harness();
+      h.knobs.discoverError = markAnswered(new AuthError("network", "metadata: 503."), 503);
+      h.knobs.probeError = probeError;
+      return { code: await loginCommand({ host: HOST_ARG }, h.deps), err: h.cap.err };
+    };
+
+    it("says Galaxy is down, and nothing of a key, when that is a 5xx too", async () => {
+      const { code, err } = await run(markAnswered(new AuthError("network", "It is down."), 503));
+      expect(code).toBe(69);
+      expect(err).toBe(`Logging in to ${HOST}…\n✗ It is down.\n`);
+    });
+
+    it.each([
+      ["succeeds", undefined],
+      ["finds no Galaxy", new AuthError("protocol", "not a Galaxy")],
+      ["gets no answer", new AuthError("network", "no route")],
+      ["is rate limited", markAnswered(new AuthError("network", "slow down"), 429)],
+    ])("keeps the metadata failure and its hint when that %s", async (_what, probeError) => {
+      const { code, err } = await run(probeError);
+      expect(code).toBe(69);
+      expect(err).toContain("✗ metadata: 503.");
+      expect(err).toContain(`paste an API key instead: ${hint}`);
+    });
+
+    it("is cancelled by Ctrl-C", async () => {
+      const h = harness();
+      const ac = new AbortController();
+      h.knobs.discoverError = markAnswered(new AuthError("network", "metadata: 503."), 503);
+      h.deps.probe = () => {
+        ac.abort();
+        return new Promise(() => {});
+      };
+      expect(await loginCommand({ host: HOST_ARG, signal: ac.signal }, h.deps)).toBe(130);
+      expect(h.cap.err).toContain("Cancelled.");
+      expect(h.cap.err).not.toContain("metadata: 503.");
+    });
+  });
+
   // A 429 is rate limiting, not a Galaxy without the feature: pasting a key would not help.
   it("adds no paste-a-key line for a 429, and no proxy hint", async () => {
     const h = harness({ env: PROXY });
