@@ -267,3 +267,12 @@ class TestUpdatePurpose:
             result = update_purpose_fn("h1", "RNA-seq of sample A")
         mock_galaxy_instance.make_put_request.assert_not_called()
         assert result.data == {"updated": [], "kept": ["h1"], "missing": []}
+
+    def test_an_empty_dataset_list_is_refused(self, mock_galaxy_instance):
+        with (
+            _connected(mock_galaxy_instance),
+            pytest.raises(ValueError, match="dataset_ids must name at least one dataset"),
+        ):
+            update_purpose_fn("h1", "RNA-seq of sample A", [])
+        mock_galaxy_instance.make_get_request.assert_not_called()
+        mock_galaxy_instance.make_put_request.assert_not_called()

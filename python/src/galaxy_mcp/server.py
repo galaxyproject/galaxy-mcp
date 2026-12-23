@@ -3182,7 +3182,10 @@ def update_purpose(
         GalaxyResult with the ids in data.updated, data.kept (the note was left) and
         data.missing (no such dataset in this history)
     """
-    named = list(dict.fromkeys(dataset_ids)) if dataset_ids else None
+    # An empty list is not "no list": it must not fall through to the history's note.
+    if dataset_ids is not None and not dataset_ids:
+        raise ValueError("dataset_ids must name at least one dataset. Nothing was sent to Galaxy.")
+    named = list(dict.fromkeys(dataset_ids)) if dataset_ids is not None else None
     note = _purpose_note(purpose, ITEM_PURPOSE_MAX_CHARS if named else HISTORY_PURPOSE_MAX_CHARS)
     if note is None:
         raise ValueError("purpose is empty. Nothing was sent to Galaxy.")
