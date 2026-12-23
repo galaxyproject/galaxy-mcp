@@ -12,6 +12,7 @@ import { runCard } from "./card-host";
 interface Contract {
   parameter: { name: string; description: string; description_with_default: string };
   names: { usable: string[]; unusable: string[] };
+  sentences: { not_connected: string };
   urls: { cases: { given: string; shown: string | null }[] };
   tools: { use: Record<string, "read" | "write" | "none"> };
   cases: {
@@ -120,8 +121,10 @@ describe("a server over several Galaxies", () => {
     const seen: string[] = [];
     const one = await connect(galaxy("us", seen));
     const named = await connect({ us: galaxy("us", seen) });
-    const [plain, single] = await Promise.all([one.listTools(), named.listTools()]);
+    const noneLost = await connect(galaxy("us", seen), { notConnected: {} });
+    const [plain, single, unchanged] = await Promise.all([one.listTools(), named.listTools(), noneLost.listTools()]);
     expect(single).toEqual(plain);
+    expect(unchanged).toEqual(plain);
     expect(plain.tools.some((tool) => properties(tool).includes("server"))).toBe(false);
     const result = JSON.parse(text(await named.callTool({ name: "get_histories", arguments: {} })));
     expect(result).not.toHaveProperty("server");
@@ -300,10 +303,60 @@ describe("a server over several Galaxies", () => {
     for (const secret of ["someone", "hunter2", "abc", "frag", "key-us"]) expect(text(result)).not.toContain(secret);
   });
 
+  it("lists a Galaxy it cannot use after the connected ones, and refuses a call that picks it before anything is sent", async () => {
+    const seen: string[] = [];
+    const hint = "The user can sign in again from the connection page.";
+    const client = await connect(
+      { us: galaxy("us", seen) },
+      {
+        apps: true,
+        defaultServer: "eu",
+        notConnected: { eu: { url: "https://someone:hunter2@EU.example/galaxy?key=abc", hint }, au: { url: "https://au.example" } },
+      },
+    );
+    const listed = JSON.parse(text(await client.callTool({ name: "get_galaxy_connections", arguments: {} })));
+    expect(listed.data.connections).toEqual([
+      { server: "us", url: "https://us.example/", default: false, connected: true },
+      { server: "eu", url: "https://eu.example/galaxy/", default: true, connected: false },
+      { server: "au", url: "https://au.example/", default: false, connected: false },
+    ]);
+    expect(listed.message).toBe("1 of 3 Galaxy connection(s) connected: us");
+    const refusal = `${contract.sentences.not_connected} ${hint}`;
+    for (const [name, args] of [
+      ["get_histories", { server: "eu" }],
+      ["get_histories", {}],
+      ["show_histories", { server: "eu" }],
+      ["create_history", { history_name: "x", server: "eu" }],
+    ] as const) {
+      const refused = await client.callTool({ name, arguments: args });
+      expect(refused.isError).toBe(true);
+      expect(text(refused)).toBe(`Error calling tool '${name}': ${refusal}`);
+    }
+    const bare = await client.callTool({ name: "get_histories", arguments: { server: "au" } });
+    expect(text(bare)).toBe(`Error calling tool 'get_histories': ${contract.sentences.not_connected}`);
+    const write = await client.callTool({ name: "create_history", arguments: { history_name: "x" } });
+    expect(text(write)).toBe(
+      "Error calling tool 'create_history': Several Galaxies are connected (us, eu, au). Pass server to choose one for create_history.",
+    );
+    expect(seen).toEqual([]);
+    const us = JSON.parse(text(await client.callTool({ name: "get_histories", arguments: { server: "us" } })));
+    expect(us).toMatchObject({ success: true, server: "us", data: [{ id: "h-us" }] });
+    expect(seen).toEqual(["GET us.example key-us"]);
+  });
+
   it("refuses names a model could not type back, and a default that is not connected", () => {
     const seen: string[] = [];
     expect(() => buildServer({ "US East": galaxy("us", seen) })).toThrow(/not a usable server name/);
     expect(() => buildServer({ us: galaxy("us", seen) }, { defaultServer: "eu" })).toThrow(/is not one of: us/);
     expect(() => buildServer({})).toThrow(/at least one Galaxy/);
+  });
+
+  it("refuses a Galaxy that is not connected under a name it could not take, or one already connected", () => {
+    const seen: string[] = [];
+    const lost = { url: "https://eu.example" };
+    expect(() => buildServer({ us: galaxy("us", seen) }, { notConnected: { "EU West": lost } })).toThrow(/not a usable server name/);
+    expect(() => buildServer({ us: galaxy("us", seen) }, { notConnected: { us: lost } })).toThrow(/"us" is both connected and in notConnected/);
+    expect(() => buildServer(galaxy("us", seen), { notConnected: { eu: lost } })).toThrow(/by name too/);
+    expect(() => buildServer({ us: galaxy("us", seen) }, { notConnected: { eu: lost }, defaultServer: "au" })).toThrow(/is not one of: us, eu/);
   });
 });

@@ -142,8 +142,24 @@ export function serverShape({ names, defaultName }: ServerSelection): ZodRawShap
   return { [SERVER_PARAMETER]: z.string().optional().describe(description) };
 }
 
+/**
+ * A Galaxy the embedder knows but cannot use now, such as one whose sign-in has lapsed. It is
+ * listed, not connected, and a call that picks it is refused before anything is sent.
+ */
+export interface NotConnectedGalaxy {
+  /** Its address, shown as the connected ones' are. */
+  url: string;
+  /** One sentence telling the agent what the user can do, added to the refusal. */
+  hint?: string;
+}
+
+/** How a call that picks a Galaxy that is not connected is refused, before its hint. */
+export const NOT_CONNECTED = "Not connected to Galaxy.";
+
 export interface Galaxies extends ServerSelection {
+  /** The connected Galaxies. Every other name is in notConnected. */
   contexts: ReadonlyMap<string, GalaxyContext>;
+  notConnected: ReadonlyMap<string, NotConnectedGalaxy>;
   /** Whether tools take `server` and results say which Galaxy answered. */
   named: boolean;
 }
@@ -157,14 +173,27 @@ function isContext(value: GalaxyContext | Record<string, GalaxyContext>): value 
  * One Galaxy or several by name, as the server uses them. One unnamed Galaxy is the server as
  * it has always been. Several add `server`; `always` adds it for one named Galaxy too, for a
  * host whose users each bring a different number of them and should see one tool list.
+ * Galaxies that are not connected come after the connected ones and count as names: a call
+ * meant for one, even through the default, is refused rather than sent to another.
  */
 export function readGalaxies(
   given: GalaxyContext | Record<string, GalaxyContext>,
-  { defaultServer, serverParameter = "auto" }: { defaultServer?: string; serverParameter?: "auto" | "always" } = {},
+  {
+    defaultServer,
+    serverParameter = "auto",
+    notConnected = {},
+  }: { defaultServer?: string; serverParameter?: "auto" | "always"; notConnected?: Record<string, NotConnectedGalaxy> } = {},
 ): Galaxies {
-  if (isContext(given)) return { names: ["default"], contexts: new Map([["default", given]]), named: false };
-  const names = Object.keys(given);
-  if (!names.length) throw new Error("buildServer needs at least one Galaxy");
+  const lost = Object.keys(notConnected);
+  if (isContext(given)) {
+    if (lost.length) throw new Error("notConnected needs the connected Galaxies by name too");
+    return { names: ["default"], contexts: new Map([["default", given]]), notConnected: new Map(), named: false };
+  }
+  const connected = Object.keys(given);
+  if (!connected.length) throw new Error("buildServer needs at least one Galaxy");
+  const clash = lost.find((name) => connected.includes(name));
+  if (clash !== undefined) throw new Error(`"${clash}" is both connected and in notConnected`);
+  const names = [...connected, ...lost];
   for (const name of names) {
     if (!isUsableName(name)) {
       throw new Error(`"${name}" is not a usable server name: use the Galaxy's host or a short lowercase alias`);
@@ -176,6 +205,7 @@ export function readGalaxies(
   return {
     names,
     contexts: new Map(Object.entries(given)),
+    notConnected: new Map(Object.entries(notConnected)),
     named: names.length > 1 || serverParameter === "always",
     ...(defaultServer !== undefined && { defaultName: defaultServer }),
   };
