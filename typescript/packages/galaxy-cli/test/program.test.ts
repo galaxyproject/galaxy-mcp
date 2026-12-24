@@ -176,8 +176,9 @@ describe("buildProgram", () => {
       expect(process.listenerCount("SIGINT")).toBe(listeners);
     });
 
-    it("exits 130 with \"Cancelled.\" when a wait or upload throws on the abort", async () => {
-      // A wait's pause and an upload end by throwing when the signal aborts (wait.ts, tus-upload.ts).
+    it("exits 130 with \"Cancelled.\" when the operation throws on the abort", async () => {
+      // A client that throws stands in for a wait's pause and an upload, which end by throwing
+      // when the signal aborts (wait.ts, tus-upload.ts).
       const run = await runCli(
         ["get_histories"],
         (_conn, signal) =>
