@@ -33,12 +33,13 @@ export interface CardSpec {
   read: string;
   /**
    * Page-side JavaScript:
-   * `(item) => ({ name, number, kind, meta: [string], state, side: [string], detail: [[label, value]], content })`.
+   * `(item) => ({ name, number, kind, meta: [string], state, side: [string], detail: [[label, value]], content, page, elsewhere })`.
    * `number` is the item's place in its history, shown before the name. `kind` is a few letters for
    * the tile that leads the row; rows without one have no tile. `meta` goes under the name; `state`,
    * Galaxy's own word for it, and `side` go at the row's end. Rows without `detail` cannot be
    * opened. `content` is the arguments for the card's content read, for a row that has some, and
-   * `page` the path of the item's own page under the Galaxy's address.
+   * `page` the path of the item's own page under the Galaxy's address. `elsewhere` says what a row
+   * holds that the card leaves to Galaxy, such as an HTML report; the opened row adds where to see it.
    */
   row: string;
   /**
@@ -519,16 +520,17 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
 
   function detail() {
     const row = rowOf(view.items[opened]);
+    const page = row.page && galaxyAddress && canOpenLinks ? galaxyAddress + row.page : null;
     return [
       assistantNote(),
       el("div", { className: "actions" },
         el("button", { type: "button", className: "link", onclick: () => { closeRow(); render(); } }, "Back"),
-        row.page && galaxyAddress && canOpenLinks
-          ? el("button", { type: "button", className: "link", onclick: () => openLink(galaxyAddress + row.page) }, "Open in Galaxy")
-          : null,
+        page ? el("button", { type: "button", className: "link", onclick: () => openLink(page) }, "Open in Galaxy") : null,
       ),
       el("b", { className: "opened" }, numbered(row), row.name),
       el("dl", {}, ...row.detail.filter(([, value]) => value !== "" && value !== undefined && value !== null).flatMap(([label, value]) => [el("dt", {}, label), el("dd", {}, String(value))])),
+      // Pointing only to a link the card shows.
+      row.elsewhere ? el("p", { className: "message" }, row.elsewhere + (page ? " Open it in Galaxy to see it." : " Ask the assistant to read it.")) : null,
       ...contentOf(),
     ];
   }

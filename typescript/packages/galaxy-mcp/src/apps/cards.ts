@@ -30,16 +30,14 @@ const datasetPage = `"datasets/" + encodeURIComponent(item.id) + "/preview"`;
  */
 const PREVIEW_LINES = 20;
 
-/**
- * An HTML report is read whole, as far as Galaxy's text route reads: its first 1,000,000
- * characters, which can never be more lines than this. Much of the report is often on one line.
- */
-const REPORT_LINES = 1_000_001;
-
-// Its arguments for get_dataset_details. Only a dataset in the ok state has a preview to read.
-const datasetContent = `item.state === "ok"
-  ? { dataset_id: item.id, include_preview: true, preview_lines: item.extension === "html" ? ${REPORT_LINES} : ${PREVIEW_LINES} }
+// Its arguments for get_dataset_details. Only a dataset in the ok state has a preview to read, and
+// an HTML report is left to Galaxy, which shows it whole.
+const datasetContent = `item.state === "ok" && item.extension !== "html"
+  ? { dataset_id: item.id, include_preview: true, preview_lines: ${PREVIEW_LINES} }
   : undefined`;
+
+// What an opened HTML report says in place of its content.
+const datasetElsewhere = `item.state === "ok" && item.extension === "html" ? "An HTML report." : undefined`;
 
 /** What get_dataset_details gives for an opened dataset, drawn under its detail. */
 const showDataset = `(data, args) => {
@@ -51,19 +49,6 @@ const showDataset = `(data, args) => {
   if (preview.lines === null && !("content_truncated_by_galaxy" in preview)) throw new Error(preview.error);
   if (preview.lines === null) return [said(preview.error)];
   if (preview.lines === "") return [said("The dataset is empty.")];
-  if (data.dataset.extension === "html") {
-    const { node, shown, cut } = staticHtml(preview.lines);
-    // Cut by the copy's caps, by the lines asked for, or by Galaxy's megabyte.
-    const partial = cut || preview.truncated || preview.content_truncated_by_galaxy;
-    if (!shown) {
-      return [said(partial
-        ? "Only the start of this report can be shown here, and it has no text or images."
-        : "Nothing in this report can be shown without its scripts and styles.")];
-    }
-    const start = partial ? " Only its start fits here." : "";
-    // Named as the report's, so nothing in it passes for the card's own words or the assistant's.
-    return [el("p", { className: "label" }, "Report"), node, said("The report's text, tables and images, without its scripts, styles and links." + start)];
-  }
   const cut = preview.truncated ? "The first " + preview.preview_lines + " lines" : preview.content_truncated_by_galaxy ? "The start of the dataset" : "";
   return [textBlock(preview.lines), cut ? said(cut + "; the assistant can read more.") : null];
 }`;
@@ -132,6 +117,7 @@ export const historyCard: CardSpec = {
         detail: ${datasetDetail},
         content: ${datasetContent},
         page: ${datasetPage},
+        elsewhere: ${datasetElsewhere},
       }`,
   content: readDataset,
   empty: "Nothing in this history matches.",
@@ -159,7 +145,7 @@ export const datasetsCard: CardSpec = {
     // A dash where the datatype would be, so these rows line up with the ones Galaxy returned.
     if (entry.status === "unavailable") return { name, number: item.hid, kind: "\\u2013", meta: ["Not available in this history"], state: "" };
     if (entry.status === "inaccessible") return { name, number: item.hid, kind: "\\u2013", meta: ["You do not have access to this dataset"], state: "" };
-    return { name: name + (item.name_truncated ? "\\u2026" : ""), number: item.hid, kind: kindOf(item.extension), meta: [item.extension, bytes(item.file_size)], state: item.state, detail: ${datasetDetail}, content: ${datasetContent}, page: ${datasetPage} };
+    return { name: name + (item.name_truncated ? "\\u2026" : ""), number: item.hid, kind: kindOf(item.extension), meta: [item.extension, bytes(item.file_size)], state: item.state, detail: ${datasetDetail}, content: ${datasetContent}, page: ${datasetPage}, elsewhere: ${datasetElsewhere} };
   }`,
   content: readDataset,
   openSingle: true,

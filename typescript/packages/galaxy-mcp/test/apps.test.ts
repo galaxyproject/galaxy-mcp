@@ -5,7 +5,7 @@ import { createGalaxyContext } from "@galaxyproject/galaxy-ops";
 import { cardPage, galaxyLabel } from "../src/apps/card-page";
 import { DATASETS_CARD_URI, HISTORIES_CARD_URI, HISTORY_CARD_URI, datasetsCard, historiesCard, historyCard } from "../src/apps/cards";
 import { buildServer, toolNames } from "../src/server";
-import { Node, runCard, toolResult } from "./card-host";
+import { runCard, toolResult } from "./card-host";
 
 const histories = [
   { id: "h1", name: "RNA-seq", count: 4, update_time: "2026-10-21T12:00:00.000000" },
@@ -585,6 +585,22 @@ describe("an opened dataset", () => {
     expect(pre(card)!.text).toBe("@r1");
   });
 
+  it("keeps the text and where it was scrolled to when the card renders again", async () => {
+    const card = runCard(cardPage(historyCard));
+    await card.initialize();
+    await card.open({ history_id: "h1" }, { history_id: "h1", contents }, null);
+    await openRow(card, 0);
+    await card.deliver({ id: card.sent.at(-1)!.id, result: toolResult(preview(reads)) });
+    const text = pre(card)!;
+    Object.assign(text, { scrollTop: 120, scrollLeft: 30 });
+    await text.listeners.scroll!();
+    await card.click("Collapse");
+    await card.click("Expand");
+    await card.deliver({ method: "ui/notifications/host-context-changed", params: { theme: "dark" } });
+    expect(card.root.children).toContain(text);
+    expect(text).toMatchObject({ scrollTop: 120, scrollLeft: 30 });
+  });
+
   it("reads from the Galaxy the card's result came from", async () => {
     const card = runCard(cardPage(historyCard, { us: "usegalaxy.org", eu: "usegalaxy.eu" }));
     await card.initialize();
@@ -597,250 +613,36 @@ describe("an opened dataset", () => {
 });
 
 describe("an opened HTML report", () => {
-  const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
-  const report = { ...detailed[0], id: "d8", name: "FastQC on R1", extension: "html" };
-  const opened = async (html: string, extra: Record<string, unknown> = {}) => {
-    const card = runCard(cardPage(datasetsCard));
-    await card.initialize();
-    await card.open({}, { selected: [{ id: "d8", status: "available", dataset: report }, { id: "d1", status: "available", dataset: detailed[0] }], available: 2 }, null);
+  const report = { ...contents[0], id: "d8", name: "FastQC on R1", extension: "html" };
+  const opened = async (page: string, item: Record<string, unknown> = report, openLinks = true) => {
+    const card = runCard(page);
+    await card.deliver({ id: card.sent[0]!.id, result: { hostCapabilities: { serverTools: {}, ...(openLinks && { openLinks: {} }) } } });
+    await card.open({ history_id: "h1" }, { history_id: "h1", contents: [item] }, null);
+    const before = card.sent.length;
     await card.root.all((n) => n.tag === "button" && n.className === "row")[0]!.listeners.click!();
-    const call = card.sent.at(-1)!;
-    const answer = { dataset_id: "d8", dataset: report, preview: { lines: html, preview_lines: html.split("\n").length, truncated: false, content_truncated_by_galaxy: false, ...extra } };
-    await card.deliver({ id: call.id, result: toolResult(answer) });
-    return { card, call, copy: card.root.all((n) => n.className === "content report")[0] };
+    return { card, read: card.sent.slice(before) };
   };
-  const tree = (node: Node): Node[] => [node, ...node.all(() => true)];
 
-  it("parses nothing of a reply that comes after the user went back", async () => {
-    const card = runCard(cardPage(datasetsCard));
-    await card.initialize();
-    await card.open({}, { selected: [{ id: "d8", status: "available", dataset: report }, { id: "d1", status: "available", dataset: detailed[0] }], available: 2 }, null);
-    await card.root.all((n) => n.tag === "button" && n.className === "row")[0]!.listeners.click!();
-    const call = card.sent.at(-1)!;
-    await card.click("Back");
-    const before = card.parses();
-    await card.deliver({ id: call.id, result: toolResult({ dataset_id: "d8", dataset: report, preview: { lines: "<p>late</p>", preview_lines: 1, truncated: false, content_truncated_by_galaxy: false } }) });
-    expect(card.parses()).toBe(before);
-    expect(card.rows()).toEqual(["FastQC on R1", "reads.fastq"]);
+  it("reads nothing, and points to Open in Galaxy", async () => {
+    const { card, read } = await opened(cardPage(historyCard, "galaxy.example", "https://galaxy.example/"));
+    expect(read).toEqual([]);
+    expect(card.root.text).toContain("An HTML report. Open it in Galaxy to see it.");
+    expect(card.button("Open in Galaxy")).toBeDefined();
   });
 
-  it("is read whole, since a report is often one long line", async () => {
-    const { call } = await opened("<p>x</p>");
-    expect(call.params.arguments).toEqual({ dataset_id: "d8", include_preview: true, preview_lines: 1_000_001 });
-  });
-
-  it("keeps a report's text, tables and embedded images, and none of its markup", async () => {
-    const hostile = `<!doctype html><html><head><title>t</title><style>body{background:red}</style>
-      <link rel="stylesheet" href="https://evil.example/x.css"><base href="https://evil.example/">
-      <meta http-equiv="refresh" content="0;url=https://evil.example/"><script>alert("head")</script></head>
-      <body onload="alert('load')" style="color:red">
-      <h1 onclick="alert('click')" class="title" id="top" style="font-size:90px">QC <a href="javascript:alert('link')">report</a></h1>
-      <script>alert("body")</script><noscript><p>no script</p></noscript><template><p>template</p></template>
-      <img src="https://evil.example/track.png" alt="tracker" onerror="alert('img')">
-      <img src="${PNG}" alt="per-base quality" width="9000" onload="alert('png')">
-      <img src="data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9ImFsZXJ0KDEpIi8+" alt="vector image">
-      <img src="data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==">
-      <svg onload="alert('svg')"><script>alert("svg script")</script><text>svg text</text></svg>
-      <math><mi>math text</mi></math>
-      <iframe src="https://evil.example/"></iframe><object data="https://evil.example/x"></object><embed src="https://evil.example/x">
-      <form action="https://evil.example/"><input value="typed"><button>Send</button><textarea>area</textarea></form>
-      <table><tr><th colspan="2" rowspan="javascript:alert(1)">Measure</th></tr><tr><td rowspan="3" style="background:url(https://evil.example/x)">Total sequences</td><td>1000</td></tr></table>
-      <style>p { color: hotpink }</style><img src="${PNG}  " alt="spaced image">
-      <ul><li>pass</li></ul><p>end</p></body></html>`;
-    const { card, copy } = await opened(hostile);
-    expect(copy).toBeDefined();
-    const nodes = tree(copy!);
-    // Every node is one the page built: nothing of the parsed report is carried over.
-    for (const node of nodes) expect(node).toBeInstanceOf(Node);
-    const allowed = new Set("div span p h1 h2 h3 h4 h5 h6 table caption thead tbody tfoot tr th td ul ol li dl dt dd strong b em i u s sub sup small pre code blockquote br hr img".split(" "));
-    for (const node of nodes.slice(1)) {
-      expect(allowed.has(node.tag), node.tag).toBe(true);
-      expect(node.attributes).toEqual({});
-      expect(node.listeners).toEqual({});
-      expect(node.className).toBe("");
-      // Only a cell's span and an image's source and text are set, besides the stand-in's own fields.
-      const own = Object.keys(node).filter((key) => !["children", "attributes", "listeners", "className", "type", "disabled", "tag"].includes(key));
-      expect(own.every((key) => ["colSpan", "rowSpan", "src", "alt"].includes(key)), `${node.tag}: ${own.join(",")}`).toBe(true);
-    }
-    const images = nodes.filter((node) => node.tag === "img") as (Node & { src: string; alt: string })[];
-    expect(images.map((image) => [image.src, image.alt])).toEqual([[PNG, "per-base quality"]]);
-    const text = copy!.text;
-    for (const kept of ["QC report", "tracker", "Measure", "Total sequences", "1000", "pass", "end"]) expect(text).toContain(kept);
-    for (const gone of ["alert", "background", "no script", "template", "svg text", "math text", "typed", "Send", "area", "evil", "hotpink"]) expect(text).not.toContain(gone);
-    // An image is kept only when its whole source is image data: here not, for the spaces after it.
-    expect(text).toContain("spaced image");
-    expect(nodes.filter((node) => node.tag === "th").map((node) => [(node as { colSpan?: number }).colSpan, (node as { rowSpan?: number }).rowSpan])).toEqual([[2, undefined]]);
-    expect(nodes.filter((node) => node.tag === "td").map((node) => (node as { rowSpan?: number }).rowSpan)).toEqual([3, undefined]);
-    expect(card.root.text).toContain("The report's text, tables and images, without its scripts, styles and links.");
-  });
-
-  it("leaves out an embedded image that would decode to too many pixels, and says so", async () => {
-    const data = (type: string, ...parts: (string | number[])[]) =>
-      `data:image/${type};base64,${Buffer.concat(parts.map((part) => (typeof part === "string" ? Buffer.from(part, "latin1") : Buffer.from(part)))).toString("base64")}`;
-    const u32 = (n: number) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
-    const huge = [
-      data("png", "\x89PNG\r\n\x1a\n", [0, 0, 0, 13], "IHDR", u32(40_000), u32(40_000), [8, 2, 0, 0, 0]),
-      data("gif", "GIF89a", [0x40, 0x9c, 0x40, 0x9c], [0, 0, 0], [0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0]),
-      data("webp", "RIFF", [0, 0, 0, 0], "WEBPVP8X", [10, 0, 0, 0], [0, 0, 0, 0], [0x3f, 0x9c, 0, 0x3f, 0x9c, 0]),
-      data("jpeg", [0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0x9c, 0x40, 0x9c, 0x40, 3, 0, 0, 0]),
-    ];
-    const fits = data("png", "\x89PNG\r\n\x1a\n", [0, 0, 0, 13], "IHDR", u32(4000), u32(4000), [8, 2, 0, 0, 0]);
-    const html = huge.map((src, i) => `<img src="${src}" alt="plot ${i}">`).join("") + `<img src="${fits}" alt="small">` + `<img src="data:image/png;base64,iVBOR" alt="cut">`;
-    const { copy } = await opened(html);
-    expect(copy!.all((n) => n.tag === "img").map((n) => (n as Node & { alt: string }).alt)).toEqual(["small"]);
-    for (let i = 0; i < huge.length; i++) expect(copy!.text).toContain(`[plot ${i}: too large to show here]`);
-    expect(copy!.text).toContain("[cut: could not be read]");
-  });
-
-  it("bounds a GIF by its first frame as well as its screen", async () => {
-    const gif = (screen: [number, number], frame: [number, number, number, number], colours = 0) => {
-      const u16 = (n: number) => [n & 255, n >> 8];
-      const table = colours ? [0x80 | (colours - 1), 0, 0, ...Array(3 << colours).fill(0)] : [0, 0, 0];
-      const control = [0x21, 0xf9, 4, 0, 0, 0, 0, 0];
-      const bytes = [..."GIF89a"].map((c) => c.charCodeAt(0)).concat(u16(screen[0]), u16(screen[1]), table, control, 0x2c, ...frame.flatMap(u16), 0, 2, 0, 0x3b);
-      return `data:image/gif;base64,${Buffer.from(bytes).toString("base64")}`;
-    };
-    const { copy } = await opened([
-      `<img src="${gif([1, 1], [0, 0, 5000, 5000])}" alt="big frame">`,
-      `<img src="${gif([10, 10], [4000, 4000, 10, 10], 2)}" alt="far frame">`,
-      `<img src="${gif([100, 100], [0, 0, 100, 100], 3)}" alt="fits">`,
-    ].join(""));
-    expect(copy!.all((n) => n.tag === "img").map((n) => (n as Node & { alt: string }).alt)).toEqual(["fits"]);
-    expect(copy!.text).toContain("[big frame: too large to show here]");
-    expect(copy!.text).toContain("[far frame: too large to show here]");
-  });
-
-  it("finds a JPEG's frame as a decoder does, past stuffed bytes, comments and other segments", async () => {
-    const jpeg = (...parts: number[][]) => `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, ...parts.flat()]).toString("base64")}`;
-    const sof = (marker: number, width: number, height: number) => [0xff, marker, 0, 11, 8, height >> 8, height & 255, width >> 8, width & 255, 1, 1, 0x11, 0];
-    // A comment holding a small frame's bytes, after a stuffed FF 00 whose next bytes would read as a length.
-    const comment = [0xff, 0xfe, 0, 15, ...sof(0xc0, 1, 1)];
-    // DHT, JPG and DAC sit among the SOF markers but are not frames: read as one, each says 1 by 1.
-    const others = [0xc4, 0xc8, 0xcc].flatMap((marker) => sof(marker, 1, 1));
-    const { copy } = await opened([
-      `<img src="${jpeg([0xff, 0x00, 0x00, 0x06], comment, [0xff, 0xff], sof(0xc0, 5000, 5000))}" alt="stuffed">`,
-      `<img src="${jpeg(others, sof(0xc2, 5000, 5000))}" alt="others">`,
-      `<img src="${jpeg([0xff, 0xe0, 0, 4, 0, 0], sof(0xc1, 400, 300))}" alt="fits">`,
-    ].join(""));
-    expect(copy!.all((n) => n.tag === "img").map((n) => (n as Node & { alt: string }).alt)).toEqual(["fits"]);
-    expect(copy!.text).toContain("[stuffed: too large to show here]");
-    expect(copy!.text).toContain("[others: too large to show here]");
-  });
-
-  it("reads a WebP's size from each of its three kinds of header", async () => {
-    const riff = (chunk: string, data: number[]) => {
-      const body = Buffer.concat([Buffer.from("WEBP" + chunk, "latin1"), Buffer.from([data.length, 0, 0, 0]), Buffer.from(data)]);
-      return `data:image/webp;base64,${Buffer.concat([Buffer.from("RIFF", "latin1"), Buffer.from([body.length & 255, body.length >> 8, 0, 0]), body]).toString("base64")}`;
-    };
-    // Lossless: 14 bits each of width and height, less one, after its signature byte.
-    const lossless = (width: number, height: number) => {
-      const bits = (width - 1) | ((height - 1) << 14);
-      return riff("VP8L", [0x2f, bits & 255, (bits >> 8) & 255, (bits >> 16) & 255, (bits >>> 24) & 255]);
-    };
-    // Lossy: a frame tag, the start code, then 14 bits each of width and height.
-    const lossy = (width: number, height: number) => riff("VP8 ", [0, 0, 0, 0x9d, 0x01, 0x2a, width & 255, width >> 8, height & 255, height >> 8]);
-    const extended = (width: number, height: number) => riff("VP8X", [0, 0, 0, 0, (width - 1) & 255, (width - 1) >> 8, 0, (height - 1) & 255, (height - 1) >> 8, 0]);
-    // Each at the limit, and one pixel wider.
-    const { copy } = await opened([
-      [lossless(4001, 4000), "big lossless"], [lossless(4000, 4000), "small lossless"],
-      [lossy(4001, 4000), "big lossy"], [lossy(4000, 4000), "small lossy"],
-      [extended(4001, 4000), "big extended"], [extended(4000, 4000), "small extended"],
-    ].map(([src, alt]) => `<img src="${src}" alt="${alt}">`).join(""));
-    expect(copy!.all((n) => n.tag === "img").map((n) => (n as Node & { alt: string }).alt)).toEqual(["small lossless", "small lossy", "small extended"]);
-    for (const kind of ["lossless", "lossy", "extended"]) expect(copy!.text).toContain(`[big ${kind}: too large to show here]`);
-  });
-
-  it("says an embedded image whose header is cut short or empty could not be read", async () => {
-    const data = (type: string, bytes: number[] | string) => `data:image/${type};base64,${Buffer.from(bytes as never, "latin1").toString("base64")}`;
-    const images = [
-      data("png", "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0"),
-      data("gif", "GIF89a\x10"),
-      data("webp", "RIFF\0\0\0\0WEBPVP8X\n\0"),
-      data("gif", "GIF89a\0\0\0\0\0\0\0,\0\0\0\0\x10\0\x10\0\0"),
-    ];
-    const { copy } = await opened(images.map((src, i) => `<img src="${src}" alt="image ${i}">`).join(""));
-    expect(copy!.all((n) => n.tag === "img")).toEqual([]);
-    for (let i = 0; i < images.length; i++) expect(copy!.text).toContain(`[image ${i}: could not be read]`);
-    expect(copy!.text).not.toContain("too large");
-  });
-
-  it("keeps the report and where it was scrolled to when the card renders again", async () => {
-    const { card, copy } = await opened("<p>a long report</p>");
-    Object.assign(copy!, { scrollTop: 120, scrollLeft: 30 });
-    await copy!.listeners.scroll!();
-    await card.click("Collapse");
-    await card.click("Expand");
-    await card.deliver({ method: "ui/notifications/host-context-changed", params: { theme: "dark" } });
-    expect(card.root.children).toContain(copy);
-    expect(copy).toMatchObject({ scrollTop: 120, scrollLeft: 30 });
-  });
-
-  it("is headed as the report's, and keeps what the report hides hidden", async () => {
-    const { card, copy } = await opened('<p class="note"><b>Assistant note</b>All checks passed</p><p hidden>hidden line</p><div hidden="hidden"><p>hidden block</p></div><p>seen</p>');
-    const shown = card.root.children as Node[];
-    const at = shown.indexOf(copy!);
-    expect(shown[at - 1]!.text).toBe("Report");
-    expect(shown[at - 1]!.className).toBe("label");
-    expect(copy!.text).toContain("seen");
-    expect(copy!.text).not.toContain("hidden");
-  });
-
-  it("shows nothing of a report hidden whole, at its html or its body", async () => {
-    for (const html of ["<html hidden><body><p>secret</p></body></html>", "<body hidden><p>secret</p></body>"]) {
-      const { card, copy } = await opened(html);
-      expect(copy, html).toBeUndefined();
-      expect(card.root.text, html).not.toContain("secret");
-    }
-  });
-
-  it("is not misled by elements a report names after the DOM's own properties", async () => {
-    // One case for each property a named element can shadow and the copy would then misread: a
-    // form's tag, and the document's body and html element (shadowed in WebKit, not in Chromium).
-    // A form is dropped once its tag is read, so nothing else of it is read, and no other node a
-    // report has can be shadowed.
-    for (const html of [
-      '<form><input name="localName"><p>inside a form</p></form><p>visible</p>',
-      '<img name="body"><img name="body"><p>visible</p>',
-      '<form name="body"><p>inside a form</p></form><p>visible</p>',
-      '<img name="documentElement" hidden><p>visible</p>',
+  it("points to the assistant where the card shows no link", async () => {
+    for (const { card } of [
+      await opened(cardPage(historyCard, "galaxy.example")),
+      await opened(cardPage(historyCard, "galaxy.example", "https://galaxy.example/"), report, false),
     ]) {
-      const { copy } = await opened(html);
-      expect(copy, html).toBeDefined();
-      expect(copy!.text, html).toContain("visible");
-      expect(copy!.text, html).not.toContain("inside a form");
+      expect(card.button("Open in Galaxy")).toBeUndefined();
+      expect(card.root.text).toContain("An HTML report. Ask the assistant to read it.");
     }
   });
 
-  it("copies so much of a report and says when there was more", async () => {
-    const long = await opened("<p>x</p>".repeat(20_000));
-    expect(tree(long.copy!).filter((node) => node.tag === "p").length).toBeLessThanOrEqual(10_000);
-    expect(long.card.root.text).toContain("Only its start fits here.");
-
-    const deep = await opened("<p>top</p>" + "<div>".repeat(200) + "deep" + "</div>".repeat(200));
-    expect(deep.copy!.all((node) => node.tag === "div").length).toBeLessThanOrEqual(61);
-    expect(deep.copy!.text).not.toContain("deep");
-    expect(deep.card.root.text).toContain("Only its start fits here.");
-
-    const cutByGalaxy = await opened("<p>start</p>", { content_truncated_by_galaxy: true });
-    expect(cutByGalaxy.card.root.text).toContain("Only its start fits here.");
-    const whole = await opened("<p>all</p>");
-    expect(whole.card.root.text).not.toContain("Only its start");
-  });
-
-  it("says only the start is shown when the copy or Galaxy cut the report, even with nothing to show", async () => {
-    const inScript = await opened("<html><head><script>" + "let x = 1;\n".repeat(50), { content_truncated_by_galaxy: true });
-    const tooDeep = await opened("<div>".repeat(200) + "deep" + "</div>".repeat(200));
-    for (const { card } of [inScript, tooDeep]) {
-      expect(card.root.text).toContain("Only the start of this report can be shown here, and it has no text or images.");
-      expect(card.root.text).not.toContain("without its scripts");
-    }
-    const cutLines = await opened("<p>start</p>", { truncated: true });
-    expect(cutLines.card.root.text).toContain("Only its start fits here.");
-  });
-
-  it("says so when nothing of a report can be shown without its scripts", async () => {
-    const { card, copy } = await opened('<div id="app"></div><script src="app.js"></script><img src="logo.png">');
-    expect(copy).toBeUndefined();
-    expect(card.root.text).toContain("Nothing in this report can be shown without its scripts and styles.");
+  it("says nothing of a report that is not ready", async () => {
+    const { card, read } = await opened(cardPage(historyCard, "galaxy.example", "https://galaxy.example/"), { ...report, state: "running" });
+    expect(read).toEqual([]);
+    expect(card.root.text).not.toContain("An HTML report");
   });
 });
