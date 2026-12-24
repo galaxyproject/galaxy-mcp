@@ -238,7 +238,7 @@ describe("buildProgram", () => {
       expect(run.exitCode).toBe(130);
       expect(run.stdout).toBe("");
       expect(run.stderr).toBe(
-        "! Cancelled, but Galaxy may already have carried it out. Check in Galaxy before running it again.",
+        "! Cancelled, but it may already have been carried out. Check before running it again.",
       );
     });
   });
