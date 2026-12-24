@@ -196,6 +196,30 @@ describe("buildProgram", () => {
       expect(run.stderr).toBe("Cancelled.");
       expect(run.stdout).toBe("");
     });
+
+    it("exits 130 after a success whose side request it ended, and still shows the result", async () => {
+      // create_history writes the purpose after the history is made, and a failure there does
+      // not fail the creation: the result is a success that lacks the annotation.
+      const run = await runCli(
+        ["--format", "json", "create_history", "alpha", "--purpose", "a test"],
+        (_conn, signal) =>
+          createGalaxyContext({
+            baseUrl: "https://g.example",
+            apiKey: "K",
+            signal,
+            fetchImpl: (async (req: Request) => {
+              if (req.method === "PUT") {
+                process.emit("SIGINT");
+                throw req.signal.reason;
+              }
+              return Response.json({ id: "1e1d0c0b0a090807", name: "alpha" });
+            }) as unknown as typeof fetch,
+          }),
+      );
+      expect(run.exitCode).toBe(130);
+      expect(run.stdout).toContain("1e1d0c0b0a090807");
+      expect(run.stderr).toBe("Cancelled; the result may be incomplete.");
+    });
   });
 
   it("says in --help what an op needs from the server", () => {

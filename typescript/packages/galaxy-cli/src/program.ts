@@ -102,10 +102,17 @@ export function buildProgram(deps: CliDeps = {}): Command {
         // printing happens afterwards. A page is the same page whoever reads it.
         const result = await runWithEnvelope(op as never, parsed.data as never, ctx);
         // Ctrl-C ends a request in flight (a failed result here) or a wait or upload (a throw,
-        // below): that is the cancel, not a Galaxy failure or a bug. A result that succeeded all
-        // the same is what Galaxy did, so it is shown.
-        if (!result.success && ac.signal.aborted) {
-          console.error("Cancelled.");
+        // below): that is the cancel, not a Galaxy failure or a bug. It exits 130 whatever the
+        // result, as `doctor` does, because the request it ended may have been one the op does
+        // without, such as a preview or a jobs summary, and then the result is a success that
+        // lacks it. Such a result is still shown, since it can hold the ids of what Galaxy made.
+        if (ac.signal.aborted) {
+          if (result.success) {
+            render(result, { format: globals.format, quiet: globals.quiet });
+            console.error("Cancelled; the result may be incomplete.");
+          } else {
+            console.error("Cancelled.");
+          }
           process.exitCode = EX_INTERRUPTED;
           return;
         }
