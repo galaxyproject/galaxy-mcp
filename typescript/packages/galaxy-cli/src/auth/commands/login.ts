@@ -31,6 +31,7 @@ import {
   type StatusLine,
 } from "../status-line";
 import { trustedVerificationUri } from "../verification-uri";
+import { EX_INTERRUPTED } from "../../exit";
 
 export interface LoginOptions {
   host?: string;
@@ -67,9 +68,6 @@ function safeUrl(raw: string): string {
     return show(raw);
   }
 }
-
-/** 128 + SIGINT, which is what a shell reports for a process that Ctrl-C ended. */
-const EX_INTERRUPTED = 130;
 
 /**
  * Lines from stdin, one at a time; readline buffers what arrives between reads. `arrivedAt()` is the

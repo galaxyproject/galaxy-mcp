@@ -11,7 +11,7 @@ import { connectForRun, warnApiKeyFlag } from "./connect";
 import { applyInputs } from "./flags-apply";
 import { buildInput, inCliNames, keptPositionals } from "./flags";
 import { render, type Format } from "./render";
-import { exitCodeFor, EX_USAGE, EX_SOFTWARE } from "./exit";
+import { exitCodeFor, EX_USAGE, EX_SOFTWARE, EX_INTERRUPTED } from "./exit";
 import { registerSkill } from "./skill";
 import { registerAuth } from "./auth/register";
 import { registerCompletion } from "./completion/register";
@@ -19,9 +19,6 @@ import { createAuthDeps } from "./auth/deps";
 import { registerDoctor } from "./doctor/register";
 import { registerApi } from "./api/register";
 import type { AuthDeps } from "./auth/types";
-
-/** 128 + SIGINT, as for `auth`, `doctor` and `api`. */
-const EX_INTERRUPTED = 130;
 
 export interface CliDeps {
   makeContext?: (conn: Connection, signal: AbortSignal) => GalaxyContext;

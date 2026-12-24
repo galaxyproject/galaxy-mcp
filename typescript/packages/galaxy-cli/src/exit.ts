@@ -8,6 +8,11 @@ export const EX_UNAVAILABLE = 69;
 export const EX_SOFTWARE = 70;
 export const EX_PROTOCOL = 76;
 export const EX_NOPERM = 77;
+/**
+ * 128 + SIGINT, what a shell reports for a process Ctrl-C ended. `auth` turns it into the code of
+ * the signal that did come (`auth/register.ts`).
+ */
+export const EX_INTERRUPTED = 130;
 
 const MAP: Record<GalaxyErrorKind, number> = {
   auth: EX_NOPERM,
