@@ -630,13 +630,14 @@ describe("an opened HTML report", () => {
     expect(card.button("Open in Galaxy")).toBeDefined();
   });
 
-  it("points to the assistant where the card shows no link", async () => {
+  it("only names a report where the card shows no link", async () => {
     for (const { card } of [
       await opened(cardPage(historyCard, "galaxy.example")),
       await opened(cardPage(historyCard, "galaxy.example", "https://galaxy.example/"), report, false),
     ]) {
       expect(card.button("Open in Galaxy")).toBeUndefined();
-      expect(card.root.text).toContain("An HTML report. Ask the assistant to read it.");
+      expect(card.root.text).toContain("An HTML report.");
+      expect(card.root.text).not.toContain("Open it in Galaxy");
     }
   });
 

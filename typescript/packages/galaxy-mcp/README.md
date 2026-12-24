@@ -131,8 +131,8 @@ An opened dataset in the ok state also shows what `get_dataset_details` previews
 - for a datatype with no text preview, such as BAM, Galaxy's reason. A preview Galaxy failed to read
   can be retried.
 
-A dataset of datatype `html` is not read: the card says it is an HTML report, to be opened in Galaxy
-where Open in Galaxy is shown, or read by the agent where it is not.
+A dataset of datatype `html` is not read: the card says it is an HTML report, and points to Open in
+Galaxy where that link is shown.
 
 Open in Galaxy opens the dataset's page where the host opens links, at the address
 `get_galaxy_connections` shows; a Galaxy whose address is not shown gets no link.

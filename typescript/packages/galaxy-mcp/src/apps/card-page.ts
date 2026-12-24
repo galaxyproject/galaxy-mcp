@@ -518,7 +518,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       el("b", { className: "opened" }, numbered(row), row.name),
       el("dl", {}, ...row.detail.filter(([, value]) => value !== "" && value !== undefined && value !== null).flatMap(([label, value]) => [el("dt", {}, label), el("dd", {}, String(value))])),
       // Pointing only to a link the card shows.
-      row.elsewhere ? el("p", { className: "message" }, row.elsewhere + (page ? " Open it in Galaxy to see it." : " Ask the assistant to read it.")) : null,
+      row.elsewhere ? el("p", { className: "message" }, row.elsewhere + (page ? " Open it in Galaxy to see it." : "")) : null,
       ...contentOf(),
     ];
   }
