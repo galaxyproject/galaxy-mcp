@@ -39,7 +39,7 @@ export interface CardSpec {
    * Galaxy's own word for it, and `side` go at the row's end. Rows without `detail` cannot be
    * opened. `content` is the arguments for the card's content read, for a row that has some, and
    * `page` the path of the item's own page under the Galaxy's address. `elsewhere` says what a row
-   * holds that the card leaves to Galaxy, such as an HTML report; the opened row adds where to see it.
+   * holds that the card leaves to Galaxy, such as an HTML report; the opened row adds where to see it when it links to the item's page.
    */
   row: string;
   /**

@@ -208,7 +208,8 @@ const cardCalls = (card: CardSpec): string[] => [...cardNeeds(card), ...(card.co
 
 /**
  * A card as this server serves it. An opened row reads its content only while that read is
- * shown; with it hidden the row shows its detail alone, so hiding it costs the card nothing else.
+ * shown; with it hidden the row shows its detail, and an HTML report the line saying it is one, so
+ * hiding it costs the card nothing else.
  */
 function servedCard(card: CardSpec, hidden: Set<string>): CardSpec {
   if (!card.content || !hidden.has(card.content.tool)) return card;

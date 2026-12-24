@@ -132,7 +132,8 @@ An opened dataset in the ok state also shows what `get_dataset_details` previews
   can be retried.
 
 A dataset of datatype `html` is not read: the card says it is an HTML report, and points to Open in
-Galaxy where that link is shown.
+Galaxy where that link is shown. Other datatypes built on HTML, such as `ludwig_report.html`, are
+read as text: their first 20 lines.
 
 Open in Galaxy opens the dataset's page where the host opens links, at the address
 `get_galaxy_connections` shows; a Galaxy whose address is not shown gets no link.
@@ -163,7 +164,7 @@ The Python server checks this list against its own tools, so `show_histories`, `
 `show_datasets`, which only this server has, stop it at startup.
 With the cards on, so does hiding a tool a shown card pages through, such as `get_history_contents`
 for `show_history`: hide the card too, or leave the tool shown. `get_dataset_details` can be hidden:
-an opened dataset then shows its details alone. Without the cards any tool can be hidden. An embedder can call `checkToolFilter` to make the same check before serving.
+an opened dataset then shows its details, and an HTML report the line that says it is one. Without the cards any tool can be hidden. An embedder can call `checkToolFilter` to make the same check before serving.
 
 For a leaner catalog, set only `GALAXY_MCP_EXCLUDE_TAGS=pages` and
 `GALAXY_MCP_EXCLUDE_TOOLS=get_tool_panel,list_history_ids,get_iwc_workflows`. This hides Galaxy

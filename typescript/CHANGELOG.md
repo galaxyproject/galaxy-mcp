@@ -16,8 +16,8 @@ shown. `show_datasets` given one id opens on that dataset. An opened dataset
 offers Open in Galaxy, for its page in Galaxy, where the host opens links and
 `get_galaxy_connections` shows the Galaxy's address. With the cards on, `get_dataset_details` is
 callable by the cards as well as the model; hiding it is still allowed, and an opened dataset then
-shows its details and, for an HTML report, where to see it. With the cards off nothing changes. `pnpm cards:preview` has datasets to
-open.
+shows its details and, for an HTML report, that it is one. With the cards off nothing changes.
+`pnpm cards:preview` has datasets to open.
 
 ### `gxy api` reads any Galaxy API path with your login
 
