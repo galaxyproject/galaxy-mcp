@@ -1,9 +1,7 @@
-import { crc32, deflateSync } from "node:zlib";
-
 /**
  * Made-up results for looking at the cards without a Galaxy: enough histories and items to page
  * through, one item in each state a card treats differently, names a card must show as text, and
- * the content of a text, a table and an HTML report to open.
+ * the content of a text and a table to open.
  *
  * `answer` stands in for the server. It returns the envelope a read would, cut to the page that
  * was asked for, so "Show more" on a previewed card fetches a real second page.
@@ -82,50 +80,8 @@ export const contents = [
   dataset(24, "MultiQC report", "html", "running"),
 ];
 
-/** A PNG of bars, as a report embeds a plot: one height in pixels for each bar. */
-function bars(heights: number[]): string {
-  const [width, height] = [heights.length * 6, 60];
-  const chunk = (type: string, data: Buffer) => {
-    const body = Buffer.concat([Buffer.from(type), data]);
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(data.length);
-    const check = Buffer.alloc(4);
-    check.writeUInt32BE(crc32(body));
-    return Buffer.concat([length, body, check]);
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header.set([8, 2, 0, 0, 0], 8); // 8-bit RGB
-  const rows = Array.from({ length: height }, (_, y) => {
-    const row = Buffer.alloc(1 + width * 3, 255);
-    row[0] = 0;
-    for (let x = 0; x < width; x++) {
-      if (x % 6 < 5 && height - y <= heights[Math.floor(x / 6)]!) row.set([52, 168, 83], 1 + x * 3);
-    }
-    return row;
-  });
-  const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(Buffer.concat(rows))), chunk("IEND", Buffer.alloc(0))]);
-  return `data:image/png;base64,${png.toString("base64")}`;
-}
-
 const reads = (name: string) =>
   Array.from({ length: 12 }, (_, n) => `@${name}.${n + 1}\nGATTACAGATTACACCGTAGCTAGCTAGGCTTAACG\n+\nIIIIIIIIIIIIIIIIIIIIIIIHHHHHGGGFFF##`).join("\n") + "\n";
-
-/** FastQC's report, as far as a card can show it, with what it cannot show left in. */
-const fastqc = `<!doctype html><html><head><title>FastQC report</title><style>body { font-family: serif; }</style>
-<script>document.title = "ran";</script></head><body>
-<h1>FastQC report: reads_R1.fastq.gz</h1>
-<h2>Basic Statistics</h2>
-<table><thead><tr><th>Measure</th><th>Value</th></tr></thead><tbody>
-<tr><td>Total Sequences</td><td>1,204,331</td></tr><tr><td>Sequence length</td><td>35-151</td></tr><tr><td>%GC</td><td>48</td></tr>
-</tbody></table>
-<h2>Per base sequence quality</h2>
-<p><img src="${bars([52, 54, 55, 55, 54, 53, 51, 50, 48, 46, 43, 40, 36, 31, 26])}" alt="Per base quality graph"></p>
-<p>Scores fall towards the end of the reads. <a href="https://www.bioinformatics.babraham.ac.uk/projects/fastqc/">FastQC</a> flags this as a warning.</p>
-<img src="https://example.org/logo.png" alt="(an outside image, left out)">
-<button onclick="alert('report')">An interactive control, left out</button>
-</body></html>`;
 
 /** What get_content_as_text gives for each dataset with text. Any other has none, as a BAM has none. */
 const texts: Record<string, string> = {
@@ -134,7 +90,6 @@ const texts: Record<string, string> = {
   d6: reads("R1.trimmed"),
   d4: ">chr1 reference\n" + Array.from({ length: 30 }, (_, n) => "ACGT".repeat(15).slice(n % 4) + "ACGT".slice(0, n % 4)).join("\n") + "\n",
   d5: 'chr1\tHAVANA\tgene\t11869\t14409\t.\t+\t.\tgene_id "ENSG00000223972"; gene_name "DDX11L1";\n',
-  d8: fastqc,
   d18: "This text looks like markup and is shown as text: <img src=x onerror=\"alert(1)\">\n",
   d19: "",
   d20: "id\tvalue\nA\t1\nB\t2\n",

@@ -142,18 +142,6 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   /* An opened row's content: its own box, scrolled within the card. */
   .content { max-height: 360px; margin: 10px 0 0; padding: 8px 10px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--row); font-size: .78rem; line-height: 1.4; }
   pre.content { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
-  /* A report's copy, in the card's own type: none of the report's styles come with it. */
-  /* Set off by a rule at its left rather than a box, under its label. */
-  .report { max-height: 480px; margin-top: 4px; padding: 0 0 0 10px; border: 0; border-left: 2px solid var(--strong); border-radius: 0; background: none; font-size: .82rem; overflow-wrap: anywhere; }
-  .report :is(h1, h2, h3, h4, h5, h6) { margin: 10px 0 4px; font-size: .92rem; }
-  .report :is(p, pre, blockquote, table) { margin: 6px 0; }
-  .report dl { display: block; margin: 6px 0; font-size: inherit; }
-  .report ul, .report ol { margin: 6px 0; padding-left: 1.4em; border-top: 0; list-style: revert; }
-  .report li { border-bottom: 0; }
-  .report table { border-collapse: collapse; }
-  .report th, .report td { padding: 2px 6px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
-  .label { margin: 12px 0 0; color: var(--secondary); font-size: .72rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-  .report img { display: block; max-width: 100%; height: auto; margin: 6px 0; }
   /* In a narrow frame the header's buttons drop under the title, and a row's end keeps each line whole. */
   @media (max-width: 520px) {
     body { padding: 4px; }
@@ -552,148 +540,10 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     return content.nodes;
   }
 
-  /** A box of its own that scrolls, and keeps where it was scrolled to for the next render. */
-  function scrollBox(tag, className, ...children) {
-    const box = el(tag, { className, tabIndex: 0, onscroll: () => { box.scrolled = [box.scrollTop, box.scrollLeft]; } }, ...children);
-    return box;
-  }
-
-  /** Text as it is, in a box of its own that scrolls. */
+  /** Text as it is, in a box of its own that scrolls, and keeps where it was scrolled to for the next render. */
   function textBlock(text) {
-    return scrollBox("pre", "content", text);
-  }
-
-  // What a static copy of an HTML report keeps: these tags, rebuilt here, with their text.
-  const KEPT_TAGS = new Set("div span p h1 h2 h3 h4 h5 h6 table caption thead tbody tfoot tr th td ul ol li dl dt dd strong b em i u s sub sup small pre code blockquote br hr".split(" "));
-  // What it drops whole, with everything inside. Any other tag goes, and its content stays.
-  const DROPPED_TAGS = new Set("script style noscript template iframe object embed form input button textarea select svg math canvas audio video".split(" "));
-  // An image the report carries itself. SVG can hold script, so it is not one of them.
-  const IMAGE = /^data:image\\/(?:png|gif|jpeg|webp);base64,[a-z0-9+\\/]*={0,2}$/i;
-  const MOST_NODES = 10000;
-  const DEEPEST = 60;
-  // The most pixels an embedded image may have: a small file can decode to an enormous bitmap.
-  const MOST_PIXELS = 16000000;
-
-  /** An embedded image's width and height, from its PNG, GIF, WebP or JPEG header; null when unreadable. */
-  function imageSize(url) {
-    let bytes;
-    try {
-      bytes = atob(url.slice(url.indexOf(",") + 1));
-    } catch {
-      return null; // not whole base64, as where Galaxy's megabyte cut it
-    }
-    const size = headerSize(bytes);
-    // A header cut short reads as NaN, and a side of 0 says nothing of what would be drawn.
-    return size && size.every((side) => side > 0) ? size : null;
-  }
-
-  function headerSize(bytes) {
-    const at = (i) => bytes.charCodeAt(i);
-    const be16 = (i) => at(i) * 256 + at(i + 1);
-    const le16 = (i) => at(i) + at(i + 1) * 256;
-    const le24 = (i) => le16(i) + at(i + 2) * 65536;
-    if (bytes.startsWith("\\x89PNG")) return [be16(16) * 65536 + be16(18), be16(20) * 65536 + be16(22)];
-    if (bytes.startsWith("GIF8")) {
-      if (le16(6) === 0 || le16(8) === 0) return null;
-      // A browser grows the canvas to fit the first frame, so that frame bounds the size too. It
-      // follows the global colour table and any extension blocks, each a run of sized sub-blocks.
-      let i = 13 + (at(10) & 0x80 ? 3 << ((at(10) & 7) + 1) : 0);
-      while (at(i) === 0x21) {
-        for (i += 2; at(i) > 0; i += at(i) + 1);
-        i++;
-      }
-      if (at(i) !== 0x2c) return null;
-      return [Math.max(le16(6), le16(i + 1) + le16(i + 5)), Math.max(le16(8), le16(i + 3) + le16(i + 7))];
-    }
-    if (bytes.startsWith("RIFF") && bytes.slice(8, 12) === "WEBP") {
-      const chunk = bytes.slice(12, 16);
-      if (chunk === "VP8X") return [1 + le24(24), 1 + le24(27)];
-      if (chunk === "VP8L") return [1 + (((at(22) & 0x3f) << 8) | at(21)), 1 + (((at(24) & 0x0f) << 10) | (at(23) << 2) | (at(22) >> 6))];
-      if (chunk === "VP8 ") return [le16(26) & 0x3fff, le16(28) & 0x3fff];
-      return null;
-    }
-    if (!bytes.startsWith("\\xff\\xd8")) return null;
-    // A JPEG's size is in its start-of-frame segment. The markers before it are walked as libjpeg
-    // walks them: bytes that are not a marker are skipped, as are fill bytes and a stuffed FF 00,
-    // markers that stand alone take no length, and every other segment is skipped by its length.
-    for (let i = 2; i + 8 < bytes.length; ) {
-      const marker = at(i + 1);
-      if (at(i) !== 0xff || marker === 0xff) i += 1;
-      else if (marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) i += 2;
-      // Every SOFn: C4, C8 and CC, between them, are other segments.
-      else if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return [be16(i + 7), be16(i + 5)];
-      else i += 2 + be16(i + 2);
-    }
-    return null;
-  }
-
-  /**
-   * An HTML report as a static copy in a box of its own. The browser parses the report into a
-   * document that runs nothing and loads nothing; the copy is then built here from its text, the
-   * tags above, a cell's span and images carried as data. No attribute, style, link or element of
-   * the report is carried over, and only so much of it is copied. \`shown\` says whether anything
-   * was; \`cut\` that the report was longer than that.
-   */
-  function staticHtml(html) {
-    // Read through the DOM's own getters: an element the report names, an input called childNodes
-    // or an image called body, shadows the property of that name on its form or document.
-    const getter = (type, name) => Object.getOwnPropertyDescriptor(type.prototype, name).get;
-    const [typeOf, childrenOf, textOf] = [getter(Node, "nodeType"), getter(Node, "childNodes"), getter(CharacterData, "data")];
-    const [namespaceOf, tagOf] = [getter(Element, "namespaceURI"), getter(Element, "localName")];
-    const [pageOf, bodyOf] = [getter(Document, "documentElement"), getter(Document, "body")];
-    const attribute = (element, name) => Element.prototype.getAttribute.call(element, name);
-    const report = new DOMParser().parseFromString(html, "text/html");
-    const copy = scrollBox("div", "content report");
-    let seen = 0;
-    let shown = false;
-    let cut = false;
-    const walk = (node, into, depth) => {
-      for (const child of childrenOf.call(node)) {
-        if (++seen > MOST_NODES || depth > DEEPEST) {
-          cut = true;
-          return;
-        }
-        const type = typeOf.call(child);
-        if (type === 3) {
-          const text = textOf.call(child);
-          into.append(text);
-          shown ||= text.trim() !== "";
-          continue;
-        }
-        if (type !== 1 || namespaceOf.call(child) !== "http://www.w3.org/1999/xhtml") continue;
-        const tag = tagOf.call(child);
-        // What the report hides stays hidden: the copy keeps no attribute to hide it with.
-        if (DROPPED_TAGS.has(tag) || attribute(child, "hidden") !== null) continue;
-        if (tag === "img") {
-          const source = attribute(child, "src") || "";
-          const alt = attribute(child, "alt") || "";
-          const embedded = IMAGE.test(source);
-          const size = embedded ? imageSize(source) : null;
-          if (size && size[0] * size[1] <= MOST_PIXELS) into.append(el("img", { src: source, alt }));
-          else if (size) into.append("[" + (alt || "An image") + ": too large to show here]");
-          else if (embedded) into.append("[" + (alt || "An image") + ": could not be read]");
-          else if (alt) into.append(alt);
-          shown ||= embedded || alt.trim() !== "";
-          continue;
-        }
-        if (!KEPT_TAGS.has(tag)) {
-          walk(child, into, depth + 1);
-          continue;
-        }
-        const span = {};
-        for (const [name, property] of [["colspan", "colSpan"], ["rowspan", "rowSpan"]]) {
-          const value = tag === "td" || tag === "th" ? attribute(child, name) : null;
-          if (/^[1-9][0-9]?$/.test(value || "")) span[property] = Number(value);
-        }
-        const kept = el(tag, span);
-        into.append(kept);
-        walk(child, kept, depth + 1);
-      }
-    };
-    // A report hidden whole, at its html or its body, shows nothing.
-    const [page, body] = [pageOf.call(report), bodyOf.call(report)];
-    if (attribute(page, "hidden") === null && attribute(body, "hidden") === null) walk(body, copy, 0);
-    return { node: copy, shown, cut };
+    const box = el("pre", { className: "content", tabIndex: 0, onscroll: () => { box.scrolled = [box.scrollTop, box.scrollLeft]; } }, text);
+    return box;
   }
 
   function applyHost(context) {

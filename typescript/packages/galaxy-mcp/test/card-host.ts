@@ -3,93 +3,6 @@
  * it uses, and lets a test deliver host messages and click the card's buttons.
  */
 import { runInNewContext } from "node:vm";
-import { parse, type DefaultTreeAdapterTypes } from "parse5";
-
-type Parsed = DefaultTreeAdapterTypes.Node;
-const source = new WeakMap<object, Parsed>();
-const of = (node: object) => source.get(node)!;
-
-/**
- * Parsed nodes as the DOM shows them, for what the page reads: their type, tag, text, attributes
- * and children, from getters on the prototypes the page can reach as Node, CharacterData, Element
- * and Document. As in a browser, a form's named elements and a document's named images and forms
- * are own properties that shadow those getters (HTML's named properties).
- */
-class ParsedNode {
-  get nodeType() {
-    const node = of(this);
-    return node.nodeName === "#text" ? 3 : node.nodeName === "#document" ? 9 : "tagName" in node ? 1 : 8;
-  }
-  get childNodes() {
-    const node = of(this);
-    return "childNodes" in node ? node.childNodes.map(parsed) : [];
-  }
-}
-class ParsedText extends ParsedNode {
-  get data() {
-    return (of(this) as DefaultTreeAdapterTypes.TextNode).value;
-  }
-}
-class ParsedElement extends ParsedNode {
-  get namespaceURI() {
-    return (of(this) as DefaultTreeAdapterTypes.Element).namespaceURI;
-  }
-  get localName() {
-    return (of(this) as DefaultTreeAdapterTypes.Element).tagName;
-  }
-  getAttribute(name: string) {
-    return (of(this) as DefaultTreeAdapterTypes.Element).attrs.find((attribute) => attribute.name === name)?.value ?? null;
-  }
-}
-class ParsedDocument extends ParsedNode {
-  get documentElement() {
-    return parsed(this.page());
-  }
-  get body() {
-    return parsed(this.page().childNodes.find((node) => node.nodeName === "body")!);
-  }
-  private page() {
-    return (of(this) as DefaultTreeAdapterTypes.Document).childNodes.find((node) => node.nodeName === "html") as DefaultTreeAdapterTypes.Element;
-  }
-}
-
-const wrapped = new WeakMap<Parsed, object>();
-function parsed(node: Parsed): object {
-  if (wrapped.has(node)) return wrapped.get(node)!;
-  const shown = new (node.nodeName === "#text" ? ParsedText : node.nodeName === "#document" ? ParsedDocument : "tagName" in node ? ParsedElement : ParsedNode)();
-  source.set(shown, node);
-  wrapped.set(node, shown);
-  // A form's elements by name and id, and a document's images, forms, embeds and iframes by name.
-  const named = node.nodeName === "form" ? (e: DefaultTreeAdapterTypes.Element) => [attr(e, "name"), attr(e, "id")]
-    : node.nodeName === "#document" ? (e: DefaultTreeAdapterTypes.Element) => (["img", "form", "embed", "iframe", "object"].includes(e.tagName) ? [attr(e, "name")] : [])
-    : null;
-  if (named) {
-    const byName = new Map<string, object[]>();
-    for (const element of descendants(node)) for (const name of named(element)) if (name) byName.set(name, [...(byName.get(name) ?? []), parsed(element)]);
-    for (const [name, found] of byName) Object.defineProperty(shown, name, { value: found.length === 1 ? found[0] : found });
-  }
-  return shown;
-}
-const attr = (element: DefaultTreeAdapterTypes.Element, name: string) => element.attrs.find((attribute) => attribute.name === name)?.value;
-function* descendants(node: Parsed): Generator<DefaultTreeAdapterTypes.Element> {
-  for (const child of "childNodes" in node ? node.childNodes : []) {
-    if ("tagName" in child) yield child;
-    yield* descendants(child);
-  }
-}
-
-/**
- * The browser's DOMParser for an HTML page, so a test sees what a browser would make of a report:
- * parse5 is the HTML standard's parser, and a parsed document has scripting off. Everything the
- * page builds is still one of the stand-in nodes below.
- */
-let parses = 0;
-class DOMParser {
-  parseFromString(html: string) {
-    parses++;
-    return parsed(parse(html, { scriptingEnabled: false }));
-  }
-}
 
 export const toolResult = (data: unknown, pagination: Record<string, unknown> | null = null) => ({
   content: [{ type: "text", text: JSON.stringify({ success: true, data, pagination }) }],
@@ -152,12 +65,6 @@ export function runCard(html: string) {
         this.report();
       }
     },
-    DOMParser,
-    atob,
-    Node: ParsedNode,
-    CharacterData: ParsedText,
-    Element: ParsedElement,
-    Document: ParsedDocument,
     setTimeout,
     clearTimeout,
   });
@@ -189,8 +96,6 @@ export function runCard(html: string) {
     // What the card says it is showing and how much of it: the line under its header.
     scope: () => root.all((n) => n.className === "status")[0]?.text ?? "",
     origin: () => root.all((n) => n.className === "origin")[0]?.text,
-    // How many pages any card has parsed so far.
-    parses: () => parses,
   };
   return card;
 }
