@@ -10,11 +10,10 @@ entry covers all three; where something only affects one surface, it says which.
 
 Opening a dataset in the `show_history` or `show_datasets` card now reads it with
 `get_dataset_details`, where the host relays tool calls, and shows what Galaxy previews under its
-details. A dataset of datatype `html` becomes a static copy of the report, labelled as such: its
-text, headings, lists, tables and the images it carries as `data:` URLs, without its scripts,
-styles, links, forms, outside images, hidden elements or attributes other than a cell's colspan and
-rowspan. Other text, other datatypes built on HTML included, shows its first 20 lines. `show_datasets` given one id opens on that dataset. An opened
-dataset offers Open in Galaxy, for its page in Galaxy, where the host opens links and
+details: the first 20 lines of text, or Galaxy's reason it has none. A dataset of datatype `html`
+is not read; the card says it is an HTML report and points to Open in Galaxy, or to the assistant
+where that link is not shown. `show_datasets` given one id opens on that dataset. An opened dataset
+offers Open in Galaxy, for its page in Galaxy, where the host opens links and
 `get_galaxy_connections` shows the Galaxy's address. With the cards on, `get_dataset_details` is
 callable by the cards as well as the model; hiding it is still allowed, and an opened dataset then
 shows its details alone. With the cards off nothing changes. `pnpm cards:preview` has datasets to

@@ -127,16 +127,12 @@ open into their details within the card, and Full screen appears where the host 
 
 An opened dataset in the ok state also shows what `get_dataset_details` previews of it:
 
-- a dataset of datatype `html` as a static copy of the report, under a "Report" label: its text,
-  headings, lists and tables, and the PNG, GIF, JPEG or WebP images it carries as `data:` URLs, up
-  to 16 million pixels each. Of its attributes only a table cell's colspan and rowspan (1 to 99) are
-  kept. Its scripts, styles, links, forms, outside images and hidden elements are left out, and the
-  copy stops at 10,000 nodes or 60 levels deep. The report is read up to the 1,000,000 characters
-  Galaxy's text route returns.
-- any other text as its first 20 lines, including datatypes built on HTML under another name, such
-  as `ludwig_report.html`. Reading more is the agent's job.
+- text as its first 20 lines. Reading more is the agent's job.
 - for a datatype with no text preview, such as BAM, Galaxy's reason. A preview Galaxy failed to read
   can be retried.
+
+A dataset of datatype `html` is not read: the card says it is an HTML report, to be opened in Galaxy
+where Open in Galaxy is shown, or read by the agent where it is not.
 
 Open in Galaxy opens the dataset's page where the host opens links, at the address
 `get_galaxy_connections` shows; a Galaxy whose address is not shown gets no link.
