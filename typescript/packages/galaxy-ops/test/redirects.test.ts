@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createGalaxyClient } from "../src/client";
 import { createGalaxyContext } from "../src/context";
 import { GalaxyError, GalaxyValidationError } from "../src/errors";
-import { tusUploadFile, uploadPathIn } from "../src/tus-upload";
+import { tusUploadFile } from "../src/tus-upload";
+import { uploadPathIn } from "../src/upload-route";
 import { getUserOp } from "../src/operations/get-user";
 import { getPageOp } from "../src/operations/get-page";
 import { getServerInfoOp } from "../src/operations/get-server-info";
@@ -377,6 +378,25 @@ describe("tus upload: the key only goes to the configured Galaxy", () => {
       "/galaxy/api/upload/resumable_upload/abc123",
     ]);
     expect(target.hits).toHaveLength(0);
+  });
+
+  it("sends the creation POST to the route as resolved, not as the configured URL spells it", async () => {
+    const galaxy = await listen((hit, res) => {
+      if (hit.method === "POST") {
+        res.writeHead(201, {
+          "tus-resumable": "1.0.0",
+          location: `${galaxy.base}/team//api/upload/resumable_upload/abc123`,
+        });
+      } else {
+        res.writeHead(204, { "tus-resumable": "1.0.0", "upload-offset": "3" });
+      }
+      res.end();
+    });
+    await tusUploadFile({ baseUrl: `${galaxy.base}/team//.`, apiKey: KEY, path: file() });
+    expect(galaxy.hits.map((h) => `${h.method} ${h.url}`)).toEqual([
+      "POST /team//api/upload/resumable_upload",
+      "PATCH /team//api/upload/resumable_upload/abc123",
+    ]);
   });
 
   it("refuses a Location off the upload route once -- no retries -- inside the envelope", async () => {
