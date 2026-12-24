@@ -11,9 +11,11 @@ entry covers all three; where something only affects one surface, it says which.
 Ctrl-C during an operation now ends the request Galaxy has not answered yet, prints "Cancelled."
 and exits 130, as `gxy auth`, `doctor` and `api` already did. If the operation still succeeds without
 the part Ctrl-C ended, such as a preview, its result is printed and followed by "Cancelled; the
-result may be incomplete.", and it exits 130 too. Before, the first Ctrl-C did nothing until Galaxy
-answered, and an upload it stopped printed a stack trace and exited 70. In galaxy-ops, a context's
-`signal` now goes with every request, not only the pauses between them.
+result may be incomplete.", and it exits 130 too. For an operation that changes something, such as
+`run_tool`, Galaxy may already have carried out the request Ctrl-C ended, so the message says so
+and asks to check in Galaxy before running it again. Before, the first Ctrl-C did nothing until
+Galaxy answered, and an upload it stopped printed a stack trace and exited 70. In galaxy-ops, a
+context's `signal` now goes with every request, not only the pauses between them.
 
 ### `gxy api` reads any Galaxy API path with your login
 

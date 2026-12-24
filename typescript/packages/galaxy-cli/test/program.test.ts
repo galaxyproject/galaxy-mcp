@@ -220,6 +220,26 @@ describe("buildProgram", () => {
       expect(run.stdout).toContain("1e1d0c0b0a090807");
       expect(run.stderr).toBe("Cancelled; the result may be incomplete.");
     });
+
+    it("says that Galaxy may already have carried out a write it ended", async () => {
+      const run = await runCli(["create_history", "alpha"], (_conn, signal) =>
+        createGalaxyContext({
+          baseUrl: "https://g.example",
+          apiKey: "K",
+          signal,
+          fetchImpl: (async (req: Request) => {
+            // Galaxy may have made the history; the answer is what the cancel ended.
+            process.emit("SIGINT");
+            throw req.signal.reason;
+          }) as unknown as typeof fetch,
+        }),
+      );
+      expect(run.exitCode).toBe(130);
+      expect(run.stdout).toBe("");
+      expect(run.stderr).toBe(
+        "! Cancelled, but Galaxy may already have carried it out. Check in Galaxy before running it again.",
+      );
+    });
   });
 
   it("says in --help what an op needs from the server", () => {

@@ -64,6 +64,11 @@ export function buildProgram(deps: CliDeps = {}): Command {
   registerApi(program);
 
   for (const op of allOperations) {
+    // Galaxy can carry out a write whose answer Ctrl-C kept from arriving.
+    const cancelled =
+      op.readOnly === false
+        ? "! Cancelled, but Galaxy may already have carried it out. Check in Galaxy before running it again."
+        : "Cancelled.";
     const cmd = program.command(op.name).description(inCliNames(describeOperation(op), op.input));
     applyInputs(cmd, op);
     cmd.action(async (...args: unknown[]) => {
@@ -111,7 +116,7 @@ export function buildProgram(deps: CliDeps = {}): Command {
             render(result, { format: globals.format, quiet: globals.quiet });
             console.error("Cancelled; the result may be incomplete.");
           } else {
-            console.error("Cancelled.");
+            console.error(cancelled);
           }
           process.exitCode = EX_INTERRUPTED;
           return;
@@ -120,7 +125,7 @@ export function buildProgram(deps: CliDeps = {}): Command {
         process.exitCode = exitCodeFor(result.errorKind);
       } catch (e) {
         if (ac.signal.aborted) {
-          console.error("Cancelled.");
+          console.error(cancelled);
           process.exitCode = EX_INTERRUPTED;
           return;
         }
