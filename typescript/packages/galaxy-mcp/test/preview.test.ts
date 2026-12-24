@@ -66,6 +66,7 @@ describe("the preview's sample results", () => {
     const counts = await opened("d23");
     expect(counts.root.all((n) => n.tag === "pre")[0]!.text).toContain("Assigned\t812345");
     const report = await opened("d8");
+    expect(report.sent.some((message) => message.params?.name === "get_dataset_details")).toBe(false);
     expect(report.root.text).toContain("An HTML report.");
     const bam = await opened("d16");
     expect(bam.root.text).toContain("No text preview");
