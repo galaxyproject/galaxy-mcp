@@ -112,6 +112,16 @@ describe("MCP Apps cards", () => {
     expect(served[0]).toMatchObject({ text: cardPage(historyCard, "galaxy.invalid"), _meta: { ui: { prefersBorder: false } } });
   });
 
+  it.each(["usegalaxy.org", "localhost:8080"])("are served without the upload for %s, which is not a web address", async (baseUrl) => {
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await buildServer(createGalaxyContext({ baseUrl, apiKey: "k" }), { apps: true }).connect(serverSide);
+    const client = new Client({ name: "apps-test", version: "0" });
+    await client.connect(clientSide);
+    const { contents: served } = await client.readResource({ uri: historyCard.uri });
+    expect(served[0]!._meta).toEqual({ ui: { prefersBorder: false } });
+    expect(served[0]).toMatchObject({ text: cardPage(historyCard, galaxyLabel(baseUrl)) });
+  });
+
   it("name a Galaxy by its host and the path it is served under", () => {
     expect(galaxyLabel("https://usegalaxy.org/")).toBe("usegalaxy.org");
     expect(galaxyLabel("https://example.org:8443/galaxy/")).toBe("example.org:8443/galaxy");

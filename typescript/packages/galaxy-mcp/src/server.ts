@@ -28,6 +28,13 @@ export function toolNames(): string[] {
   return [...allOperations.map((op) => op.name), CONNECTIONS_TOOL];
 }
 
+/** Where a card sends a file. Nothing for an address without http(s)://, such as usegalaxy.org or localhost:8080. */
+function uploadAddress(baseUrl: string | undefined): string | undefined {
+  if (!baseUrl || !URL.canParse(baseUrl) || !new URL(baseUrl).protocol.startsWith("http")) return undefined;
+  const { origin, prefix } = uploadRouteOf(baseUrl);
+  return `${origin}${prefix}`;
+}
+
 /** MCP annotations for a single op: read-only by default, destructive only when flagged. */
 export function annotationsFor(op: { readOnly?: boolean; destructive?: boolean }): {
   readOnlyHint: boolean;
@@ -342,10 +349,8 @@ export function buildServer(
       : labelOf(galaxies.names[0]!);
     const uploadTo: Record<string, string> = {};
     for (const name of UPLOAD_TOOLS.some((tool) => hidden.has(tool)) ? [] : galaxies.names) {
-      const { baseUrl } = galaxies.contexts.get(name)!;
-      if (!baseUrl) continue;
-      const { origin, prefix } = uploadRouteOf(baseUrl);
-      uploadTo[galaxies.named ? name : ""] = `${origin}${prefix}`;
+      const route = uploadAddress(galaxies.contexts.get(name)!.baseUrl);
+      if (route) uploadTo[galaxies.named ? name : ""] = route;
     }
     for (const { name, operation, card, guidance, also } of readCards) {
       if (hidden.has(name)) continue;
