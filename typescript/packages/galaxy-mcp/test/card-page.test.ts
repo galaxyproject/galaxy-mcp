@@ -248,6 +248,7 @@ describe("the card page", () => {
 
     // Anything but an https link is not handed to the host, nor is a link from a failed call.
     for (const [answer, shown] of [
+      [{ content: [{ type: "text", text: "https://example.org/" }] }, "The tool did not answer with a link."],
       [{ structuredContent: { url: "javascript:alert(1)" } }, "The link is not an https address."],
       [{ structuredContent: { url: "http://example.org/connections/abc" } }, "The link is not an https address."],
       [{ isError: true, content: [{ type: "text", text: "Sign in again" }], structuredContent: { url: "https://example.org/x" } }, "Sign in again"],

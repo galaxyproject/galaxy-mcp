@@ -379,7 +379,8 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     try {
       const result = await request("tools/call", { name: LINK.tool, arguments: {} });
       if (result?.isError) throw new Error(result.content?.[0]?.text || "The link could not be made.");
-      const url = new URL(result?.structuredContent?.url);
+      if (!URL.canParse(result?.structuredContent?.url)) throw new Error("The tool did not answer with a link.");
+      const url = new URL(result.structuredContent.url);
       if (url.protocol !== "https:") throw new Error("The link is not an https address.");
       const answer = await request("ui/open-link", { url: url.href });
       if (answer?.isError) throw new Error("The host did not open the link.");
