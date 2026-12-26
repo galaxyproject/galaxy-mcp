@@ -1086,9 +1086,16 @@ def cases() -> list[Case]:  # noqa: PLR0915 -- a flat table reads better than he
     )
 
     # -- get_history_details -------------------------------------------------
-    # Two requests, in this order: the history itself, then its contents, which are
-    # fetched only to be counted. The count is every item the history holds, deleted
-    # and hidden included, which is why the metadata's own numbers will not do.
+    # Two requests, in this order: the history itself, then one item of its contents with
+    # Galaxy's count beside it. The count is every item the history holds, deleted and
+    # hidden included, which is why the metadata's own numbers will not do.
+    def contents_count(rows: list[dict[str, Any]]) -> dict[str, Any]:
+        return route(
+            "/api/histories/h0000/contents",
+            {"contents": rows[:1], "stats": {"total_matches": len(rows)}},
+            query={"v": "dev", "limit": "1"},
+        )
+
     history_record = {
         "id": "h0000",
         "name": "History 0",
@@ -1111,7 +1118,7 @@ def cases() -> list[Case]:  # noqa: PLR0915 -- a flat table reads better than he
         lambda: get_history_details_fn("h0000"),
         [
             route("/api/histories/h0000", history_record),
-            route("/api/histories/h0000/contents", content_rows(4)),
+            contents_count(content_rows(4)),
         ],
     )
     add(
@@ -1122,7 +1129,7 @@ def cases() -> list[Case]:  # noqa: PLR0915 -- a flat table reads better than he
         lambda: get_history_details_fn("h0000"),
         [
             route("/api/histories/h0000", history_record),
-            route("/api/histories/h0000/contents", []),
+            contents_count([]),
         ],
     )
     # The name is read with dict.get and falls back to the id that was asked for, so a
@@ -1138,7 +1145,7 @@ def cases() -> list[Case]:  # noqa: PLR0915 -- a flat table reads better than he
                 "/api/histories/h0000",
                 {k: v for k, v in history_record.items() if k != "name"},
             ),
-            route("/api/histories/h0000/contents", content_rows(1)),
+            contents_count(content_rows(1)),
         ],
     )
 
@@ -4827,6 +4834,27 @@ def http_failure_cases(add: AddFailure) -> None:
         "a 403, whose hint is about the account",
         {"history_id": "h0000403"},
         [fail("/api/histories/h0000403/contents", 403, DENIED)],
+    )
+    # The history is a bioblend GET and its count is not, so the two failures read differently.
+    add(
+        "get_history_details",
+        "count_failed",
+        "the history was read and its count was not, which quotes the contents URL",
+        {"history_id": "h0000500"},
+        [
+            route("/api/histories/h0000500", {"id": "h0000500", "name": "History 500"}),
+            fail("/api/histories/h0000500/contents", 500, BROKEN),
+        ],
+    )
+    add(
+        "get_history_details",
+        "no_count",
+        "a Galaxy that ignores the stats media type sends the page alone, which is no count",
+        {"history_id": "h0000"},
+        [
+            route("/api/histories/h0000", {"id": "h0000", "name": "History 0"}),
+            route("/api/histories/h0000/contents", content_rows(1)),
+        ],
     )
     add(
         "get_tool_run_examples",

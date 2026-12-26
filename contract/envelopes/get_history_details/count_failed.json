@@ -1,0 +1,14 @@
+{
+  "$comment": "A failed tool call from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `result` is the CallToolResult the MCP wire carries, dumped the way the SDK dumps it (by alias, JSON mode, None-valued fields left out). `sentence` is the same text with FastMCP's own wrapper removed, which is what the tool itself said.",
+  "outcome": "failure",
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "Error calling tool 'get_history_details': Get history details failed: 500 Server Error: Internal Server Error for url: https://galaxy.example/api/histories/h0000500/contents?v=dev&limit=1 (Server error - try again later or contact admin). Context: history_id=h0000500"
+      }
+    ],
+    "isError": true
+  },
+  "sentence": "Get history details failed: 500 Server Error: Internal Server Error for url: https://galaxy.example/api/histories/h0000500/contents?v=dev&limit=1 (Server error - try again later or contact admin). Context: history_id=h0000500"
+}
