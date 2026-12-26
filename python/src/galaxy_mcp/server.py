@@ -4727,7 +4727,8 @@ def upload_file(path: str, history_id: str | None = None) -> GalaxyResult:
     """
     require_local_files(
         "upload_file",
-        "Use upload_file_from_url to load data the Galaxy server can fetch itself.",
+        "Use start_file_upload to send a file from your machine, or upload_file_from_url for data "
+        "the Galaxy server can fetch itself.",
     )
     state = ensure_connected()
     gi: GalaxyInstance = state["gi"]
