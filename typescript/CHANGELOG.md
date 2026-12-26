@@ -19,6 +19,14 @@ callable by the cards as well as the model; hiding it is still allowed, and an o
 shows its details and, for an HTML report, that it is one. With the cards off nothing changes.
 `pnpm cards:preview` has datasets to open.
 
+### `get_dataset_details` previews are bounded in size
+
+A preview is at most about 30 KB of text, whatever `previewLines` asks for: a line has no maximum
+length, and one-line JSON or FASTA used to answer with the whole peek, up to 1 MB. Whole lines are
+kept, or the start of the first when it alone is too long, and `preview.truncated` says so. That flag
+is no longer true for a dataset of exactly `previewLines` lines, whose final newline was counted as
+one more.
+
 ### `gxy api` reads any Galaxy API path with your login
 
 `gxy api <path>` (also `galaxy-cli api`) makes one GET request to the Galaxy API and prints the body

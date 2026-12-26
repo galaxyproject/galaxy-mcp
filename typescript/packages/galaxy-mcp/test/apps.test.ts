@@ -445,6 +445,11 @@ describe("an opened dataset", () => {
     expect(card.root.text).toContain("The first 2 lines; the assistant can read more.");
     await card.click("Back");
     await openRow(card, 0);
+    // One line, itself cut to the size a preview holds.
+    await card.deliver({ id: card.sent.at(-1)!.id, result: toolResult(preview("{", { truncated: true })) });
+    expect(card.root.text).toContain("The start of the dataset; the assistant can read more.");
+    await card.click("Back");
+    await openRow(card, 0);
     await card.deliver({ id: card.sent.at(-1)!.id, result: toolResult(preview("a\nb", { content_truncated_by_galaxy: true })) });
     expect(card.root.text).toContain("The start of the dataset; the assistant can read more.");
   });

@@ -2498,6 +2498,32 @@ def dataset_details_cases(add: AddCase) -> None:
             ),
         ],
     )
+    for case, note, text in (
+        (
+            "peek_of_one_long_line",
+            "one line past the size a preview holds, cut before a character",
+            "a" + "\u00e9" * 17_000,
+        ),
+        (
+            "peek_of_long_lines",
+            "whole lines up to the size a preview holds",
+            ("ACGT" * 3_000 + "\n") * 4,
+        ),
+    ):
+        add(
+            "get_dataset_details",
+            case,
+            note,
+            {"dataset_id": "d0000001"},
+            lambda: get_dataset_details_fn("d0000001"),
+            [
+                route("/api/datasets/d0000001", record),
+                route(
+                    "/api/datasets/d0000001/get_content_as_text",
+                    {"item_data": text, "truncated": False},
+                ),
+            ],
+        )
     add(
         "get_dataset_details",
         "galaxy_cut_the_peek_itself",
