@@ -105,9 +105,9 @@ describe("buildProgram", () => {
     const names = program.commands.map((c) => c.name());
     expect(names).toContain("get_histories");
     expect(names).toContain("create_history");
-    // the commands that are not operations: the `auth` group, `skill`, `doctor`, and the two for
-    // shell completion
-    const others = ["auth", "skill", "doctor", "completion", "__complete"];
+    // the commands that are not operations: the `auth` group, `skill`, `doctor`, `api`, and the two
+    // for shell completion
+    const others = ["auth", "skill", "doctor", "api", "completion", "__complete"];
     for (const name of others) expect(names).toContain(name);
     expect(names.filter((n) => !others.includes(n)).length).toBe(allOperations.length);
   });

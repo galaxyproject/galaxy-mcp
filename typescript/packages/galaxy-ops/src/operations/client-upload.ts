@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { GalaxyContext } from "../context";
 import { GalaxyConnectionError, GalaxyNotFoundError, GalaxyValidationError, httpError } from "../errors";
-import { uploadPathIn, uploadRouteOf } from "../upload-route";
+import { UPLOAD_ID, uploadPathIn, uploadRouteOf } from "../upload-route";
 import { addUpload, type UploadResult } from "./add-upload";
 import { register, runOperation } from "./registry";
 import type { AnyOperation, Operation } from "./types";
@@ -102,6 +102,12 @@ export const finishFileUploadOp: Operation<typeof finishInput, UploadResult> = {
     "it creates nothing and says how many Galaxy has; send the rest from there and call it again.",
   input: finishInput,
   run: async ({ historyId, sessionId, fileName }, ctx) => {
+    // The id goes into the HEAD's path with the API key and into the fetch: only an upload's.
+    if (!UPLOAD_ID.test(sessionId)) {
+      throw new GalaxyValidationError(
+        "session_id must be the one start_file_upload answered with. Nothing was sent to Galaxy.",
+      );
+    }
     // Galaxy would make a dataset of a partial upload without a word.
     const answer = await uploadRequest(
       ctx,
@@ -111,6 +117,11 @@ export const finishFileUploadOp: Operation<typeof finishInput, UploadResult> = {
       "Galaxy does not have this upload, or it expired. Start again with start_file_upload.",
     );
     const [received, size] = [answer.get("upload-offset"), answer.get("upload-length")];
+    if (![received, size].every((value) => /^[0-9]+$/.test(value ?? ""))) {
+      throw new GalaxyConnectionError(
+        "Galaxy did not say how many bytes of the upload it has, so nothing was added. Try finish_file_upload again.",
+      );
+    }
     if (received !== size) {
       throw new GalaxyValidationError(
         `The upload is incomplete: Galaxy has ${received} of ${size} bytes. Send the rest from there, then ` +

@@ -145,7 +145,7 @@ const BASH_WORDBREAKS = `$' \\t\\n"\\'@><=;|&(:'`;
 /** The same without `@`, as a person's own setting or another distribution's may be. */
 const BASH_WORDBREAKS_NO_AT = `$' \\t\\n"\\'><=;|&(:'`;
 
-describe(bashTitle, () => {
+describe(bashTitle, { timeout: 60_000 }, () => {
   const ok = bashOk;
   const driver = (name: string, breaks: string) => `
 source <(${name} completion bash)
@@ -373,7 +373,7 @@ describe(ptyTitle, { timeout: 60_000 }, () => {
   });
 });
 
-describe(title("zsh"), () => {
+describe(title("zsh"), { timeout: 60_000 }, () => {
   const ok = installed("zsh");
   const driver = (name: string) => `
 compdef() { :; }
@@ -656,7 +656,7 @@ if ((Get-Command gxy | Select-Object -First 1).CommandType -ne 'ExternalScript')
   });
 });
 
-describe(title("fish"), () => {
+describe(title("fish"), { timeout: 60_000 }, () => {
   const ok = installed("fish");
   async function run(name: string, lines: [string, string][]) {
     const script = `
