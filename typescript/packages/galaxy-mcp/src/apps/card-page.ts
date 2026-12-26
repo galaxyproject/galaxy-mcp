@@ -414,16 +414,28 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     say("Uploading " + file.name + "\u2026");
     try {
       const opened = await call("start_file_upload", { file_name: file.name, size: file.size });
-      for (let sent = 0; sent < file.size; sent += opened.chunk_bytes) {
+      const tus = (method, headers, body) =>
+        fetch(opened.upload_url, { method, headers: { "Tus-Resumable": "1.0.0", ...headers }, body, credentials: "omit", redirect: "error" }).catch(() => null);
+      let sent = 0;
+      let retries = 0;
+      while (sent < file.size) {
         say("Uploading " + file.name + ": " + Math.floor((sent / file.size) * 100) + "%");
-        const answer = await fetch(opened.upload_url, {
-          method: "PATCH",
-          headers: { "Tus-Resumable": "1.0.0", "Upload-Offset": String(sent), "Content-Type": "application/offset+octet-stream" },
-          body: file.slice(sent, sent + opened.chunk_bytes),
-          credentials: "omit",
-          redirect: "error",
-        }).catch(() => { throw new Error("The connection to Galaxy was lost. Upload the file again."); });
-        if (!answer.ok) throw new Error("Galaxy refused the file (HTTP " + answer.status + ").");
+        let answer = await tus("PATCH", { "Upload-Offset": String(sent), "Content-Type": "application/offset+octet-stream" }, file.slice(sent, sent + opened.chunk_bytes));
+        if (answer?.ok) {
+          sent += opened.chunk_bytes;
+          retries = 0;
+          continue;
+        }
+        // Ask Galaxy how many bytes it has, and go on from there.
+        do {
+          const passing = !answer || answer.status >= 500 || answer.status === 409 || answer.status === 423;
+          if (!passing || retries === 2) {
+            throw new Error(answer ? "Galaxy refused the file (HTTP " + answer.status + ")." : "The connection to Galaxy was lost. Upload the file again.");
+          }
+          await new Promise((resolve) => setTimeout(resolve, ++retries * 2000));
+          answer = await tus("HEAD");
+        } while (!answer?.ok);
+        sent = Number(answer.headers.get("Upload-Offset"));
       }
       sentAll = true;
       const added = await call("finish_file_upload", { history_id: to.history, session_id: opened.session_id, file_name: file.name });

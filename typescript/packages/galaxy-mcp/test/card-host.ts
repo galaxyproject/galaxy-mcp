@@ -70,7 +70,8 @@ export function runCard(html: string, fetch?: (url: string, init: RequestInit) =
         this.report();
       }
     },
-    setTimeout,
+    // The page waits before it tries an upload again; only its wait for the host is kept.
+    setTimeout: (f: () => void, ms: number) => setTimeout(f, ms < 30000 ? 0 : ms),
     clearTimeout,
     fetch,
   });

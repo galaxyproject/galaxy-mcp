@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createGalaxyContext } from "@galaxyproject/galaxy-ops";
@@ -281,6 +281,10 @@ describe("the history card's Upload file button", () => {
   const file = new File(["0123456789"], "counts.tsv");
   const reply = (status: number, headers: Record<string, string> = { "Tus-Resumable": "1.0.0" }) => new Response(null, { status, headers });
 
+  const lost = new TypeError("Failed to fetch");
+  /** Galaxy's answer when asked how much of the upload it has. */
+  const at = (offset: number) => reply(200, { "Tus-Resumable": "1.0.0", "Upload-Offset": String(offset) });
+
   /** The card on a history of usegalaxy.eu, which answers the card's requests in turn. */
   async function open(data: object, ...replies: (Response | Error)[]) {
     const seen: { method: string; url: string; offset: string | undefined; body: unknown }[] = [];
@@ -315,6 +319,23 @@ describe("the history card's Upload file button", () => {
     expect(call()).toEqual({ name: "show_history", arguments: { history_id: "h1", limit: 5, server: "eu" } });
   });
 
+  it.each([
+    ["a lost connection", lost],
+    ["a 5xx", reply(502)],
+    ["an offset Galaxy is not at", reply(409)],
+  ])("goes on from the bytes Galaxy has after %s", async (_, failed) => {
+    const { card, seen, call } = await open(shown, reply(404), reply(204), failed, at(8), reply(204));
+    await card.click("Upload file");
+    await card.pick(file);
+    await card.answer(toolResult({ upload_url: `${ROUTE}u1`, session_id: "u1", chunk_bytes: 6 }));
+    await vi.waitFor(() => expect(call().name).toBe("finish_file_upload"));
+    expect(seen.slice(2)).toEqual([
+      { method: "PATCH", url: `${ROUTE}u1`, offset: "6", body: "6789" },
+      { method: "HEAD", url: `${ROUTE}u1`, offset: undefined, body: undefined },
+      { method: "PATCH", url: `${ROUTE}u1`, offset: "8", body: "89" },
+    ]);
+  });
+
   it("sends the file to the history it was picked for, though the card has moved on", async () => {
     const { card, call } = await open(shown, reply(404), reply(204));
     await card.click("Upload file");
@@ -325,14 +346,17 @@ describe("the history card's Upload file button", () => {
   });
 
   it.each([
-    ["Galaxy refused the file (HTTP 413).", reply(413)],
-    ["The connection to Galaxy was lost.", new TypeError("Failed to fetch")],
-  ])("says when the file did not arrive: %s", async (said, answer) => {
-    const { card, call } = await open(shown, reply(404), answer);
+    ["Galaxy refused the file (HTTP 413).", ["PATCH"], [reply(413)]],
+    ["Galaxy refused the file (HTTP 404).", ["PATCH", "HEAD"], [lost, reply(404)]],
+    ["Galaxy refused the file (HTTP 503).", ["PATCH", "HEAD", "HEAD"], [lost, lost, reply(503)]],
+    ["The connection to Galaxy was lost.", ["PATCH", "HEAD", "PATCH", "HEAD", "PATCH"], [lost, at(0), lost, at(0), lost]],
+  ])("says when the file did not arrive: %s", async (said, methods, replies) => {
+    const { card, call, seen } = await open(shown, reply(404), ...replies);
     await card.click("Upload file");
     await card.pick(file);
     await card.answer(toolResult({ upload_url: `${ROUTE}u1`, session_id: "u1", chunk_bytes: 100 }));
-    expect(card.root.text).toContain(`counts.tsv was not uploaded. ${said}`);
+    await vi.waitFor(() => expect(card.root.text).toContain(`counts.tsv was not uploaded. ${said}`));
+    expect(seen.slice(1).map((request) => request.method)).toEqual(methods);
     expect(call().name).toBe("start_file_upload");
     expect(card.button("Upload file")!.disabled).toBe(false);
   });
