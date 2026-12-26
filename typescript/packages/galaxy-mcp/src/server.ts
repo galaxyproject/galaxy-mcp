@@ -94,7 +94,7 @@ const localFileTools: Record<string, { uses: (input: Record<string, unknown>) =>
   download_dataset: {
     uses: (input) => Boolean(input.filePath),
     action: "download_dataset(file_path=...)",
-    alternative: "Omit file_path to receive the content in the response instead.",
+    alternative: "Use get_dataset_details to read the start of a text dataset.",
   },
 };
 

@@ -40,8 +40,8 @@ describe("tools that take a path on the server", () => {
         type: "text",
         text:
           "Error calling tool 'download_dataset': download_dataset(file_path=...) is disabled over HTTP transports, " +
-          "because the path would refer to the MCP server's filesystem rather than yours. Omit file_path to receive " +
-          "the content in the response instead. Operators of a trusted single-user deployment can re-enable it with " +
+          "because the path would refer to the MCP server's filesystem rather than yours. Use get_dataset_details to " +
+          "read the start of a text dataset. Operators of a trusted single-user deployment can re-enable it with " +
           "GALAXY_MCP_ALLOW_LOCAL_FILES=1.",
       },
     ]);

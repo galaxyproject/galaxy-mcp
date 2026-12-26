@@ -83,6 +83,23 @@ describe("finish_file_upload", () => {
     expect(seen).toHaveLength(1);
   });
 
+  it.each([
+    {},
+    { "upload-length": "12" },
+    { "upload-offset": "", "upload-length": "" },
+    { "upload-offset": "-1", "upload-length": "-1" },
+  ])("creates nothing when Galaxy does not say how much it has: %j", async (headers) => {
+    const { ctx, seen } = galaxy(new Response(null, { headers }));
+    await expect(finishFileUpload(finish, ctx)).rejects.toThrow("did not say how many bytes");
+    expect(seen).toHaveLength(1);
+  });
+
+  it.each(["", "../../version", `${SESSION}#x`, `${SESSION}?part=1`, `${SESSION}?`])("sends nothing for the session id %j", async (sessionId) => {
+    const { ctx, seen } = galaxy();
+    await expect(finishFileUpload({ ...finish, sessionId }, ctx)).rejects.toThrow("Nothing was sent to Galaxy");
+    expect(seen).toHaveLength(0);
+  });
+
   it.each([404, 410])("says to start again when Galaxy answers %s", async (status) => {
     const { ctx } = galaxy(new Response(null, { status }));
     await expect(finishFileUpload(finish, ctx)).rejects.toThrow(GalaxyNotFoundError);
