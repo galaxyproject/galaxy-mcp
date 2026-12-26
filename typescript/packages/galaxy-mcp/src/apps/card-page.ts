@@ -503,7 +503,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     const more = shown < view.items.length || (PAGE_TOOL && view.nextOffset !== null && canCallTools);
     const actions = [
       shown > STEP ? el("button", { type: "button", className: "link", onclick: () => { shown = Math.max(STEP, shown - STEP); render(); } }, "Show less") : null,
-      more || failure ? el("button", { type: "button", className: "link", disabled: loading || uploading, onclick: showMore }, loading ? "Loading\\u2026" : failure ? "Retry" : "Show more") : null,
+      more || failure ? el("button", { type: "button", className: "link", disabled: loading, onclick: showMore }, loading ? "Loading\\u2026" : failure ? "Retry" : "Show more") : null,
     ].filter(Boolean);
     return [
       view.caption ? el("p", { className: "note" }, el("b", {}, "Assistant note"), view.caption) : null,

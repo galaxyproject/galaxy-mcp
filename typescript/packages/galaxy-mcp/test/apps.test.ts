@@ -375,6 +375,17 @@ describe("the history card's Upload file button", () => {
     expect(card.rows()).toEqual(["reads.fastq", "samples", "counts.tsv"]);
   });
 
+  it("shows more rows while a file is on its way", async () => {
+    const rows = Array.from({ length: 8 }, (_, i) => ({ id: `d${i}`, hid: i, name: `file ${i}`, history_content_type: "dataset" }));
+    const { card } = await open({ ...shown, contents: rows }, reply(404));
+    await card.click("Upload file");
+    await card.pick(file);
+    expect(card.button("Upload file")!.disabled).toBe(true);
+    expect(card.button("Show more")!.disabled).toBe(false);
+    await card.click("Show more");
+    expect(card.rows()).toHaveLength(8);
+  });
+
   it("can page a new result that arrives while a page of the old one is on its way", async () => {
     const { card } = await open(shown, reply(404));
     const paged = { success: true, data: shown, pagination: { total_items: 9, has_next: true, next_offset: 2 }, server: "eu" };
