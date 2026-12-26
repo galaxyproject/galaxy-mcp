@@ -6,15 +6,13 @@ import { keyringService } from "../keyring-store";
 import { configDir, hostsFile, tildePath } from "../paths";
 import { AuthError, removedBy, type AuthDeps, type StoredLogin } from "../types";
 import { fail, sanitize, wantsJson } from "./common";
+import { EX_INTERRUPTED } from "../../exit";
 
 export interface LogoutOptions {
   host?: string;
   /** Aborted on Ctrl-C (or SIGTERM, SIGHUP) by the caller: stop waiting for the revocation. */
   signal?: AbortSignal;
 }
-
-/** 128 + SIGINT; the caller turns it into the code of the signal that actually came. */
-const EX_INTERRUPTED = 130;
 
 /** `p`'s result, or "interrupted" as soon as `signal` aborts (`p` is left to end on its own). */
 function raceAbort(p: Promise<string | null>, signal: AbortSignal): Promise<string | null> {

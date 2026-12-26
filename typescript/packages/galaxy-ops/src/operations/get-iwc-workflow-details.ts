@@ -21,8 +21,8 @@ type In = { trsId: string };
 
 const INPUT_TYPES = new Set(["data_input", "data_collection_input", "parameter_input"]);
 
-async function run(i: In, _ctx: GalaxyContext): Promise<IwcWorkflowDetail> {
-  const workflows = await fetchIwcWorkflows();
+async function run(i: In, ctx: GalaxyContext): Promise<IwcWorkflowDetail> {
+  const workflows = await fetchIwcWorkflows(ctx.signal);
   const wf = workflows.find((w) => w.trsID === i.trsId);
   // server.py, get_iwc_workflow_details: this refusal is raised INSIDE its try, so the
   // tool's own sentence wraps it -- the same prefix a refused manifest fetch gets.

@@ -30,11 +30,16 @@ export type GalaxyClient = Client<GalaxyApiPaths>;
  * origin. The Python server refuses the same hops: its GETs force `allow_redirects=False`
  * and bioblend already sends every write without following. No Galaxy API route a tool
  * calls answers with a redirect, so this costs nothing that works today.
+ *
+ * `signal` goes with every request, so cancelling it ends a request in flight, not only a
+ * wait between requests. A call that passes its own signal replaces it, so that signal has
+ * to include this one, as the version probe's does.
  */
 export function createGalaxyClient(
   baseUrl: string,
   apiKey: string,
   fetchImpl?: ClientOptions["fetch"],
+  signal?: AbortSignal,
 ): GalaxyClient {
   const guardedFetch = refuseRedirects(
     baseUrl,
@@ -44,6 +49,7 @@ export function createGalaxyClient(
     baseUrl,
     headers: { "x-api-key": apiKey },
     redirect: "manual",
+    signal,
     fetch: guardedFetch,
   });
   client.use({

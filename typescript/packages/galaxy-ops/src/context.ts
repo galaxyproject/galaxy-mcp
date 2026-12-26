@@ -190,7 +190,7 @@ export function createGalaxyContext(opts: CreateContextOptions): GalaxyContext {
   // end up in the middle of every path, or trailing slashes. The URL as configured is kept for
   // what the server shows of it, and redacts.
   const requestBase = opts.baseUrl.split(/[?#]/, 1)[0]!.replace(/\/+$/, "");
-  const client = createGalaxyClient(requestBase, opts.apiKey, opts.fetchImpl);
+  const client = createGalaxyClient(requestBase, opts.apiKey, opts.fetchImpl, opts.signal);
   return {
     client,
     baseUrl: opts.baseUrl,
