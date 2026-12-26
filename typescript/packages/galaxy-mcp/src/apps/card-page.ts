@@ -168,6 +168,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   let collapsed = false;
   let opened = null; // index of the row whose detail is open
   let loading = false;
+  let latest = 0; // counts results and reopens, so that a reopen can tell a newer one came
   let failure = null;
   let origin = GALAXY;
   const reached = new Set(); // the upload routes this frame can use
@@ -206,6 +207,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       opening = args;
       for (const key of KEEP) if (args[key] !== undefined) kept[key] = args[key];
     } else if (message.method === "ui/notifications/tool-result") {
+      latest++;
       show(message.params);
     } else if (message.method === "ui/resource-teardown") {
       post({ jsonrpc: "2.0", id: message.id, result: {} });
@@ -331,15 +333,17 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   }
 
   async function reopen() {
+    const mine = ++latest;
     loading = true;
     render();
     try {
-      show(await request("tools/call", { name: OPEN_TOOL, arguments: opening }));
+      const result = await request("tools/call", { name: OPEN_TOOL, arguments: opening });
+      if (mine === latest) show(result);
     } catch (error) {
+      if (mine !== latest) return;
       view = null;
       opened = null;
       failure = error.message;
-    } finally {
       loading = false;
       render();
     }

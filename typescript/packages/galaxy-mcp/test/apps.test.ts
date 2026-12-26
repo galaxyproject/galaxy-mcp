@@ -386,6 +386,43 @@ describe("the history card's Upload file button", () => {
     expect(card.rows()).toHaveLength(8);
   });
 
+  it.each([
+    ["answer", { result: toolResult(shown) }],
+    ["failure", { error: { code: -32001, message: "Request timed out" } }],
+  ])("keeps a newer result when the %s of a reopen after an upload comes late", async (_, late) => {
+    const { card, call } = await open(shown, reply(404), reply(204));
+    await card.click("Upload file");
+    await card.pick(file);
+    await card.answer(toolResult({ upload_url: `${ROUTE}u1`, session_id: "u1", chunk_bytes: 100 }));
+    await card.answer(toolResult({ outputs: [{ id: "d9", hid: 3 }] }));
+    const reopen = card.sent.at(-1)!;
+    expect(reopen.params.name).toBe("show_history");
+    const other = { history_id: "h2", contents: [{ id: "d5", hid: 1, name: "peaks.bed", history_content_type: "dataset" }] };
+    await card.open({ history_id: "h2" }, other, { total_items: 9, has_next: true, next_offset: 1 });
+    void card.click("Show more");
+    expect(call().arguments).toMatchObject({ history_id: "h2", offset: 1 });
+    await card.deliver({ id: reopen.id, ...late });
+    expect(card.rows()).toEqual(["peaks.bed"]);
+    // The page asked for since is still on its way.
+    expect(card.button("Loading\u2026")!.disabled).toBe(true);
+  });
+
+  it("shows the reopen after an upload, not an earlier Retry that answers first", async () => {
+    const { card } = await open(shown, reply(404), reply(204));
+    await card.click("Upload file");
+    await card.deliver({ method: "ui/notifications/tool-result", params: { isError: true, content: [{ type: "text", text: "Timed out." }] } });
+    void card.click("Retry");
+    const retry = card.sent.at(-1)!.id;
+    await card.pick(file);
+    await card.answer(toolResult({ upload_url: `${ROUTE}u1`, session_id: "u1", chunk_bytes: 100 }));
+    await card.answer(toolResult({ outputs: [{ id: "d9", hid: 3 }] }));
+    const reopen = card.sent.at(-1)!.id;
+    await card.deliver({ id: retry, result: toolResult(shown) });
+    const added = { id: "d9", hid: 3, name: "counts.tsv", history_content_type: "dataset" };
+    await card.deliver({ id: reopen, result: toolResult({ ...shown, contents: [...contents, added] }) });
+    expect(card.rows()).toEqual(["reads.fastq", "samples", "counts.tsv"]);
+  });
+
   it("can page a new result that arrives while a page of the old one is on its way", async () => {
     const { card } = await open(shown, reply(404));
     const paged = { success: true, data: shown, pagination: { total_items: 9, has_next: true, next_offset: 2 }, server: "eu" };
