@@ -27,9 +27,6 @@ from .envelope_fixtures import (
 from .python_unicode import PINNED_UNICODE_VERSION
 from .test_helpers import invoke_workflow_fn
 
-# Goldens whose contents depend on the interpreter's Unicode tables, so they are only
-# reproducible on the pinned Unicode edition (see tests/python_unicode.py). Python 3.14
-# carries Unicode 16.0, where U+A7CB is a letter, so these cases differ there.
 UNICODE_DEPENDENT = frozenset(
     {
         "recommend_iwc_workflows/letter_added_after_unicode_15.json",
