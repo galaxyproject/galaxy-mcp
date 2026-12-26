@@ -4142,9 +4142,6 @@ def get_dataset_details(
                 else:
                     lines = content_str.split("\n")
                     preview = "\n".join(lines[:preview_lines])
-                    # A last line's own newline leaves an empty string after the split,
-                    # which is not a line cut.
-                    dropped = "\n".join(lines[preview_lines:])
 
                     # No total_lines: it only ever meant something while the whole
                     # file was downloaded, and counting the lines of a peek reads as a
@@ -4152,7 +4149,7 @@ def get_dataset_details(
                     result_data["preview"] = {
                         "lines": preview,
                         "preview_lines": min(preview_lines, len(lines)),
-                        "truncated": dropped != "",
+                        "truncated": len(lines) > preview_lines,
                         "content_truncated_by_galaxy": cut_by_galaxy,
                     }
 

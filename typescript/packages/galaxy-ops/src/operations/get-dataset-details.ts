@@ -148,12 +148,10 @@ async function previewFor(
     // No total_lines: it only ever meant something while the whole file was downloaded, and
     // counting the lines of a peek reads as a count of the dataset.
     const all = itemData.split("\n");
-    // A last line's own newline leaves an empty string after the split, which is not a line cut.
-    const dropped = all.slice(previewLines).join("\n");
     return {
       lines: all.slice(0, previewLines).join("\n"),
       preview_lines: Math.min(previewLines, all.length),
-      truncated: dropped !== "",
+      truncated: all.length > previewLines,
       content_truncated_by_galaxy: cutByGalaxy,
     };
   } catch (e) {

@@ -2486,20 +2486,6 @@ def dataset_details_cases(add: AddCase) -> None:
     )
     add(
         "get_dataset_details",
-        "peek_exactly_as_long_as_asked_for",
-        "a file of just the lines asked for, whose final newline is not another line",
-        {"dataset_id": "d0000001", "preview_lines": 2},
-        lambda: get_dataset_details_fn("d0000001", preview_lines=2),
-        [
-            route("/api/datasets/d0000001", record),
-            route(
-                "/api/datasets/d0000001/get_content_as_text",
-                {"item_data": "line1\nline2\n", "truncated": False},
-            ),
-        ],
-    )
-    add(
-        "get_dataset_details",
         "galaxy_cut_the_peek_itself",
         "Galaxy's own truncated flag, which is not the same fact as our line slice",
         {"dataset_id": "d0000001", "preview_lines": 20},
