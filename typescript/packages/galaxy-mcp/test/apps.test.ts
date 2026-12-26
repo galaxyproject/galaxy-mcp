@@ -359,6 +359,7 @@ describe("the history card's Upload file button", () => {
     ["Galaxy refused the file (HTTP 413).", ["PATCH"], [reply(413)]],
     ["Galaxy refused the file (HTTP 404).", ["PATCH", "HEAD"], [lost, reply(404)]],
     ["Galaxy refused the file (HTTP 503).", ["PATCH", "HEAD", "HEAD"], [lost, lost, reply(503)]],
+    ["Galaxy did not say how much of the file it has.", ["PATCH", "HEAD"], [lost, reply(200, { "Tus-Resumable": "1.0.0" })]],
     ["The connection to Galaxy was lost.", ["PATCH", "HEAD", "PATCH", "HEAD", "PATCH"], [lost, at(0), lost, at(0), lost]],
   ])("says when the file did not arrive: %s", async (said, methods, replies) => {
     const { card, call, seen } = await open(shown, reply(404), ...replies);

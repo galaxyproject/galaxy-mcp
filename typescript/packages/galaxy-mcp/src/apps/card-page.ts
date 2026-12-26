@@ -435,7 +435,9 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
           await new Promise((resolve) => setTimeout(resolve, ++retries * 2000));
           answer = await tus("HEAD");
         } while (!answer?.ok);
-        sent = Number(answer.headers.get("Upload-Offset"));
+        const has = answer.headers.get("Upload-Offset");
+        if (!/^[0-9]+$/.test(has ?? "")) throw new Error("Galaxy did not say how much of the file it has. Upload the file again.");
+        sent = Number(has);
       }
       sentAll = true;
       const added = await call("finish_file_upload", { history_id: to.history, session_id: opened.session_id, file_name: file.name });
