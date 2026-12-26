@@ -103,6 +103,25 @@ answered with 500 and logged as a failure. The package also exports `startHttpSe
 `ALLOW_LOCAL_FILES_ENV`, `APPS_ENV`, `INCLUDE_TAGS_ENV`, `EXCLUDE_TAGS_ENV` and `EXCLUDE_TOOLS_ENV`
 variable names, with their types.
 
+`buildServer` also takes several contexts under names. Each tool that reaches Galaxy then takes a
+`server`, and a read that names none goes to `defaultServer`; without one, reads must name a Galaxy
+too (`contract/server-selection.json`). A Galaxy the embedder knows but cannot use now, say one whose
+sign-in lapsed, goes in `notConnected` with its URL and an optional `hint` for the agent:
+
+```ts
+buildServer({ "usegalaxy.org": org }, {
+  defaultServer: "usegalaxy.org",
+  notConnected: {
+    "usegalaxy.eu": { url: "https://usegalaxy.eu", hint: "The user can sign in again from the connection page." },
+  },
+});
+```
+
+`get_galaxy_connections` lists it as not connected, and a call that picks it is refused before
+anything is sent with "Not connected to Galaxy." and the hint; a read that named none is also told
+which Galaxies it can name. The connected contexts may be `{}` when every Galaxy the user has is
+not connected.
+
 ## Cards (MCP Apps)
 
 With `GALAXY_MCP_APPS=1` the server also offers cards for

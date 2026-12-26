@@ -198,7 +198,9 @@ async def _default_is_gone_but_kept(client, galaxies):
     for args in ({}, {"server": "default"}):
         read = await client.call_tool_mcp("get_user", args)
         assert read.is_error
-        assert "Not connected to Galaxy" in read.content[0].text
+        assert read.content[0].text.startswith(
+            f"Error calling tool 'get_user': {CONTRACT['sentences']['not_connected']} "
+        )
     eu = _data(await client.call_tool_mcp("get_user", {"server": "eu"}))
     assert eu["server"] == "eu"
     assert galaxies == []

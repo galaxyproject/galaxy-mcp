@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createGalaxyContext, OUTPUT_BUDGET_BYTES, type GalaxyContext } from "@galaxyproject/galaxy-ops";
+import { __resetIwcCacheForTest } from "../../galaxy-ops/src/iwc-manifest";
 import { HISTORIES_CARD_URI } from "../src/apps/cards";
 import { buildServer, type ServerOptions } from "../src/server";
 import { galaxyUse, isUsableName, pickServer, serverShape, shownUrl } from "../src/servers";
@@ -12,6 +13,13 @@ import { runCard } from "./card-host";
 interface Contract {
   parameter: { name: string; description: string; description_with_default: string };
   names: { usable: string[]; unusable: string[] };
+  sentences: { not_connected: string };
+  not_connected: {
+    names: string;
+    parameter: string;
+    parameter_with_default: string;
+    cases: (Contract["cases"][number] & { not_connected: string[] })[];
+  };
   urls: { cases: { given: string; shown: string | null }[] };
   tools: { use: Record<string, "read" | "write" | "none"> };
   cases: {
@@ -63,6 +71,26 @@ describe("choosing a Galaxy for a call", () => {
       { tool, readOnly: read_only, ...(server !== null && { server }) },
     );
     expect(picked).toEqual(expected);
+  });
+
+  it.each(contract.not_connected.cases)("$name", ({ connections, not_connected, default: defaultName, tool, read_only, server, expect: expected }) => {
+    const picked = pickServer(
+      { names: connections, notConnected: new Map(not_connected.map((name) => [name, {}])), ...(defaultName !== null && { defaultName }) },
+      { tool, readOnly: read_only, ...(server !== null && { server }) },
+    );
+    expect(picked).toEqual(expected);
+  });
+
+  it("says in the parameter which Galaxies are not connected, in the contract's words", () => {
+    const { names, parameter, parameter_with_default } = contract.not_connected;
+    const fill = (template: string) =>
+      template
+        .replace("{names}", names.replace("{connected}", "us").replace("{not_connected}", "eu"))
+        .replace("{default}", "us");
+    const described = (defaultName?: string) =>
+      (serverShape({ names: ["us", "eu"], notConnected: new Map([["eu", {}]]), ...(defaultName && { defaultName }) })[contract.parameter.name] as { description?: string }).description;
+    expect(described()).toBe(fill(parameter));
+    expect(described("us")).toBe(fill(parameter_with_default));
   });
 
   it("describes the parameter in the contract's words", () => {
@@ -120,8 +148,10 @@ describe("a server over several Galaxies", () => {
     const seen: string[] = [];
     const one = await connect(galaxy("us", seen));
     const named = await connect({ us: galaxy("us", seen) });
-    const [plain, single] = await Promise.all([one.listTools(), named.listTools()]);
+    const noneLost = await connect(galaxy("us", seen), { notConnected: {} });
+    const [plain, single, unchanged] = await Promise.all([one.listTools(), named.listTools(), noneLost.listTools()]);
     expect(single).toEqual(plain);
+    expect(unchanged).toEqual(plain);
     expect(plain.tools.some((tool) => properties(tool).includes("server"))).toBe(false);
     const result = JSON.parse(text(await named.callTool({ name: "get_histories", arguments: {} })));
     expect(result).not.toHaveProperty("server");
@@ -300,10 +330,109 @@ describe("a server over several Galaxies", () => {
     for (const secret of ["someone", "hunter2", "abc", "frag", "key-us"]) expect(text(result)).not.toContain(secret);
   });
 
+  it("lists a Galaxy it cannot use after the connected ones, and refuses a call that picks it before anything is sent", async () => {
+    const seen: string[] = [];
+    const hint = "The user can sign in again from the connection page.";
+    const client = await connect(
+      { us: galaxy("us", seen) },
+      {
+        apps: true,
+        defaultServer: "eu",
+        notConnected: { eu: { url: "https://someone:hunter2@EU.example/galaxy?key=abc", hint }, au: { url: "https://au.example" } },
+      },
+    );
+    const listed = JSON.parse(text(await client.callTool({ name: "get_galaxy_connections", arguments: {} })));
+    expect(listed.data.connections).toEqual([
+      { server: "us", url: "https://us.example/", default: false, connected: true },
+      { server: "eu", url: "https://eu.example/galaxy/", default: true, connected: false },
+      { server: "au", url: "https://au.example/", default: false, connected: false },
+    ]);
+    expect(listed.message).toBe("1 of 3 Galaxy connection(s) connected: us");
+    const refusal = `${contract.sentences.not_connected} ${hint}`;
+    for (const [name, args] of [
+      ["get_histories", { server: "eu" }],
+      ["show_histories", { server: "eu" }],
+      ["show_datasets", { history_id: "h1", dataset_ids: ["d1"], server: "eu" }],
+      ["create_history", { history_name: "x", server: "eu" }],
+    ] as const) {
+      const refused = await client.callTool({ name, arguments: args });
+      expect(refused.isError).toBe(true);
+      expect(text(refused)).toBe(`Error calling tool '${name}': ${refusal}`);
+    }
+    // A read that fell to the default is told what it can name instead.
+    for (const name of ["get_histories", "show_histories"]) {
+      const fallen = await client.callTool({ name, arguments: {} });
+      expect(text(fallen)).toBe(`Error calling tool '${name}': ${refusal} Connected: us. Not connected now: eu, au. Pass server to choose one for ${name}.`);
+    }
+    const bare = await client.callTool({ name: "get_histories", arguments: { server: "au" } });
+    expect(text(bare)).toBe(`Error calling tool 'get_histories': ${contract.sentences.not_connected}`);
+    const write = await client.callTool({ name: "create_history", arguments: { history_name: "x" } });
+    expect(text(write)).toBe(
+      "Error calling tool 'create_history': Connected: us. Not connected now: eu, au. Pass server to choose one for create_history.",
+    );
+    expect(seen).toEqual([]);
+    const us = JSON.parse(text(await client.callTool({ name: "get_histories", arguments: { server: "us" } })));
+    expect(us).toMatchObject({ success: true, server: "us", data: [{ id: "h-us" }] });
+    expect(seen).toEqual(["GET us.example key-us"]);
+  });
+
+  it("serves a user none of whose Galaxies is connected: lists them and refuses every call to Galaxy", async () => {
+    const hint = "The user can sign in again from the connection page.";
+    const client = await connect({}, { apps: true, notConnected: { eu: { url: "https://eu.example", hint } } });
+    const listed = JSON.parse(text(await client.callTool({ name: "get_galaxy_connections", arguments: {} })));
+    expect(listed.data.connections).toEqual([{ server: "eu", url: "https://eu.example/", default: true, connected: false }]);
+    expect(listed.message).toBe("Not connected to any Galaxy.");
+    const needed: Record<string, object> = { create_history: { history_name: "x" }, show_datasets: { history_id: "h1", dataset_ids: ["d1"] } };
+    for (const name of ["get_histories", "show_histories", "show_datasets", "create_history"]) {
+      for (const named of [{}, { server: "eu" }]) {
+        const refused = await client.callTool({ name, arguments: { ...named, ...needed[name] } });
+        expect(text(refused)).toBe(`Error calling tool '${name}': ${contract.sentences.not_connected} ${hint}`);
+      }
+    }
+  });
+
+  describe("with no Galaxy connected", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      __resetIwcCacheForTest();
+    });
+
+    it("still answers the tools that never reach Galaxy, from IWC and quay.io only", async () => {
+      __resetIwcCacheForTest();
+      const hosts: string[] = [];
+      vi.stubGlobal("fetch", async (input: Request | URL | string) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        hosts.push(url.host);
+        return url.host === "quay.io" ? Response.json({ tags: { "1.17--h0_0": {} } }) : Response.json([{ workflows: [{ trsID: "#workflow/example/main", definition: { name: "RNA example" } }] }]);
+      });
+      const client = await connect({}, { notConnected: { eu: { url: "https://eu.example" } } });
+      for (const [name, args] of [
+        ["get_iwc_workflows", {}],
+        ["search_iwc_workflows", { query: "rna" }],
+        ["recommend_iwc_workflows", { intent: "rna" }],
+        ["get_iwc_workflow_details", { trs_id: "#workflow/example/main" }],
+        ["recommend_biocontainer", { packages: ["samtools=1.17"] }],
+      ] as const) {
+        const answer = JSON.parse(text(await client.callTool({ name, arguments: args })));
+        expect(answer.success).toBe(true);
+      }
+      expect([...new Set(hosts)].sort()).toEqual(["iwc.galaxyproject.org", "quay.io"]);
+    });
+  });
+
   it("refuses names a model could not type back, and a default that is not connected", () => {
     const seen: string[] = [];
     expect(() => buildServer({ "US East": galaxy("us", seen) })).toThrow(/not a usable server name/);
     expect(() => buildServer({ us: galaxy("us", seen) }, { defaultServer: "eu" })).toThrow(/is not one of: us/);
     expect(() => buildServer({})).toThrow(/at least one Galaxy/);
+  });
+
+  it("refuses a Galaxy that is not connected under a name it could not take, or one already connected", () => {
+    const seen: string[] = [];
+    const lost = { url: "https://eu.example" };
+    expect(() => buildServer({ us: galaxy("us", seen) }, { notConnected: { "EU West": lost } })).toThrow(/not a usable server name/);
+    expect(() => buildServer({ us: galaxy("us", seen) }, { notConnected: { us: lost } })).toThrow(/"us" is both connected and in notConnected/);
+    expect(() => buildServer(galaxy("us", seen), { notConnected: { eu: lost } })).toThrow(/by name too/);
+    expect(() => buildServer({ us: galaxy("us", seen) }, { notConnected: { eu: lost }, defaultServer: "au" })).toThrow(/is not one of: us, eu/);
   });
 });
