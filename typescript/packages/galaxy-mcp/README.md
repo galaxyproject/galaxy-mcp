@@ -129,6 +129,22 @@ so it never holds a Galaxy credential, and the server declares that it may call 
 pages through; hosts that honour `_meta.ui.visibility` enforce this. Hosts
 without MCP Apps just see the `show_*` tools' results.
 
+A program that embeds the server can add its own button to each card's header with `cardLink`, for
+example one that opens its account page:
+
+```ts
+const server = buildServer(ctx, { apps: true, cardLink: { label: "Manage connections", tool: "get_management_link" } });
+server.registerTool("get_management_link", { description: "…" }, async () => ({
+  content: [{ type: "text", text: url }],
+  structuredContent: { url },
+}));
+```
+
+The card calls that tool with no arguments and asks the host to open the `url` it answers with,
+which must be https. The button shows only where the host relays tool calls and opens links. Besides
+the reads they page through, the cards may then call this tool. Registered as above, the model can
+call it too; to keep it to the cards, give it `_meta: { ui: { visibility: ["app"] } }`.
+
 ## Hiding tools
 
 A deployment can hide tools, with the same variables as the Python server. A hidden tool is not

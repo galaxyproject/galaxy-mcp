@@ -42,6 +42,16 @@ export interface CardSpec {
   empty: string;
 }
 
+/**
+ * A button a program that embeds this server adds to every card's header. `tool` is one of its own
+ * tools; it takes no arguments and answers with `structuredContent.url`, an https link the host
+ * then opens.
+ */
+export interface CardLink {
+  label: string;
+  tool: string;
+}
+
 const STEP = 5;
 const FETCH = 20;
 
@@ -58,11 +68,15 @@ export function galaxyLabel(baseUrl: string | undefined): string | undefined {
   }
 }
 
+/** A value as JavaScript for the page's own script: with `<` escaped, text such as `</script>` cannot end it. */
+const inScript = (value: unknown): string => JSON.stringify(value).replace(/</g, "\\u003c");
+
 /**
  * The page for one card. `galaxy` names the Galaxy it shows, under its title. With several
  * Galaxies it is a label for each server name, and the card shows the one its result came from.
+ * `link` adds the embedder's button to its header.
  */
-export function cardPage(card: CardSpec, galaxy?: string | Record<string, string>): string {
+export function cardPage(card: CardSpec, galaxy?: string | Record<string, string>, link?: CardLink): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -89,14 +103,15 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   body { margin: 0; padding: 6px; color: var(--text); background: transparent; }
   p { margin: 0; }
   .card { padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 1px 2px light-dark(rgba(0, 0, 0, .04), rgba(0, 0, 0, .3)); overflow: hidden; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  /* The buttons drop under the title where they do not fit beside it. */
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
   .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .mark { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
   .mark svg { display: block; width: 26px; height: auto; }
   .heading { display: grid; min-width: 0; }
   .title { font-size: 1.02rem; font-weight: 600; letter-spacing: -.025em; line-height: 1.25; overflow-wrap: anywhere; }
   .origin { margin-top: 1px; color: var(--secondary); font-size: .76rem; overflow-wrap: anywhere; }
-  .header-actions { display: flex; flex: none; align-items: center; gap: 8px; }
+  .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .status, .message { margin-top: 10px; color: var(--secondary); font-size: .82rem; line-height: 1.4; }
   .note { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--row); font-size: .82rem; line-height: 1.4; }
   .note b { margin-right: 8px; font-weight: 600; }
@@ -126,11 +141,10 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   dl { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 4px 12px; margin: 10px 0 0; font-size: .86rem; }
   dt { color: var(--secondary); }
   dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-  /* In a narrow frame the header's buttons drop under the title, and a row's end keeps each line whole. */
+  /* In a narrow frame a row's end keeps each line whole. */
   @media (max-width: 520px) {
     body { padding: 4px; }
     .card { padding: 12px; border-radius: 14px; }
-    header { flex-wrap: wrap; gap: 8px; }
     .row { align-items: flex-start; }
     .side span { white-space: nowrap; }
   }
@@ -141,19 +155,21 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
 <script>
   const STEP = ${STEP};
   const FETCH = ${FETCH};
-  const PAGE_TOOL = ${JSON.stringify(card.pageTool ?? null)};
-  const OPEN_TOOL = ${JSON.stringify(card.openTool ?? null)};
-  const KEEP = ${JSON.stringify(card.keep)};
-  const TITLE = ${JSON.stringify(card.title)};
-  const GALAXY = ${JSON.stringify(typeof galaxy === "string" ? galaxy : null)};
-  const ORIGINS = ${JSON.stringify(typeof galaxy === "object" ? galaxy : {})};
-  const EMPTY = ${JSON.stringify(card.empty)};
+  const PAGE_TOOL = ${inScript(card.pageTool ?? null)};
+  const OPEN_TOOL = ${inScript(card.openTool ?? null)};
+  const KEEP = ${inScript(card.keep)};
+  const TITLE = ${inScript(card.title)};
+  const GALAXY = ${inScript(typeof galaxy === "string" ? galaxy : null)};
+  const ORIGINS = ${inScript(typeof galaxy === "object" ? galaxy : {})};
+  const EMPTY = ${inScript(card.empty)};
+  const LINK = ${inScript(link ? { label: link.label, tool: link.tool } : null)};
   const read = ${card.read};
   const rowOf = ${card.row};
   const root = document.getElementById("card");
   const pending = new Map();
   let nextId = 1;
   let canCallTools = false;
+  let canOpenLinks = false;
   let displayModes = [];
   let displayMode = "inline";
   // What the card holds and shows. Showing fewer rows never forgets rows or moves the cursor.
@@ -165,6 +181,8 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   let opened = null; // index of the row whose detail is open
   let loading = false;
   let failure = null;
+  let linking = false;
+  let linkFailure = null;
   let origin = GALAXY;
 
   function post(message) {
@@ -353,6 +371,27 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     }
   }
 
+  /** The embedder's button: its tool makes the link, and the host opens it. */
+  async function followLink() {
+    linking = true;
+    linkFailure = null;
+    render();
+    try {
+      const result = await request("tools/call", { name: LINK.tool, arguments: {} });
+      if (result?.isError) throw new Error(result.content?.[0]?.text || "The link could not be made.");
+      if (!URL.canParse(result?.structuredContent?.url)) throw new Error("The tool did not answer with a link.");
+      const url = new URL(result.structuredContent.url);
+      if (url.protocol !== "https:") throw new Error("The link is not an https address.");
+      const answer = await request("ui/open-link", { url: url.href });
+      if (answer?.isError) throw new Error("The host did not open the link.");
+    } catch (error) {
+      linkFailure = error.message;
+    } finally {
+      linking = false;
+      render();
+    }
+  }
+
   async function toggleFullscreen() {
     try {
       const result = await request("ui/request-display-mode", { mode: displayMode === "fullscreen" ? "inline" : "fullscreen" });
@@ -373,6 +412,9 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
         ),
       ),
       el("div", { className: "header-actions" },
+        LINK && canCallTools && canOpenLinks
+          ? el("button", { type: "button", className: "link", disabled: linking, onclick: followLink }, linking ? "Opening\\u2026" : LINK.label)
+          : null,
         displayModes.includes("fullscreen")
           ? el("button", { type: "button", className: "link", onclick: toggleFullscreen }, displayMode === "fullscreen" ? "Exit full screen" : "Full screen")
           : null,
@@ -382,8 +424,9 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     // What is shown, and how much of it: kept when the card is collapsed.
     const status = el("p", { className: "status" },
       view ? [view.scope, counts()].filter(Boolean).join(" \\u00b7 ") : failure ? "Could not load" : "Waiting for Galaxy\\u2026");
-    if (collapsed) return root.replaceChildren(header, status);
-    root.replaceChildren(header, status, ...(opened === null ? list() : detail()).filter(Boolean));
+    const linkError = linkFailure ? el("p", { className: "error" }, linkFailure) : null;
+    if (collapsed) return root.replaceChildren(header, status, ...[linkError].filter(Boolean));
+    root.replaceChildren(header, status, ...[linkError, ...(opened === null ? list() : detail())].filter(Boolean));
   }
 
   function list() {
@@ -451,6 +494,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     protocolVersion: "2026-01-26",
   }).then((result) => {
     canCallTools = Boolean(result?.hostCapabilities?.serverTools);
+    canOpenLinks = Boolean(result?.hostCapabilities?.openLinks);
     applyHost(result?.hostContext);
     render();
     post({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} });
@@ -469,8 +513,14 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
 }
 
 /** Serve a card's page. A tool shows it by naming its URI in `_meta.ui.resourceUri`. */
-export function registerCard(server: McpServer, name: string, card: CardSpec, galaxy?: string | Record<string, string>): void {
-  const html = cardPage(card, galaxy);
+export function registerCard(
+  server: McpServer,
+  name: string,
+  card: CardSpec,
+  galaxy?: string | Record<string, string>,
+  link?: CardLink,
+): void {
+  const html = cardPage(card, galaxy, link);
   const meta = { ui: { prefersBorder: false } };
   server.registerResource(name, card.uri, { title: card.title, mimeType: MIME_TYPE, _meta: meta }, (uri) => ({
     contents: [{ uri: uri.href, mimeType: MIME_TYPE, text: html, _meta: meta }],
