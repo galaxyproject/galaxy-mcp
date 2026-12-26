@@ -99,6 +99,15 @@ describe("get_dataset_details", () => {
     expect(await truncated("a\nb\nc")).toBe(true);
   });
 
+  it("counts lines, not the empty piece after a final newline", async () => {
+    const count = async (item_data: string) =>
+      previewOf(await getDatasetDetails({ datasetId: "d1" }, ctxWith(datasetClient({ id: "d1", state: "ok" }, { item_data }))))!.preview_lines;
+    expect(await count("a\nb")).toBe(2);
+    expect(await count("a\nb\n")).toBe(2);
+    expect(await count("a\n\n")).toBe(2);
+    expect(await count("")).toBe(0);
+  });
+
   it("holds at most 30,000 bytes of text, whatever the record beside it weighs", async () => {
     const of = async (item_data: string, record = {}) =>
       previewOf(await getDatasetDetails({ datasetId: "d1" }, ctxWith(datasetClient({ id: "d1", state: "ok", ...record }, { item_data }))))!;

@@ -12,10 +12,10 @@ Lines have no maximum length, and one-line JSON or FASTA used to answer with up 
 the last line may itself be cut, and `preview.truncated` is true. The Python server cuts the text at
 the same byte.
 
-### `get_dataset_details` no longer calls a whole preview cut
+### `get_dataset_details` no longer counts a final newline as a line
 
-`preview.truncated` was true for a dataset of exactly `previewLines` lines: its final newline was
-counted as one more line. The Python server had the same fault and the same fix.
+`preview.preview_lines` said one too many, and `preview.truncated` was true for a dataset of exactly
+`previewLines` lines. The Python server had the same fault and the same fix.
 
 ### `gxy api` reads any Galaxy API path with your login
 

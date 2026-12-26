@@ -177,8 +177,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `get_dataset_details` no longer says the preview of a dataset of exactly `preview_lines` lines was
-  cut: the file's final newline was counted as one more line.
+- `get_dataset_details` no longer counts a file's final newline as one more line: `preview_lines`
+  said one too many, and a dataset of exactly as many lines as asked for was called cut.
 - `search_tools_by_name`, when it matches the tool listing (Galaxy's search index
   failed), also returns, after its substring matches, the tools whose name, ID
   and description hold every word of the query between them. A phrase that is no
