@@ -183,11 +183,14 @@ const readCards: { name: string; operation: string; card: CardSpec; guidance: st
       "small limit such as 5 to 20. The card opens on five rows. Use a show_* tool only when the user wants " +
       "to see something, and show at most one card per reply across all of them. For your own lookups and " +
       "polling use get_history_contents, which shows nothing. To show only some datasets, use show_datasets.",
-    // The card is titled with the history's name, which its contents do not carry. A history
-    // that will not give its name is still shown, under the card's own title.
+    // The card is titled with the history's name and links to it in Galaxy; its contents carry
+    // neither. A history that will not give its name is still shown, under the card's own title,
+    // and one on a Galaxy whose address get_galaxy_connections would not show has no link.
     also: async (input, ctx) => {
-      const name = await getHistoryName(String(input.historyId), ctx).catch(() => undefined);
-      return name === undefined ? {} : { history_name: name };
+      const id = String(input.historyId);
+      const name = await getHistoryName(id, ctx).catch(() => undefined);
+      const base = shownUrl(ctx.baseUrl);
+      return { ...(name !== undefined && { history_name: name }), ...(base && { history_url: `${base}histories/view?id=${id}` }) };
     },
   },
 ];

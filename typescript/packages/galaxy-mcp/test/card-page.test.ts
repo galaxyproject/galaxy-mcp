@@ -224,6 +224,26 @@ describe("the card page", () => {
     expect(card.button("Exit full screen")).toBeDefined();
   });
 
+  it("opens the history in Galaxy, where the host opens links and the result gives its address", async () => {
+    const url = "https://galaxy.example/histories/view?id=h1";
+    const card = runPage(cardPage(historyCard));
+    await card.initialize();
+    await card.open({ history_id: "h1" }, { contents: [], history_url: url }, null);
+    await card.click("Open in Galaxy");
+    expect(card.sent.at(-1)).toMatchObject({ method: "ui/open-link", params: { url } });
+
+    const without = runPage(cardPage(historyCard));
+    await without.deliver({ id: without.sent[0]!.id, result: { hostCapabilities: {} } });
+    await without.open({ history_id: "h1" }, { contents: [], history_url: url }, null);
+    expect(without.button("Open in Galaxy")).toBeUndefined();
+
+    // show_history gives no address for a Galaxy whose address it will not show.
+    const unlinked = runPage(cardPage(historyCard));
+    await unlinked.initialize();
+    await unlinked.open({ history_id: "h1" }, { contents: [] }, null);
+    expect(unlinked.button("Open in Galaxy")).toBeUndefined();
+  });
+
   it("answers the host's teardown, even under an id its own request uses", async () => {
     const card = runCard();
     const ownId = card.sent[0]!.id;

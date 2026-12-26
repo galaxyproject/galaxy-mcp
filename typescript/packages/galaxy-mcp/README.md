@@ -112,7 +112,7 @@ They are off by default, which keeps the tool list identical to the Python serve
 | Tool | Card |
 | --- | --- |
 | `show_histories` | The user's histories. Returns what `get_histories` returns. |
-| `show_history` | One history's datasets and collections, titled with its name. Returns what `get_history_contents` returns, plus the name as `history_name`. |
+| `show_history` | One history's datasets and collections, titled with its name, with a link to it in Galaxy. Returns what `get_history_contents` returns, plus `history_name` and `history_url` when there is one to give. |
 | `show_datasets` | Only the datasets an agent chose, in its order, with an optional caption shown as the assistant's note. |
 
 Reads stay card-free. An agent looks things up with `get_*` and calls a `show_*` tool only when the

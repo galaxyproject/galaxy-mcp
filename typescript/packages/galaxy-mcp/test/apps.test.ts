@@ -111,7 +111,7 @@ describe("MCP Apps cards", () => {
     expect(galaxyLabel(undefined)).toBeUndefined();
   });
 
-  it("answer each show_* call as its read, show_history with the history's name beside it", async () => {
+  it("answer each show_* call as its read, show_history with the history's name and address beside it", async () => {
     const client = await connect(true);
     const envelope = async (name: string, args: Record<string, unknown>) => {
       const result = await client.callTool({ name, arguments: args });
@@ -120,9 +120,22 @@ describe("MCP Apps cards", () => {
     };
     expect(await envelope("show_histories", { limit: 1, offset: 0 })).toEqual(await envelope("get_histories", { limit: 1, offset: 0 }));
     const read = await envelope("get_history_contents", { history_id: "h1", limit: 5 });
-    expect(await envelope("show_history", { history_id: "h1", limit: 5 })).toEqual({ ...read, data: { ...read.data, history_name: "RNA-seq run" } });
+    expect(await envelope("show_history", { history_id: "h1", limit: 5 })).toEqual({ ...read, data: { ...read.data, history_name: "RNA-seq run", history_url: "http://galaxy.invalid/histories/view?id=h1" } });
     // A history that will not give its name is still shown.
-    expect(await envelope("show_history", { history_id: "h9", limit: 5 })).toEqual(await envelope("get_history_contents", { history_id: "h9", limit: 5 }));
+    const unnamed = await envelope("get_history_contents", { history_id: "h9", limit: 5 });
+    expect(await envelope("show_history", { history_id: "h9", limit: 5 })).toEqual({ ...unnamed, data: { ...unnamed.data, history_url: "http://galaxy.invalid/histories/view?id=h9" } });
+  });
+
+  it("leave the address out of show_history where get_galaxy_connections would not show it", async () => {
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    // A path with `;` in it is one of the addresses shownUrl gives null for.
+    await buildServer({ ...ctx, baseUrl: "http://galaxy.invalid/galaxy;jsessionid=abc" }, { apps: true }).connect(serverSide);
+    const client = new Client({ name: "apps-test", version: "0" });
+    await client.connect(clientSide);
+    const result = await client.callTool({ name: "show_history", arguments: { history_id: "h1", limit: 5 } });
+    const { data } = JSON.parse((result.content as { text: string }[])[0]!.text);
+    expect(data.history_name).toBe("RNA-seq run");
+    expect(data).not.toHaveProperty("history_url");
   });
 
   it("each carry a script that parses", () => {
