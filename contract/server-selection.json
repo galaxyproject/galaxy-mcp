@@ -1,5 +1,5 @@
 {
-  "description": "Which Galaxy a tool call uses when a server holds several connections. Each implementation's tests replay every case below through its own selection function, and check its own tools against the table under tools. A call that picks a connection the server lists but cannot use is refused with the not_connected sentence, followed by what the user can do.",
+  "description": "Which Galaxy a tool call uses when a server holds several connections. Each implementation's tests replay every case below through its own selection function, and check its own tools against the table under tools. A call that picks a connection the server lists but cannot use is refused with the not_connected sentence, followed by what the user can do. In the TypeScript server a read that named none, and whose default is not connected, is then told which it can name, in not_connected.ambiguous's words.",
   "parameter": {
     "name": "server",
     "description": "Which connected Galaxy to use: {aliases}. With several connected, name one.",

@@ -118,8 +118,9 @@ buildServer({ "usegalaxy.org": org }, {
 ```
 
 `get_galaxy_connections` lists it as not connected, and a call that picks it is refused before
-anything is sent with "Not connected to Galaxy." and the hint. The connected contexts may be
-`{}` when every Galaxy the user has is not connected.
+anything is sent with "Not connected to Galaxy." and the hint; a read that named none is also told
+which Galaxies it can name. The connected contexts may be `{}` when every Galaxy the user has is
+not connected.
 
 ## Cards (MCP Apps)
 

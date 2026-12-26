@@ -351,13 +351,17 @@ describe("a server over several Galaxies", () => {
     const refusal = `${contract.sentences.not_connected} ${hint}`;
     for (const [name, args] of [
       ["get_histories", { server: "eu" }],
-      ["get_histories", {}],
       ["show_histories", { server: "eu" }],
       ["create_history", { history_name: "x", server: "eu" }],
     ] as const) {
       const refused = await client.callTool({ name, arguments: args });
       expect(refused.isError).toBe(true);
       expect(text(refused)).toBe(`Error calling tool '${name}': ${refusal}`);
+    }
+    // A read that fell to the default is told what it can name instead.
+    for (const name of ["get_histories", "show_histories"]) {
+      const fallen = await client.callTool({ name, arguments: {} });
+      expect(text(fallen)).toBe(`Error calling tool '${name}': ${refusal} Connected: us. Not connected now: eu, au. Pass server to choose one for ${name}.`);
     }
     const bare = await client.callTool({ name: "get_histories", arguments: { server: "au" } });
     expect(text(bare)).toBe(`Error calling tool 'get_histories': ${contract.sentences.not_connected}`);

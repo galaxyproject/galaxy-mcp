@@ -129,6 +129,8 @@ function connectedAndNot({ names, notConnected }: ServerSelection): string | nul
   return `Connected: ${connected}. Not connected now: ${names.filter((name) => notConnected.has(name)).join(", ")}.`;
 }
 
+const chooseFor = (tool: string): string => `Pass server to choose one for ${tool}.`;
+
 /**
  * Which connection one call uses, or the sentence that refuses it. A name that is not connected
  * is picked like any other; the caller refuses the call.
@@ -146,7 +148,7 @@ export function pickServer(
   }
   if (names.length === 1) return { server: names[0]! };
   if (call.readOnly && defaultName !== undefined) return { server: defaultName };
-  const choose = `Pass server to choose one for ${call.tool}.`;
+  const choose = chooseFor(call.tool);
   return { error: split ? `${split} ${choose}` : `Several Galaxies are connected (${listed}). ${choose}` };
 }
 
@@ -173,7 +175,19 @@ export interface NotConnectedGalaxy {
 }
 
 /** How a call that picks a Galaxy that is not connected is refused, before its hint. */
-export const NOT_CONNECTED = "Not connected to Galaxy.";
+const NOT_CONNECTED = "Not connected to Galaxy.";
+
+/**
+ * The sentence that refuses a call whose Galaxy is not connected, or null when it is. A read that
+ * named none and fell to the default is also told which it can name; one that named its Galaxy
+ * is not pointed at another.
+ */
+export function notConnectedRefusal(galaxies: Galaxies, picked: string, call: { tool: string; server?: string }): string | null {
+  const lost = galaxies.notConnected.get(picked);
+  if (!lost) return null;
+  const others = call.server === undefined && galaxies.contexts.size > 0 ? `${connectedAndNot(galaxies)} ${chooseFor(call.tool)}` : "";
+  return [NOT_CONNECTED, lost.hint, others].filter(Boolean).join(" ");
+}
 
 export interface Galaxies extends ServerSelection {
   /** The connected Galaxies. Every other name is in notConnected. */

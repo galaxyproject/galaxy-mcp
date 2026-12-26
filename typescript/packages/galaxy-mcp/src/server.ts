@@ -16,7 +16,7 @@ import { datasetsCard, historiesCard, historyCard } from "./apps/cards.js";
 import { LaxArgumentsTransport } from "./lax-transport.js";
 import {
   galaxyUse,
-  NOT_CONNECTED,
+  notConnectedRefusal,
   pickServer,
   readGalaxies,
   SERVER_PARAMETER,
@@ -260,10 +260,11 @@ export function buildServer(
   /** The Galaxy one call goes to, or the sentence that refuses it. */
   const galaxyFor = (tool: string, readOnly: boolean, args: Record<string, unknown>) => {
     const named = args[SERVER_PARAMETER];
-    const picked = pickServer(galaxies, { tool, readOnly, ...(typeof named === "string" && { server: named }) });
+    const call = { tool, readOnly, ...(typeof named === "string" && { server: named }) };
+    const picked = pickServer(galaxies, call);
     if ("error" in picked) return picked;
-    const lost = galaxies.notConnected.get(picked.server);
-    if (lost) return { error: lost.hint ? `${NOT_CONNECTED} ${lost.hint}` : NOT_CONNECTED };
+    const refusal = notConnectedRefusal(galaxies, picked.server, call);
+    if (refusal !== null) return { error: refusal };
     return { server: picked.server, ctx: galaxies.contexts.get(picked.server)! };
   };
   /** Says which Galaxy answered, when there was a choice. */
