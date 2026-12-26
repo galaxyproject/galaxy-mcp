@@ -90,6 +90,11 @@ before anything is sent. The message gives how many outputs kept the purpose, or
 history did; a purpose that is not saved never fails the run or the creation. `run_tool` and
 `run_user_tool` ask for a purpose on every analysis run, though it stays optional.
 
+### `get_history_details` no longer downloads the history's contents
+
+On both servers, Galaxy counts the contents in a request for one item. Before, every item was
+downloaded to be counted. The count still includes deleted and hidden items.
+
 ### Uploads go to a history that takes them, and requests ignore a query on the Galaxy URL
 
 `upload_file` without a `historyId` picks the most recently used history before sending the file,

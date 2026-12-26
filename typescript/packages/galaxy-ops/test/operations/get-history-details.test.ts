@@ -8,13 +8,20 @@ import type { GalaxyContext } from "../../src/context";
 
 const ctxWith = (client: any): GalaxyContext => ({ client, poll: DEFAULT_POLL });
 
+/** Galaxy's contents index as the stats media type answers it: the page, and how many matched. */
+const page = (contents: unknown[], query: { limit: number }) => ({
+  contents: contents.slice(0, query.limit),
+  stats: { total_matches: contents.length },
+});
+
 /** The history, and the contents the count is taken from. */
-const serving = (contents: unknown[]) =>
+const serving = (contents: unknown[], asked: any[] = []) =>
   mockClient({
     GET: (path, init) => {
       expect(init.params.path.history_id).toBe("h1");
       if (path === "/api/histories/{history_id}/contents") {
-        return { data: contents, response: { status: 200 } };
+        asked.push({ query: init.params.query, header: init.params.header });
+        return { data: page(contents, init.params.query), response: { status: 200 } };
       }
       expect(path).toBe("/api/histories/{history_id}");
       return { data: { id: "h1", name: "alpha", state: "ok" }, response: { status: 200 } };
@@ -32,11 +39,16 @@ describe("get_history_details", () => {
    * what the Python tool reports -- and no field of the history metadata means
    * that, so both surfaces pay for a second request to get it.
    */
-  it("counts the whole history, which costs a second request", async () => {
+  it("counts the whole history, which costs a second request for one item", async () => {
     const items = Array.from({ length: 7 }, (_, k) => ({ id: `d${k}`, deleted: k === 0 }));
-    const r = await runWithEnvelope(getHistoryDetailsOp as never, { historyId: "h1" } as never, ctxWith(serving(items)));
+    const asked: any[] = [];
+    const r = await runWithEnvelope(getHistoryDetailsOp as never, { historyId: "h1" } as never, ctxWith(serving(items, asked)));
     expect(r.count).toBe(7);
     expect(r.pagination).toBeNull();
+    // No filter, so deleted and hidden items are in the count.
+    expect(asked).toEqual([
+      { query: { v: "dev", limit: 1 }, header: { accept: "application/vnd.galaxy.history.contents.stats+json" } },
+    ]);
   });
 
   /**
@@ -65,7 +77,8 @@ describe("get_history_details", () => {
         // Neither call comes back until both have asked, so the two runs really
         // are interleaved rather than one after the other.
         await both;
-        return { data: Array.from({ length: size }, (_, k) => ({ id: `d${k}` })), response: { status: 200 } };
+        const items = Array.from({ length: size }, (_, k) => ({ id: `d${k}` }));
+        return { data: page(items, init.params.query), response: { status: 200 } };
       },
     });
 

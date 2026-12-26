@@ -37,7 +37,7 @@ export const CONTENTS_ORDERS = [
 ] as const;
 
 /** Galaxy's contents index with the matching count beside the page (api/history_contents.py). */
-const WITH_STATS = "application/vnd.galaxy.history.contents.stats+json";
+export const WITH_STATS = "application/vnd.galaxy.history.contents.stats+json";
 
 const input = {
   historyId: z.string().describe("Encoded history id"),
