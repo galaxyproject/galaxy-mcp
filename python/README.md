@@ -158,10 +158,10 @@ HTTP transports come with a few guards:
   `GALAXY_MCP_ALLOWED_ORIGINS` is set.
 - **No server-filesystem access.** `upload_file` and `download_dataset(file_path=...)` take paths
   on the machine running the server, which is only what you want when that machine is yours.
-  They are disabled over HTTP; use `upload_file_from_url` and `get_dataset_details` instead. A
-  trusted single-user deployment can turn them back on with `GALAXY_MCP_ALLOW_LOCAL_FILES=1`.
-  Never set that on a server other people can reach -- it lets every caller read and write
-  whatever the server process can.
+  They are disabled over HTTP; use `start_file_upload`, `upload_file_from_url` and
+  `get_dataset_details` instead. A trusted single-user deployment can turn them back on with
+  `GALAXY_MCP_ALLOW_LOCAL_FILES=1`. Never set that on a server other people can reach -- it lets
+  every caller read and write whatever the server process can.
 - **Allowed Galaxy destinations.** Over HTTP, `connect` only reaches Galaxies the operator
   configured: `GALAXY_URL`, plus any base URLs in `GALAXY_MCP_EXTRA_ALLOWED_URLS` (comma
   separated). `connect(url=...)` has to match one of them exactly -- scheme, host, port and path,
@@ -295,6 +295,8 @@ editable markdown, which is what it is for.
 - `list_jobs`: A page of jobs, filtered by history, state and update time, newest first (an unknown history is an empty page, not a 404)
 - `upload_file`: Upload a local file into a history
 - `upload_file_from_url`: Have Galaxy fetch a file from a URL into a history
+- `start_file_upload`: Open an upload on Galaxy for a file the client has and this server cannot read; the client sends the bytes to the returned address itself
+- `finish_file_upload`: Add that file to a history once Galaxy has every byte
 - `download_dataset`: Download a dataset to a `file_path` on disk
 
 ### Galaxy tools

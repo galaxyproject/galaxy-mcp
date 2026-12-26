@@ -136,6 +136,14 @@ export {
   type InvokeWorkflowResult,
 } from "./operations/invoke-workflow";
 export { uploadFileFromUrlOp, uploadFileFromUrl, type UploadFileFromUrlResult } from "./operations/upload-file-from-url";
+export {
+  startFileUploadOp,
+  startFileUpload,
+  finishFileUploadOp,
+  finishFileUpload,
+  type StartedUpload,
+} from "./operations/client-upload";
+export type { UploadResult } from "./operations/add-upload";
 export { listPagesOp, listPages } from "./operations/list-pages";
 export { getPageOp, getPage } from "./operations/get-page";
 export { createPageOp, createPage } from "./operations/create-page";

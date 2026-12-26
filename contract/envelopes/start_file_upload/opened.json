@@ -1,0 +1,11 @@
+{
+  "data": {
+    "upload_url": "https://galaxy.example/api/upload/resumable_upload/0f9e8d7c6b5a4321",
+    "session_id": "0f9e8d7c6b5a4321",
+    "chunk_bytes": 10000000
+  },
+  "success": true,
+  "message": "Opened an upload for counts.tsv. Send its 12 bytes to upload_url, then call finish_file_upload.",
+  "count": null,
+  "pagination": null
+}
