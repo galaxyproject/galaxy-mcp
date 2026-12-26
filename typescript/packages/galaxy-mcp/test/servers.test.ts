@@ -352,6 +352,7 @@ describe("a server over several Galaxies", () => {
     for (const [name, args] of [
       ["get_histories", { server: "eu" }],
       ["show_histories", { server: "eu" }],
+      ["show_datasets", { history_id: "h1", dataset_ids: ["d1"], server: "eu" }],
       ["create_history", { history_name: "x", server: "eu" }],
     ] as const) {
       const refused = await client.callTool({ name, arguments: args });
@@ -381,9 +382,10 @@ describe("a server over several Galaxies", () => {
     const listed = JSON.parse(text(await client.callTool({ name: "get_galaxy_connections", arguments: {} })));
     expect(listed.data.connections).toEqual([{ server: "eu", url: "https://eu.example/", default: true, connected: false }]);
     expect(listed.message).toBe("Not connected to any Galaxy.");
-    for (const name of ["get_histories", "show_histories", "create_history"]) {
+    const needed: Record<string, object> = { create_history: { history_name: "x" }, show_datasets: { history_id: "h1", dataset_ids: ["d1"] } };
+    for (const name of ["get_histories", "show_histories", "show_datasets", "create_history"]) {
       for (const named of [{}, { server: "eu" }]) {
-        const refused = await client.callTool({ name, arguments: { ...named, ...(name === "create_history" && { history_name: "x" }) } });
+        const refused = await client.callTool({ name, arguments: { ...named, ...needed[name] } });
         expect(text(refused)).toBe(`Error calling tool '${name}': ${contract.sentences.not_connected} ${hint}`);
       }
     }
