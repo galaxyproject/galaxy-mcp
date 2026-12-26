@@ -114,6 +114,7 @@ describe("MCP Apps cards", () => {
     for (const card of [historiesCard, historyCard, datasetsCard]) {
       const { contents: served } = await client.readResource({ uri: card.uri });
       expect(served).toEqual([expect.objectContaining({ text: cardPage(card, "galaxy.invalid", cardLink) })]);
+      expect(JSON.stringify(served)).toContain("Manage connections");
       expect(JSON.stringify(served)).not.toContain("s3cret");
     }
   });
