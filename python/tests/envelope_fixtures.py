@@ -2498,6 +2498,33 @@ def dataset_details_cases(add: AddCase) -> None:
             ),
         ],
     )
+    row = "\t".join(["12.5"] * 2_400) + "\n"
+    for case, note, text in (
+        (
+            "peek_of_long_rows",
+            "a wide table's rows, cut to the whole ones that fit the output budget",
+            row * 6,
+        ),
+        (
+            "peek_of_one_long_line",
+            "a header and one line past the budget, cut inside the line but not a character",
+            ">s\n" + "\u00e9" * 26_000,
+        ),
+    ):
+        add(
+            "get_dataset_details",
+            case,
+            note,
+            {"dataset_id": "d0000001"},
+            lambda: get_dataset_details_fn("d0000001"),
+            [
+                route("/api/datasets/d0000001", record),
+                route(
+                    "/api/datasets/d0000001/get_content_as_text",
+                    {"item_data": text, "truncated": False},
+                ),
+            ],
+        )
     add(
         "get_dataset_details",
         "galaxy_cut_the_peek_itself",

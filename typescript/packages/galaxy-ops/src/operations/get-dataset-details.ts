@@ -22,7 +22,10 @@ export interface DatasetPreview {
   lines: string | null;
   /** How many lines that came to. */
   preview_lines?: number;
-  /** Our line slice dropped some of the text Galaxy sent. */
+  /**
+   * Our slice dropped some of the text Galaxy sent. With fewer lines than were asked for, the
+   * answer was full: the last line may itself be cut, and asking for more lines returns no more.
+   */
   truncated?: boolean;
   /**
    * Galaxy's own `truncated` flag, verbatim. Galaxy sets it from the stored byte size while
@@ -162,6 +165,23 @@ async function previewFor(
 }
 
 /**
+ * The same details with at most `keep` bytes of the preview's text, for the output budget.
+ *
+ * Python's `_budgeted_preview`, cut at the same byte: on a line end where that keeps at least
+ * half of `keep`, so a table's last row is whole, and inside a longer line where it does not,
+ * on a character boundary.
+ */
+function shortenPreview(d: DatasetDetailsResult, keep: number): DatasetDetailsResult {
+  const text = new TextEncoder().encode(d.preview!.lines!);
+  let end = keep;
+  const newline = text.lastIndexOf(0x0a, end);
+  if (newline * 2 >= end) end = newline;
+  else while ((text[end]! & 0xc0) === 0x80) end--;
+  const lines = new TextDecoder("utf-8", { ignoreBOM: true }).decode(text.subarray(0, end));
+  return { ...d, preview: { ...d.preview!, lines, preview_lines: lines.split("\n").length, truncated: true } };
+}
+
+/**
  * What to say when the dataset could not be read: possibly that it is not a dataset.
  *
  * server.py, get_dataset_details: before reporting the failure it asks the collections API
@@ -215,14 +235,21 @@ export const getDatasetDetailsOp: Operation<typeof input, DatasetDetailsResult> 
     "Show a dataset's metadata by id under `dataset` (state, extension, name), beside the "+
     "`dataset_id` asked for, with an optional content preview. " +
     "The preview is Galaxy's own text peek -- up to about 1 MB of text read from the start of the " +
-    "dataset, never the dataset itself -- sliced to previewLines lines, and only for a dataset in " +
-    "the 'ok' state. preview.lines is null for a datatype Galaxy has no text preview for; " +
-    "preview.truncated means the line slice cut the text Galaxy sent; and " +
+    "dataset, never the dataset itself -- sliced to previewLines lines, or to fewer when those " +
+    "would not fit the output budget, and only for a dataset in the 'ok' state. preview.lines is null for a datatype Galaxy has no text preview for; " +
+    "preview.truncated means that slice cut the text Galaxy sent (with fewer lines than asked " +
+    "for, the last may itself be cut, and asking for more returns no more); and " +
     "preview.content_truncated_by_galaxy is Galaxy's own flag, set from the stored byte size " +
     "while the read counts decoded characters -- read it as what Galaxy said, not as a " +
     "statement about how much of the dataset this is.",
   input,
   run,
+  // A line has no maximum length, so a count of them cannot bound the text: one-line JSON or
+  // FASTA is one line of up to a megabyte. Its bytes are the rows the budget cuts.
+  budget: {
+    rows: (d) => new TextEncoder().encode(d.preview?.lines ?? "").length,
+    shrink: shortenPreview,
+  },
   project: (d) => ({
     // server.py, get_dataset_details: the dataset's own name through dict.get, so a
     // record with no name is named by the id that was asked for. The state is in

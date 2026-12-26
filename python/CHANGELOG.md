@@ -129,6 +129,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `get_dataset_details` cuts a preview to the output budget, as the list tools are cut. Lines
+  have no maximum length, and one-line JSON or FASTA used to answer with up to 1 MB. With fewer
+  lines than `preview_lines` asked for, the last may itself be cut.
 - `search_tools_by_name` returns what Galaxy's own search index (`GET /api/tools?q=`,
   which also reads help text and EDAM terms) finds for the query, in Galaxy's order, so a
   phrase describing the task finds tools too. Each tool is one row, its newest installed

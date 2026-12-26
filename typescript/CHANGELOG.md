@@ -6,6 +6,13 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `get_dataset_details` keeps its preview within the output budget
+
+Over MCP and in `gxy`, the preview's text is now cut until the answer fits 50,000 bytes, as a list's
+rows are. Lines have no maximum length, and one-line JSON or FASTA used to answer with up to 1 MB. With
+fewer lines than `previewLines` asked for, the last may itself be cut. The library's
+`getDatasetDetails` returns the lines whole, as before. The Python server cuts at the same byte.
+
 ### `get_dataset_details` no longer calls a whole preview cut
 
 `preview.truncated` was true for a dataset of exactly `previewLines` lines: its final newline was

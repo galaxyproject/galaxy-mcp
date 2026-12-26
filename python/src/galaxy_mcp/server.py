@@ -587,6 +587,30 @@ def _budgeted_window(
         page = page[: min(len(page) - 1, max(1, len(page) * OUTPUT_BUDGET_BYTES // size))]
 
 
+def _budgeted_preview(result: GalaxyResult) -> GalaxyResult:
+    """A dataset's details, with the preview's text cut until the answer fits its budget.
+
+    A count of lines cannot bound the text: one-line JSON or FASTA is one line of up to a
+    megabyte. The text is cut on a line end where that keeps at least half of what fits,
+    so a table's last row is whole, and inside a longer line where it does not, on a
+    character boundary. The TypeScript op's ``budget`` cuts at the same byte.
+    """
+    preview = result.data.get("preview") or {}
+    text = (preview.get("lines") or "").encode()
+    while (size := _serialized_size(result)) > OUTPUT_BUDGET_BYTES and len(text) > 1:
+        end = min(len(text) - 1, max(1, len(text) * OUTPUT_BUDGET_BYTES // size))
+        newline = text.rfind(b"\n", 0, end + 1)
+        if newline * 2 >= end:
+            end = newline
+        else:
+            while text[end] & 0xC0 == 0x80:
+                end -= 1
+        text = text[:end]
+        lines = text.decode()
+        preview.update(lines=lines, preview_lines=lines.count("\n") + 1, truncated=True)
+    return result
+
+
 def _get_tool_credentials_context(gi: GalaxyInstance, tool_id: str) -> list[dict[str, Any]] | None:
     """Return stored credentials for a tool, if any are configured for the current user."""
     user_info = gi.users.get_current_user()
@@ -4086,11 +4110,13 @@ def get_dataset_details(
 
         data.preview is Galaxy's own text peek -- up to about 1 MB of text read from
         the start of the dataset, never the dataset itself -- sliced to preview_lines
-        lines. It carries:
+        lines, and to fewer when those would not fit the output budget. It carries:
         - lines: those lines, or None when Galaxy has no text preview for the
           datatype (it previews text datatypes only)
         - preview_lines: how many lines that came to
-        - truncated: our line slice dropped some of the text Galaxy sent
+        - truncated: our slice dropped some of the text Galaxy sent. With fewer lines
+          than you asked for, the answer was full: the last line may itself be cut, and
+          asking for more lines returns no more
         - content_truncated_by_galaxy: Galaxy's own truncated flag, verbatim. Galaxy
           sets it from the stored byte size while reading up to 1,000,000 decoded
           characters, and those two disagree in both directions: compressed text can
@@ -4163,10 +4189,12 @@ def get_dataset_details(
                     "lines": None,
                 }
 
-        return GalaxyResult(
-            data=result_data,
-            success=True,
-            message=f"Retrieved details for dataset '{dataset_info.get('name', dataset_id)}'",
+        return _budgeted_preview(
+            GalaxyResult(
+                data=result_data,
+                success=True,
+                message=f"Retrieved details for dataset '{dataset_info.get('name', dataset_id)}'",
+            )
         )
 
     except Exception as e:
