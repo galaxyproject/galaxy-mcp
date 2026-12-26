@@ -89,6 +89,16 @@ describe("get_dataset_details", () => {
     ]);
   });
 
+  it("calls a preview cut only when a line was left out, not for a final newline", async () => {
+    const truncated = async (item_data: string) =>
+      previewOf(await getDatasetDetails({ datasetId: "d1", previewLines: 2 }, ctxWith(datasetClient({ id: "d1", state: "ok" }, { item_data }))))!.truncated;
+    expect(await truncated("a\nb")).toBe(false);
+    expect(await truncated("a\nb\n")).toBe(false);
+    // A blank third line is a line.
+    expect(await truncated("a\nb\n\n")).toBe(true);
+    expect(await truncated("a\nb\nc")).toBe(true);
+  });
+
   it("asks the bounded text route, never the dataset", async () => {
     const asked: string[] = [];
     await getDatasetDetails(
