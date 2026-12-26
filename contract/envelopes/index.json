@@ -1,8 +1,8 @@
 {
   "$comment": "Generated golden envelopes from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `input` is spelled in the server's own parameter names, which is what the MCP wire takes. A case whose `outcome` is \"failure\" pins the tool result a failed call answers with instead of an envelope.",
   "source": "python/src/galaxy_mcp/server.py",
-  "caseCount": 318,
-  "failureCaseCount": 114,
+  "caseCount": 325,
+  "failureCaseCount": 117,
   "cases": [
     {
       "tool": "search_tools_by_name",
@@ -1670,6 +1670,66 @@
       },
       "envelope": "get_job_details/by_job_id.json",
       "replies": "get_job_details/by_job_id.galaxy.json"
+    },
+    {
+      "tool": "wait_for_datasets",
+      "case": "ready",
+      "note": "every named dataset is ok",
+      "outcome": "success",
+      "input": {
+        "history_id": "2d2d2d2d2d2d2d2d",
+        "dataset_ids": [
+          "d0000001",
+          "d0000002",
+          "d0000003"
+        ]
+      },
+      "envelope": "wait_for_datasets/ready.json",
+      "replies": "wait_for_datasets/ready.galaxy.json"
+    },
+    {
+      "tool": "wait_for_datasets",
+      "case": "still_processing",
+      "note": "time ran out with one dataset running and one not in the history",
+      "outcome": "success",
+      "input": {
+        "history_id": "2d2d2d2d2d2d2d2d",
+        "dataset_ids": [
+          "d0000001",
+          "d0000002",
+          "d0000003"
+        ],
+        "timeout_seconds": 1
+      },
+      "envelope": "wait_for_datasets/still_processing.json",
+      "replies": "wait_for_datasets/still_processing.galaxy.json"
+    },
+    {
+      "tool": "wait_for_datasets",
+      "case": "finished_with_a_failure",
+      "note": "nothing is processing, but one dataset is in error and one is not in the history",
+      "outcome": "success",
+      "input": {
+        "history_id": "2d2d2d2d2d2d2d2d",
+        "dataset_ids": [
+          "d0000001",
+          "d0000002",
+          "d0000003"
+        ]
+      },
+      "envelope": "wait_for_datasets/finished_with_a_failure.json",
+      "replies": "wait_for_datasets/finished_with_a_failure.galaxy.json"
+    },
+    {
+      "tool": "wait_for_datasets",
+      "case": "nothing_processing",
+      "note": "no ids given, and nothing in the history is processing",
+      "outcome": "success",
+      "input": {
+        "history_id": "2d2d2d2d2d2d2d2d"
+      },
+      "envelope": "wait_for_datasets/nothing_processing.json",
+      "replies": "wait_for_datasets/nothing_processing.galaxy.json"
     },
     {
       "tool": "get_job_logs",
@@ -3828,6 +3888,45 @@
         "purpose": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
       },
       "envelope": "run_tool/purpose_over_300_characters.json",
+      "replies": "get_invocations/malformed_id.galaxy.json"
+    },
+    {
+      "tool": "wait_for_datasets",
+      "case": "no_such_history",
+      "note": "Galaxy has no history under the id",
+      "outcome": "failure",
+      "input": {
+        "history_id": "2d2d2d2d2d2d2d2d"
+      },
+      "envelope": "wait_for_datasets/no_such_history.json",
+      "replies": "wait_for_datasets/no_such_history.galaxy.json"
+    },
+    {
+      "tool": "wait_for_datasets",
+      "case": "id_not_decodable",
+      "note": "Galaxy cannot decode a named id, such as a history item number",
+      "outcome": "failure",
+      "input": {
+        "history_id": "2d2d2d2d2d2d2d2d",
+        "dataset_ids": [
+          "3"
+        ]
+      },
+      "envelope": "wait_for_datasets/id_not_decodable.json",
+      "replies": "wait_for_datasets/id_not_decodable.galaxy.json"
+    },
+    {
+      "tool": "wait_for_datasets",
+      "case": "name_for_an_id",
+      "note": "a dataset's name where its id belongs, refused before anything is sent",
+      "outcome": "failure",
+      "input": {
+        "history_id": "2d2d2d2d2d2d2d2d",
+        "dataset_ids": [
+          "reads.fastq"
+        ]
+      },
+      "envelope": "wait_for_datasets/name_for_an_id.json",
       "replies": "get_invocations/malformed_id.galaxy.json"
     },
     {

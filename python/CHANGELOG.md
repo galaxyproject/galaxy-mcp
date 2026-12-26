@@ -95,6 +95,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hids -- and become the inputs. An encoded id where a hid belongs, or an extraction that
   names nothing, is refused before anything is sent. The workflow's input slots are in the
   order the datasets and then the collections are listed in.
+- `wait_for_datasets` waits up to `timeout_seconds` (default 30, at most 45) for a history's
+  datasets to finish and reports the state of each: the `dataset_ids` named, at most 50, or those
+  processing when the call began. While `done` is false it says to call again.
 - `connect` takes `name` to keep a second Galaxy beside the current one instead of replacing
   it. A name is the Galaxy's host (`usegalaxy.eu`) or a shorter alias. While a session holds
   several, every other tool that reaches Galaxy takes an optional `server` and a result says which
