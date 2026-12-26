@@ -267,6 +267,17 @@ describe("the card page", () => {
     expect(card.root.text).toContain("The host did not open the link.");
   });
 
+  it("keeps an embedder's label or a Galaxy's name with markup in it from ending the page's script", async () => {
+    const label = "Manage </script><b>connections</b> <!-- now";
+    const html = cardPage(spec, { main: "a </script> Galaxy" }, { label, tool: "get_management_link" });
+    // A browser ends the script at the first closing tag, wherever it is.
+    expect(html.match(/<\/script/gi)).toHaveLength(1);
+    expect(html).not.toContain("<!-- now");
+    const card = runPage(html);
+    await card.deliver({ id: card.sent[0]!.id, result: { hostCapabilities: { serverTools: {}, openLinks: {} }, hostContext: {} } });
+    expect(card.button(label)).toBeDefined();
+  });
+
   it("answers the host's teardown, even under an id its own request uses", async () => {
     const card = runCard();
     const ownId = card.sent[0]!.id;

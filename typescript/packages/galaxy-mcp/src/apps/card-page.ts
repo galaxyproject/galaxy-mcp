@@ -68,6 +68,9 @@ export function galaxyLabel(baseUrl: string | undefined): string | undefined {
   }
 }
 
+/** A value as JavaScript for the page's own script: with `<` escaped, text such as `</script>` cannot end it. */
+const inScript = (value: unknown): string => JSON.stringify(value).replace(/</g, "\\u003c");
+
 /**
  * The page for one card. `galaxy` names the Galaxy it shows, under its title. With several
  * Galaxies it is a label for each server name, and the card shows the one its result came from.
@@ -153,14 +156,14 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
 <script>
   const STEP = ${STEP};
   const FETCH = ${FETCH};
-  const PAGE_TOOL = ${JSON.stringify(card.pageTool ?? null)};
-  const OPEN_TOOL = ${JSON.stringify(card.openTool ?? null)};
-  const KEEP = ${JSON.stringify(card.keep)};
-  const TITLE = ${JSON.stringify(card.title)};
-  const GALAXY = ${JSON.stringify(typeof galaxy === "string" ? galaxy : null)};
-  const ORIGINS = ${JSON.stringify(typeof galaxy === "object" ? galaxy : {})};
-  const EMPTY = ${JSON.stringify(card.empty)};
-  const LINK = ${JSON.stringify(link ? { label: link.label, tool: link.tool } : null)};
+  const PAGE_TOOL = ${inScript(card.pageTool ?? null)};
+  const OPEN_TOOL = ${inScript(card.openTool ?? null)};
+  const KEEP = ${inScript(card.keep)};
+  const TITLE = ${inScript(card.title)};
+  const GALAXY = ${inScript(typeof galaxy === "string" ? galaxy : null)};
+  const ORIGINS = ${inScript(typeof galaxy === "object" ? galaxy : {})};
+  const EMPTY = ${inScript(card.empty)};
+  const LINK = ${inScript(link ? { label: link.label, tool: link.tool } : null)};
   const read = ${card.read};
   const rowOf = ${card.row};
   const root = document.getElementById("card");
