@@ -62,7 +62,7 @@ describe("the preview's sample results", () => {
     };
     const fasta = await opened("d4");
     expect(fasta.root.all((n) => n.tag === "pre")[0]!.text.split("\n")).toHaveLength(20);
-    expect(fasta.root.text).toContain("The first 20 lines; the assistant can read more.");
+    expect(fasta.root.text).toContain("Only the start of the dataset is shown.");
     const counts = await opened("d23");
     expect(counts.root.all((n) => n.tag === "pre")[0]!.text).toContain("Assigned\t812345");
     const report = await opened("d8");

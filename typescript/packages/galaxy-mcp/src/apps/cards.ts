@@ -49,8 +49,8 @@ const showDataset = `(data, args) => {
   if (preview.lines === null && !("content_truncated_by_galaxy" in preview)) throw new Error(preview.error);
   if (preview.lines === null) return [said(preview.error)];
   if (preview.lines === "") return [said("The dataset is empty.")];
-  const cut = preview.truncated ? "The first " + preview.preview_lines + " lines" : preview.content_truncated_by_galaxy ? "The start of the dataset" : "";
-  return [textBlock(preview.lines), cut ? said(cut + "; the assistant can read more.") : null];
+  const cut = preview.truncated || preview.content_truncated_by_galaxy;
+  return [textBlock(preview.lines), cut ? said("Only the start of the dataset is shown.") : null];
 }`;
 
 const readDataset = { tool: "get_dataset_details", show: showDataset };

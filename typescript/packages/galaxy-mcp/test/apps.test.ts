@@ -442,11 +442,11 @@ describe("an opened dataset", () => {
     await card.open({}, { selected: [{ id: "d1", status: "available", dataset: detailed[0] }, { id: "d2", status: "available", dataset: detailed[1] }], available: 2 }, null);
     await openRow(card, 0);
     await card.deliver({ id: card.sent.at(-1)!.id, result: toolResult(preview("a\nb", { truncated: true, preview_lines: 2 })) });
-    expect(card.root.text).toContain("The first 2 lines; the assistant can read more.");
+    expect(card.root.text).toContain("Only the start of the dataset is shown.");
     await card.click("Back");
     await openRow(card, 0);
     await card.deliver({ id: card.sent.at(-1)!.id, result: toolResult(preview("a\nb", { content_truncated_by_galaxy: true })) });
-    expect(card.root.text).toContain("The start of the dataset; the assistant can read more.");
+    expect(card.root.text).toContain("Only the start of the dataset is shown.");
   });
 
   it("drops a reply for a row the user has left", async () => {
