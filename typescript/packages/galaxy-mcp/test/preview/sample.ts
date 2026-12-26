@@ -1,6 +1,7 @@
 /**
  * Made-up results for looking at the cards without a Galaxy: enough histories and items to page
- * through, one item in each state a card treats differently, and names a card must show as text.
+ * through, one item in each state a card treats differently, names a card must show as text, and
+ * the content of a text and a table to open.
  *
  * `answer` stands in for the server. It returns the envelope a read would, cut to the page that
  * was asked for, so "Show more" on a previewed card fetches a real second page.
@@ -79,6 +80,22 @@ export const contents = [
   dataset(24, "MultiQC report", "html", "running"),
 ];
 
+const reads = (name: string) =>
+  Array.from({ length: 12 }, (_, n) => `@${name}.${n + 1}\nGATTACAGATTACACCGTAGCTAGCTAGGCTTAACG\n+\nIIIIIIIIIIIIIIIIIIIIIIIHHHHHGGGFFF##`).join("\n") + "\n";
+
+/** What get_content_as_text gives for each dataset with text. Any other has none, as a BAM has none. */
+const texts: Record<string, string> = {
+  d1: reads("R1"),
+  d2: reads("R2"),
+  d6: reads("R1.trimmed"),
+  d4: ">chr1 reference\n" + Array.from({ length: 30 }, (_, n) => "ACGT".repeat(15).slice(n % 4) + "ACGT".slice(0, n % 4)).join("\n") + "\n",
+  d5: 'chr1\tHAVANA\tgene\t11869\t14409\t.\t+\t.\tgene_id "ENSG00000223972"; gene_name "DDX11L1";\n',
+  d18: "This text looks like markup and is shown as text: <img src=x onerror=\"alert(1)\">\n",
+  d19: "",
+  d20: "id\tvalue\nA\t1\nB\t2\n",
+  d23: "Status\treads_R1.bam\nAssigned\t812345\nUnassigned_Unmapped\t40211\nUnassigned_NoFeatures\t90117\nUnassigned_Ambiguity\t11023\n",
+};
+
 /** The call that opens each card, as a host would hand it over. */
 export const openings: Record<string, { tool: string; args: Record<string, unknown> }> = {
   histories: { tool: "show_histories", args: { limit: 10 } },
@@ -87,6 +104,7 @@ export const openings: Record<string, { tool: string; args: Record<string, unkno
     tool: "show_datasets",
     args: { history_id: "h1", dataset_ids: ["d24", "d23", "d7", "not-in-this-history", "d-private"], caption: "The reports from today's run, and the read that failed" },
   },
+  dataset: { tool: "show_datasets", args: { history_id: "h1", dataset_ids: ["d8"] } },
 };
 
 interface Envelope {
@@ -147,6 +165,23 @@ export function answer(tool: string, args: Record<string, unknown>): Envelope {
       data: { history_id: args.history_id, selected, available, ...(typeof args.caption === "string" && { caption: args.caption }) },
       message: `Showing ${available} of ${selected.length} selected datasets`,
       count: selected.length,
+    };
+  }
+  if (tool === "get_dataset_details") {
+    const found = contents.find((item) => item.id === args.dataset_id && item.history_content_type === "dataset");
+    if (!found) return { success: false, message: `Dataset ID '${String(args.dataset_id)}' not found.` };
+    // As the read slices Galaxy's text, and leaves it out for a dataset that is not ok.
+    const text = texts[found.id];
+    const count = typeof args.preview_lines === "number" ? args.preview_lines : 10;
+    const lines = text?.split("\n");
+    const preview = lines
+      ? { lines: lines.slice(0, count).join("\n"), preview_lines: Math.min(count, lines.length), truncated: lines.length > count, content_truncated_by_galaxy: false }
+      : { lines: null, error: "No text preview: Galaxy previews text datatypes only", content_truncated_by_galaxy: false };
+    const shown = "state" in found && found.state === "ok" && args.include_preview !== false;
+    return {
+      success: true,
+      data: { dataset: found, dataset_id: found.id, ...(shown && { preview }) },
+      message: `Retrieved details for dataset '${found.name}'`,
     };
   }
   return { success: false, message: `The preview has no answer for ${tool}.` };

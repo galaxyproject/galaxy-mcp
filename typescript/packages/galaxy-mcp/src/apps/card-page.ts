@@ -5,11 +5,12 @@
  * tool's arguments and result. The card never talks to Galaxy and holds no credential: "Show
  * more" first reveals rows it already has, then asks the host to call the card's read tool for
  * the next page (from the result's `next_offset`, with the arguments the card was opened with).
- * The page has no external scripts, styles or images.
+ * Opening a row asks the host the same way for what the row holds, where the card has a read
+ * for it. The page has no external scripts, styles or images.
  *
  * Protocol: https://github.com/modelcontextprotocol/ext-apps (`ui/initialize`,
  * `ui/notifications/tool-input` and `tool-result`, `tools/call`, `ui/request-display-mode`,
- * `ui/resource-teardown`, `ui/notifications/size-changed`).
+ * `ui/open-link`, `ui/resource-teardown`, `ui/notifications/size-changed`).
  */
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
@@ -32,13 +33,24 @@ export interface CardSpec {
   read: string;
   /**
    * Page-side JavaScript:
-   * `(item) => ({ name, number, kind, meta: [string], state, side: [string], detail: [[label, value]] })`.
+   * `(item) => ({ name, number, kind, meta: [string], state, side: [string], detail: [[label, value]], content, page, elsewhere })`.
    * `number` is the item's place in its history, shown before the name. `kind` is a few letters for
    * the tile that leads the row; rows without one have no tile. `meta` goes under the name; `state`,
    * Galaxy's own word for it, and `side` go at the row's end. Rows without `detail` cannot be
-   * opened.
+   * opened. `content` is the arguments for the card's content read, for a row that has some, and
+   * `page` the path of the item's own page under the Galaxy's address. `elsewhere` says what a row
+   * holds that the card leaves to Galaxy, such as an HTML report; the opened row adds where to see it when it links to the item's page.
    */
   row: string;
+  /**
+   * What an opened row shows under its detail. `tool` is called with the row's `content` when the
+   * row opens, and `show`, page-side `(data, args) => [Node]`, draws that result's `data` for those
+   * arguments, throwing to report a reply it cannot show. Without it, or for a row without
+   * `content`, the detail is all there is.
+   */
+  content?: { tool: string; show: string };
+  /** Open the row of a result that holds only one, rather than list it. */
+  openSingle?: boolean;
   empty: string;
 }
 
@@ -59,10 +71,11 @@ export function galaxyLabel(baseUrl: string | undefined): string | undefined {
 }
 
 /**
- * The page for one card. `galaxy` names the Galaxy it shows, under its title. With several
- * Galaxies it is a label for each server name, and the card shows the one its result came from.
+ * The page for one card. `galaxy` names the Galaxy it shows, under its title, and `address` is
+ * that Galaxy's address, which an opened row's page is under. With several Galaxies each is
+ * given for each server name, and the card uses the one its result came from.
  */
-export function cardPage(card: CardSpec, galaxy?: string | Record<string, string>): string {
+export function cardPage(card: CardSpec, galaxy?: string | Record<string, string>, address?: string | Record<string, string>): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -126,6 +139,9 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   dl { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 4px 12px; margin: 10px 0 0; font-size: .86rem; }
   dt { color: var(--secondary); }
   dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  /* An opened row's content: its own box, scrolled within the card. */
+  .content { max-height: 360px; margin: 10px 0 0; padding: 8px 10px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--row); font-size: .78rem; line-height: 1.4; }
+  pre.content { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
   /* In a narrow frame the header's buttons drop under the title, and a row's end keeps each line whole. */
   @media (max-width: 520px) {
     body { padding: 4px; }
@@ -146,14 +162,21 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   const KEEP = ${JSON.stringify(card.keep)};
   const TITLE = ${JSON.stringify(card.title)};
   const GALAXY = ${JSON.stringify(typeof galaxy === "string" ? galaxy : null)};
-  const ORIGINS = ${JSON.stringify(typeof galaxy === "object" ? galaxy : {})};
+  // Maps, so a server named like an object's own property (constructor, say) finds nothing it was not given.
+  const ORIGINS = new Map(Object.entries(${JSON.stringify(typeof galaxy === "object" ? galaxy : {})}));
+  const ADDRESS = ${JSON.stringify(typeof address === "string" ? address : null)};
+  const ADDRESSES = new Map(Object.entries(${JSON.stringify(typeof address === "object" ? address : {})}));
   const EMPTY = ${JSON.stringify(card.empty)};
+  const CONTENT_TOOL = ${JSON.stringify(card.content?.tool ?? null)};
+  const OPEN_SINGLE = ${JSON.stringify(card.openSingle === true)};
   const read = ${card.read};
   const rowOf = ${card.row};
+  const showContent = ${card.content?.show ?? "null"};
   const root = document.getElementById("card");
   const pending = new Map();
   let nextId = 1;
   let canCallTools = false;
+  let canOpenLinks = false;
   let displayModes = [];
   let displayMode = "inline";
   // What the card holds and shows. Showing fewer rows never forgets rows or moves the cursor.
@@ -163,9 +186,12 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   let shown = STEP;
   let collapsed = false;
   let opened = null; // index of the row whose detail is open
+  let content = null; // the open row's content: { loading }, { nodes } or { error }
+  let reading = 0; // counts content reads, so a reply for a row the user has left is dropped
   let loading = false;
   let failure = null;
   let origin = GALAXY;
+  let galaxyAddress = ADDRESS;
 
   function post(message) {
     window.parent.postMessage(message, "*");
@@ -297,7 +323,8 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     if (typeof answer?.server !== "string") return answer;
     kept.server = answer.server;
     opening = { ...opening, server: answer.server };
-    origin = ORIGINS[answer.server] ?? answer.server;
+    origin = ORIGINS.get(answer.server) ?? answer.server;
+    galaxyAddress = ADDRESSES.get(answer.server) ?? null;
     return answer;
   }
 
@@ -310,7 +337,51 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       view = null;
       failure = error.message;
     }
+    closeRow();
+    if (OPEN_SINGLE && view?.items.length === 1 && rowOf(view.items[0]).detail) return openRow(0);
+    render();
+  }
+
+  function openRow(index) {
+    opened = index;
+    content = null;
+    reading++;
+    render();
+    readContent();
+  }
+
+  function closeRow() {
     opened = null;
+    content = null;
+    reading++;
+  }
+
+  /** Reads what the open row holds, where the card has a read for it and the host relays calls. */
+  async function readContent() {
+    const args = rowOf(view.items[opened]).content;
+    if (!CONTENT_TOOL || !args || !canCallTools) return;
+    const ticket = ++reading;
+    content = { loading: true };
+    render();
+    // The Galaxy the card's result came from, as paging does.
+    const call = { name: CONTENT_TOOL, arguments: kept.server === undefined ? args : { ...args, server: kept.server } };
+    let reply;
+    try {
+      reply = await request("tools/call", call);
+    } catch (error) {
+      reply = error;
+    }
+    // The user has gone back, or opened another row, since this was asked for: nothing to draw.
+    if (ticket !== reading) return;
+    try {
+      if (reply instanceof Error) throw reply;
+      const answer = envelope(reply);
+      // With several Galaxies an answer names the one that gave it, which must be the card's.
+      if (answer?.server !== kept.server) throw new Error("The answer came from another Galaxy.");
+      content = { nodes: showContent(answer.data, args) };
+    } catch (error) {
+      content = { error: error.message };
+    }
     render();
   }
 
@@ -384,6 +455,8 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       view ? [view.scope, counts()].filter(Boolean).join(" \\u00b7 ") : failure ? "Could not load" : "Waiting for Galaxy\\u2026");
     if (collapsed) return root.replaceChildren(header, status);
     root.replaceChildren(header, status, ...(opened === null ? list() : detail()).filter(Boolean));
+    // An opened row's content is the same nodes on every render, put back where they were scrolled.
+    for (const node of content?.nodes ?? []) if (node?.scrolled) [node.scrollTop, node.scrollLeft] = node.scrolled;
   }
 
   function list() {
@@ -407,7 +480,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
         ),
       ];
       return el("li", {}, row.detail
-        ? el("button", { type: "button", className: "row", onclick: () => { opened = index; render(); } }, ...content)
+        ? el("button", { type: "button", className: "row", onclick: () => openRow(index) }, ...content)
         : el("div", { className: "row" }, ...content));
     });
     const more = shown < view.items.length || (PAGE_TOOL && view.nextOffset !== null && canCallTools);
@@ -416,11 +489,16 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       more || failure ? el("button", { type: "button", className: "link", disabled: loading, onclick: showMore }, loading ? "Loading\\u2026" : failure ? "Retry" : "Show more") : null,
     ].filter(Boolean);
     return [
-      view.caption ? el("p", { className: "note" }, el("b", {}, "Assistant note"), view.caption) : null,
+      assistantNote(),
       rows.length ? el("ul", {}, ...rows) : el("p", { className: "message" }, EMPTY),
       failure ? el("p", { className: "error" }, failure) : null,
       actions.length ? el("div", { className: "actions paging" }, ...actions) : null,
     ];
+  }
+
+  /** The assistant's caption, over the list and over a row opened from it alike. */
+  function assistantNote() {
+    return view.caption ? el("p", { className: "note" }, el("b", {}, "Assistant note"), view.caption) : null;
   }
 
   /** An item's number in its history, before its name, as Galaxy lists it. */
@@ -430,11 +508,42 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
 
   function detail() {
     const row = rowOf(view.items[opened]);
+    const page = row.page && galaxyAddress && canOpenLinks ? galaxyAddress + row.page : null;
     return [
-      el("div", { className: "actions" }, el("button", { type: "button", className: "link", onclick: () => { opened = null; render(); } }, "Back")),
+      assistantNote(),
+      el("div", { className: "actions" },
+        el("button", { type: "button", className: "link", onclick: () => { closeRow(); render(); } }, "Back"),
+        page ? el("button", { type: "button", className: "link", onclick: () => openLink(page) }, "Open in Galaxy") : null,
+      ),
       el("b", { className: "opened" }, numbered(row), row.name),
       el("dl", {}, ...row.detail.filter(([, value]) => value !== "" && value !== undefined && value !== null).flatMap(([label, value]) => [el("dt", {}, label), el("dd", {}, String(value))])),
+      // Pointing only to a link the card shows.
+      row.elsewhere ? el("p", { className: "message" }, row.elsewhere + (page ? " Open it in Galaxy to see it." : "")) : null,
+      ...contentOf(),
     ];
+  }
+
+  function openLink(url) {
+    // The host may ask the user first; when they say no there is nothing to undo.
+    request("ui/open-link", { url }).catch(() => {});
+  }
+
+  function contentOf() {
+    if (!content) return [];
+    if (content.loading) return [el("p", { className: "message" }, "Loading content\u2026")];
+    if (content.error !== undefined) {
+      return [
+        el("p", { className: "error" }, content.error),
+        el("div", { className: "actions" }, el("button", { type: "button", className: "link", onclick: readContent }, "Retry")),
+      ];
+    }
+    return content.nodes;
+  }
+
+  /** Text as it is, in a box of its own that scrolls, and keeps where it was scrolled to for the next render. */
+  function textBlock(text) {
+    const box = el("pre", { className: "content", tabIndex: 0, onscroll: () => { box.scrolled = [box.scrollTop, box.scrollLeft]; } }, text);
+    return box;
   }
 
   function applyHost(context) {
@@ -451,6 +560,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     protocolVersion: "2026-01-26",
   }).then((result) => {
     canCallTools = Boolean(result?.hostCapabilities?.serverTools);
+    canOpenLinks = Boolean(result?.hostCapabilities?.openLinks);
     applyHost(result?.hostContext);
     render();
     post({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} });
@@ -469,8 +579,14 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
 }
 
 /** Serve a card's page. A tool shows it by naming its URI in `_meta.ui.resourceUri`. */
-export function registerCard(server: McpServer, name: string, card: CardSpec, galaxy?: string | Record<string, string>): void {
-  const html = cardPage(card, galaxy);
+export function registerCard(
+  server: McpServer,
+  name: string,
+  card: CardSpec,
+  galaxy?: string | Record<string, string>,
+  address?: string | Record<string, string>,
+): void {
+  const html = cardPage(card, galaxy, address);
   const meta = { ui: { prefersBorder: false } };
   server.registerResource(name, card.uri, { title: card.title, mimeType: MIME_TYPE, _meta: meta }, (uri) => ({
     contents: [{ uri: uri.href, mimeType: MIME_TYPE, text: html, _meta: meta }],
