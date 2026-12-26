@@ -90,6 +90,10 @@ before anything is sent. The message gives how many outputs kept the purpose, or
 history did; a purpose that is not saved never fails the run or the creation. `run_tool` and
 `run_user_tool` ask for a purpose on every analysis run, though it stays optional.
 
+`update_purpose`, a new write operation on both servers, rewrites that note on a history or on
+datasets in it, such as to add what was found, and writes one where there is none. A note
+without the prefix is left as it is.
+
 ### Uploads go to a history that takes them, and requests ignore a query on the Galaxy URL
 
 `upload_file` without a `historyId` picks the most recently used history before sending the file,

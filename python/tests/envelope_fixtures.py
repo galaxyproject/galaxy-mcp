@@ -98,6 +98,7 @@ from .test_helpers import (
     search_tools_fn,
     update_history_fn,
     update_page_fn,
+    update_purpose_fn,
 )
 
 FIXTURE_ROOT = Path(__file__).resolve().parents[2] / "contract" / "envelopes"
@@ -3289,6 +3290,57 @@ def history_mutation_cases(add: AddCase) -> None:
         ],
     )
     add(
+        "update_purpose",
+        "history",
+        "the note the assistant wrote before is replaced",
+        {"history_id": "h0000new", "purpose": "Heat in sample A: 42 genes respond"},
+        lambda: update_purpose_fn("h0000new", "Heat in sample A: 42 genes respond"),
+        [
+            route(
+                "/api/histories/h0000new",
+                {"id": "h0000new", "annotation": history_note},
+                query={"keys": "id,annotation"},
+            ),
+            route(
+                "/api/histories/h0000new",
+                {
+                    "id": "h0000new",
+                    "annotation": "AI assistant: Heat in sample A: 42 genes respond",
+                },
+                query={"keys": "id,annotation"},
+                method="PUT",
+                json_body={"annotation": "AI assistant: Heat in sample A: 42 genes respond"},
+            ),
+        ],
+    )
+    noted = ["d0000001", "d0000002", "d0000003"]
+    add(
+        "update_purpose",
+        "datasets",
+        "one dataset without a note, one a person noted, and one not in the history",
+        {"history_id": "h0000new", "purpose": "Reads pass QC", "dataset_ids": noted},
+        lambda: update_purpose_fn("h0000new", "Reads pass QC", noted),
+        [
+            route(
+                "/api/histories/h0000new/contents",
+                [
+                    {"id": "d0000001", "annotation": None},
+                    {"id": "d0000002", "annotation": "Rerun this one"},
+                ],
+            ),
+            route(
+                "/api/histories/h0000new/contents",
+                [{"id": "d0000001", "annotation": "AI assistant: Reads pass QC"}],
+                query={"keys": "id,annotation"},
+                method="PUT",
+                json_body={
+                    "items": [{"history_content_type": "dataset", "id": "d0000001"}],
+                    "annotation": "AI assistant: Reads pass QC",
+                },
+            ),
+        ],
+    )
+    add(
         "update_history",
         "name_only",
         "one field changed, which the message has to name and the record has to show",
@@ -5749,6 +5801,28 @@ def refusal_cases(add: AddFailure) -> None:
                 query={"tool_version": "9.9.9"},
             )
         ],
+    )
+    add(
+        "update_purpose",
+        "no_such_history",
+        "Galaxy has no history under the id",
+        {"history_id": "h0000404", "purpose": "Reads pass QC"},
+        [fail("/api/histories/h0000404", 404, MISSING)],
+    )
+    add(
+        "update_purpose",
+        "empty_purpose",
+        "a blank note, which would delete the old one, refused before anything is sent",
+        {"history_id": "h0001", "purpose": " "},
+        [],
+    )
+    add(
+        "update_purpose",
+        "no_dataset_ids",
+        "an empty dataset list, which must not rewrite the history's note, refused before "
+        "anything is sent",
+        {"history_id": "h0001", "purpose": "Reads pass QC", "dataset_ids": []},
+        [],
     )
     add(
         "update_history",

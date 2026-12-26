@@ -1,8 +1,8 @@
 {
   "$comment": "Generated golden envelopes from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `input` is spelled in the server's own parameter names, which is what the MCP wire takes. A case whose `outcome` is \"failure\" pins the tool result a failed call answers with instead of an envelope.",
   "source": "python/src/galaxy_mcp/server.py",
-  "caseCount": 318,
-  "failureCaseCount": 114,
+  "caseCount": 323,
+  "failureCaseCount": 117,
   "cases": [
     {
       "tool": "search_tools_by_name",
@@ -1750,6 +1750,35 @@
       },
       "envelope": "create_history/with_purpose.json",
       "replies": "create_history/with_purpose.galaxy.json"
+    },
+    {
+      "tool": "update_purpose",
+      "case": "history",
+      "note": "the note the assistant wrote before is replaced",
+      "outcome": "success",
+      "input": {
+        "history_id": "h0000new",
+        "purpose": "Heat in sample A: 42 genes respond"
+      },
+      "envelope": "update_purpose/history.json",
+      "replies": "update_purpose/history.galaxy.json"
+    },
+    {
+      "tool": "update_purpose",
+      "case": "datasets",
+      "note": "one dataset without a note, one a person noted, and one not in the history",
+      "outcome": "success",
+      "input": {
+        "history_id": "h0000new",
+        "purpose": "Reads pass QC",
+        "dataset_ids": [
+          "d0000001",
+          "d0000002",
+          "d0000003"
+        ]
+      },
+      "envelope": "update_purpose/datasets.json",
+      "replies": "update_purpose/datasets.galaxy.json"
     },
     {
       "tool": "update_history",
@@ -3793,6 +3822,43 @@
       },
       "envelope": "get_tool_details/version_not_installed.json",
       "replies": "get_tool_details/version_not_installed.galaxy.json"
+    },
+    {
+      "tool": "update_purpose",
+      "case": "no_such_history",
+      "note": "Galaxy has no history under the id",
+      "outcome": "failure",
+      "input": {
+        "history_id": "h0000404",
+        "purpose": "Reads pass QC"
+      },
+      "envelope": "update_purpose/no_such_history.json",
+      "replies": "get_history_details/not_found.galaxy.json"
+    },
+    {
+      "tool": "update_purpose",
+      "case": "empty_purpose",
+      "note": "a blank note, which would delete the old one, refused before anything is sent",
+      "outcome": "failure",
+      "input": {
+        "history_id": "h0001",
+        "purpose": " "
+      },
+      "envelope": "update_purpose/empty_purpose.json",
+      "replies": "get_invocations/malformed_id.galaxy.json"
+    },
+    {
+      "tool": "update_purpose",
+      "case": "no_dataset_ids",
+      "note": "an empty dataset list, which must not rewrite the history's note, refused before anything is sent",
+      "outcome": "failure",
+      "input": {
+        "history_id": "h0001",
+        "purpose": "Reads pass QC",
+        "dataset_ids": []
+      },
+      "envelope": "update_purpose/no_dataset_ids.json",
+      "replies": "get_invocations/malformed_id.galaxy.json"
     },
     {
       "tool": "update_history",

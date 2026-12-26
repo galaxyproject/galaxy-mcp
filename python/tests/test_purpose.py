@@ -1,10 +1,16 @@
-"""Purpose notes: run_tool's, run_user_tool's and create_history's purpose."""
+"""Purpose notes: run_tool's, run_user_tool's and create_history's purpose, and update_purpose."""
 
 from unittest.mock import patch
 
 import pytest
 
-from .test_helpers import create_history_fn, galaxy_state, run_tool_fn, run_user_tool_fn
+from .test_helpers import (
+    create_history_fn,
+    galaxy_state,
+    run_tool_fn,
+    run_user_tool_fn,
+    update_purpose_fn,
+)
 
 NOTE = "AI assistant: Check read quality before trimming"
 
@@ -227,3 +233,96 @@ class TestCreateHistoryPurpose:
             result = create_history_fn("A", purpose=purpose)
         mock_galaxy_instance.histories.update_history.assert_not_called()
         assert result.message == "Created history 'A'"
+
+
+class TestUpdatePurpose:
+    def test_leaves_a_note_a_person_wrote(self, mock_galaxy_instance):
+        mock_galaxy_instance.make_get_request.return_value.json.return_value = [
+            {"id": "d1", "annotation": None},
+            {"id": "d2", "annotation": "Rerun this one"},
+            {"id": "d3", "annotation": "AI assistant: Trim reads"},
+        ]
+        mock_galaxy_instance.make_put_request.return_value = _kept(["d1", "d3"])
+        with _connected(mock_galaxy_instance):
+            result = update_purpose_fn(
+                "h1", "Check read quality before trimming", ["d1", "d2", "d3"]
+            )
+        assert mock_galaxy_instance.make_put_request.call_args.kwargs["payload"] == {
+            "items": [
+                {"history_content_type": "dataset", "id": "d1"},
+                {"history_content_type": "dataset", "id": "d3"},
+            ],
+            "annotation": NOTE,
+        }
+        assert result.data == {"updated": ["d1", "d3"], "kept": ["d2"], "missing": []}
+        assert (
+            result.message == 'Updated 2 note(s). Left 1 that did not start with "AI assistant: ".'
+        )
+
+    def test_a_persons_history_note_is_not_replaced(self, mock_galaxy_instance):
+        mock_galaxy_instance.make_get_request.return_value.json.return_value = {
+            "id": "h1",
+            "annotation": "My thesis data",
+        }
+        with _connected(mock_galaxy_instance):
+            result = update_purpose_fn("h1", "RNA-seq of sample A")
+        mock_galaxy_instance.make_put_request.assert_not_called()
+        assert result.data == {"updated": [], "kept": ["h1"], "missing": []}
+
+    def test_counts_only_the_notes_galaxys_reply_shows(self, mock_galaxy_instance):
+        mock_galaxy_instance.make_get_request.return_value.json.return_value = [
+            {"id": "d1", "annotation": None},
+            {"id": "d2", "annotation": None},
+        ]
+        mock_galaxy_instance.make_put_request.return_value = [
+            *_kept(["d1"]),
+            {"id": "d2", "annotation": None},
+        ]
+        with _connected(mock_galaxy_instance):
+            result = update_purpose_fn("h1", "Check read quality before trimming", ["d1", "d2"])
+        assert mock_galaxy_instance.make_put_request.call_args.kwargs["params"] == {
+            "keys": "id,annotation"
+        }
+        assert result.data == {"updated": ["d1"], "kept": [], "missing": []}
+        assert result.message == "Updated 1 note(s). Galaxy's reply did not show the note on 1."
+
+    @pytest.mark.parametrize(("annotation", "updated"), [(NOTE, ["h1"]), (None, [])])
+    def test_the_history_counts_when_galaxys_reply_shows_its_note(
+        self, mock_galaxy_instance, annotation, updated
+    ):
+        mock_galaxy_instance.make_get_request.return_value.json.return_value = {
+            "id": "h1",
+            "annotation": None,
+        }
+        mock_galaxy_instance.make_put_request.return_value = {"id": "h1", "annotation": annotation}
+        with _connected(mock_galaxy_instance):
+            result = update_purpose_fn("h1", "Check read quality before trimming")
+        assert mock_galaxy_instance.make_put_request.call_args.kwargs["params"] == {
+            "keys": "id,annotation"
+        }
+        assert result.data == {"updated": updated, "kept": [], "missing": []}
+
+    def test_reads_many_datasets_twenty_ids_at_a_time(self, mock_galaxy_instance):
+        named = [f"d{n}" for n in range(45)]
+        mock_galaxy_instance.make_get_request.return_value.json.side_effect = [
+            [{"id": item_id, "annotation": None} for item_id in named[start : start + 20]]
+            for start in (0, 20, 40)
+        ]
+        mock_galaxy_instance.make_put_request.return_value = _kept(named)
+        with _connected(mock_galaxy_instance):
+            result = update_purpose_fn("h1", "Check read quality before trimming", named)
+        reads = [
+            call.kwargs["params"] for call in mock_galaxy_instance.make_get_request.call_args_list
+        ]
+        assert [read["limit"] for read in reads] == [20, 20, 5]
+        assert reads[2]["qv"] == [",".join(f"dataset-{item_id}" for item_id in named[40:])]
+        assert result.data == {"updated": named, "kept": [], "missing": []}
+
+    def test_an_empty_dataset_list_is_refused(self, mock_galaxy_instance):
+        with (
+            _connected(mock_galaxy_instance),
+            pytest.raises(ValueError, match="dataset_ids must name at least one dataset"),
+        ):
+            update_purpose_fn("h1", "RNA-seq of sample A", [])
+        mock_galaxy_instance.make_get_request.assert_not_called()
+        mock_galaxy_instance.make_put_request.assert_not_called()

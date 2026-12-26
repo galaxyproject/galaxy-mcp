@@ -78,7 +78,22 @@ const index = readJson<{ cases: CaseEntry[] }>("index.json");
 /** Tools only the MCP server serves, so the CLI has no command to replay them through. */
 const MCP_ONLY = new Set(["get_galaxy_connections"]);
 const replayable = index.cases.filter((c) => c.outcome === "success" && !MCP_ONLY.has(c.tool));
-const failures = index.cases.filter((c) => c.outcome === "failure");
+/** The op's own name for a parameter the wire spells in snake_case. */
+const wireName = (key: string): string => key.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`);
+
+/**
+ * A repeatable list flag needs at least one value, so an empty list given to one has no
+ * spelling on a command line (update_purpose's `dataset_ids: []`); the MCP replay covers
+ * those cases. An empty list for a JSON flag is spelled `'[]'` and stays in.
+ */
+const spellable = (c: CaseEntry): boolean => {
+  const op = allOperations.find((o) => o.name === c.tool);
+  return !Object.entries(op?.input ?? {}).some(([key, schema]) => {
+    const value = c.input[wireName(key)];
+    return Array.isArray(value) && value.length === 0 && classifyField(schema as never) === "array";
+  });
+};
+const failures = index.cases.filter((c) => c.outcome === "failure" && spellable(c));
 
 /** The canned replies, matched the way the generator registered them. */
 function replier(baseUrl: string, routes: Route[]): typeof fetch {
@@ -154,9 +169,6 @@ async function sentJson(input: unknown, init?: { body?: unknown }): Promise<Reco
     return undefined;
   }
 }
-
-/** The op's own name for a parameter the wire spells in snake_case. */
-const wireName = (key: string): string => key.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`);
 
 /**
  * The command line that makes this call.
@@ -315,6 +327,7 @@ const EXIT_CODES: Record<string, number> = {
   "update_history/every_field_null": 64,
   "update_history/nothing_to_update": 64,
   "update_history/refused_by_galaxy": 64,
+  "update_purpose/empty_purpose": 64,
   "update_page/directive_id_not_encoded": 64,
   "update_page/half_a_section_edit": 64,
   "update_page/section_heading_spans_lines": 64,
@@ -353,6 +366,7 @@ const EXIT_CODES: Record<string, number> = {
   "list_page_revisions/not_found": 66,
   "revert_page_revision/not_found": 66,
   "update_page/not_found": 66,
+  "update_purpose/no_such_history": 66,
   "update_page/read_not_found": 66,
   "update_page/section_on_html": 64,
   // EX_UNAVAILABLE 69 -- connection: the server answered something we cannot act on

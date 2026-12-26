@@ -114,6 +114,7 @@ export { getJobLogsOp, getJobLogs, JOB_LOG_FIELDS, type JobLogs } from "./operat
 export { logEnds } from "./operations/log-ends";
 export { listJobsOp, listJobs, type JobSummary } from "./operations/list-jobs";
 export { updateHistoryOp, updateHistory, type UpdatedHistory } from "./operations/update-history";
+export { updatePurposeOp, updatePurpose, type UpdatedPurpose } from "./operations/update-purpose";
 export { cancelWorkflowInvocationOp, cancelWorkflowInvocation, type CancelledInvocation } from "./operations/cancel-workflow-invocation";
 export { getIwcWorkflowsOp, getIwcWorkflows } from "./operations/get-iwc-workflows";
 export { getIwcWorkflowDetailsOp, getIwcWorkflowDetails, type IwcWorkflowDetail } from "./operations/get-iwc-workflow-details";
