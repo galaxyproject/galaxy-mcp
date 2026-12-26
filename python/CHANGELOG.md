@@ -129,10 +129,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `get_dataset_details` previews hold at most about 30 KB of text, whatever `preview_lines` asks
-  for. A line has no maximum length, and one-line JSON or FASTA used to answer with the whole peek,
-  up to 1 MB. Whole lines are kept, or the start of the first when it alone is too long, and
-  `preview.truncated` says so.
 - `search_tools_by_name` returns what Galaxy's own search index (`GET /api/tools?q=`,
   which also reads help text and EDAM terms) finds for the query, in Galaxy's order, so a
   phrase describing the task finds tools too. Each tool is one row, its newest installed
@@ -178,8 +174,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `get_dataset_details` no longer says a preview of exactly `preview_lines` lines was cut: the
-  file's final newline was counted as one more line.
 - `search_tools_by_name`, when it matches the tool listing (Galaxy's search index
   failed), also returns, after its substring matches, the tools whose name, ID
   and description hold every word of the query between them. A phrase that is no

@@ -3676,27 +3676,6 @@ JOB_LOG_BYTES = 4096
 _LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
-# The most text a dataset preview holds, in UTF-8 bytes: a line has no maximum length, and
-# one-line JSON or FASTA would otherwise answer with the whole peek. Leaves the record room
-# in OUTPUT_BUDGET_BYTES. The TypeScript op's PREVIEW_BYTES.
-PREVIEW_BYTES = 30_000
-
-
-def _within_preview_bytes(text: str) -> str:
-    """The whole lines that fit in PREVIEW_BYTES, or the start of the first when it alone
-    does not."""
-    data = _LONE_SURROGATE.sub("\ufffd", text).encode("utf-8")
-    if len(data) <= PREVIEW_BYTES:
-        return text
-    end = data.rfind(b"\n", 0, PREVIEW_BYTES + 1)
-    if end <= 0:
-        # Cut before a character, never inside one.
-        end = PREVIEW_BYTES
-        while (data[end] & 0xC0) == 0x80:
-            end -= 1
-    return data[:end].decode("utf-8")
-
-
 def _log_ends(text: str, budget: int) -> str:
     """Both ends of a log, cut on line boundaries, with a line saying what was left out.
 
@@ -4107,11 +4086,11 @@ def get_dataset_details(
 
         data.preview is Galaxy's own text peek -- up to about 1 MB of text read from
         the start of the dataset, never the dataset itself -- sliced to preview_lines
-        lines and at most about 30 KB. It carries:
+        lines. It carries:
         - lines: those lines, or None when Galaxy has no text preview for the
           datatype (it previews text datatypes only)
         - preview_lines: how many lines that came to
-        - truncated: that slice dropped some of the text Galaxy sent
+        - truncated: our line slice dropped some of the text Galaxy sent
         - content_truncated_by_galaxy: Galaxy's own truncated flag, verbatim. Galaxy
           sets it from the stored byte size while reading up to 1,000,000 decoded
           characters, and those two disagree in both directions: compressed text can
@@ -4162,9 +4141,7 @@ def get_dataset_details(
                     }
                 else:
                     lines = content_str.split("\n")
-                    asked = "\n".join(lines[:preview_lines])
-                    preview = _within_preview_bytes(asked)
-                    short = preview != asked
+                    preview = "\n".join(lines[:preview_lines])
                     # A last line's own newline leaves an empty string after the split,
                     # which is not a line cut.
                     dropped = "\n".join(lines[preview_lines:])
@@ -4174,10 +4151,8 @@ def get_dataset_details(
                     # count of the dataset.
                     result_data["preview"] = {
                         "lines": preview,
-                        "preview_lines": len(preview.split("\n"))
-                        if short
-                        else min(preview_lines, len(lines)),
-                        "truncated": short or dropped != "",
+                        "preview_lines": min(preview_lines, len(lines)),
+                        "truncated": dropped != "",
                         "content_truncated_by_galaxy": cut_by_galaxy,
                     }
 

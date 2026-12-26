@@ -89,22 +89,6 @@ describe("get_dataset_details", () => {
     ]);
   });
 
-  it("holds at most 30,000 bytes: whole lines, or the start of one too long, never half a character", async () => {
-    const sliced = async (item_data: string) =>
-      previewOf(await getDatasetDetails({ datasetId: "d1" }, ctxWith(datasetClient({ id: "d1", state: "ok" }, { item_data }))))!;
-    const size = (text: string) => new TextEncoder().encode(text).length;
-    // Exactly the most: whole, and not cut.
-    expect(await sliced("a".repeat(30_000))).toMatchObject({ lines: "a".repeat(30_000), preview_lines: 1, truncated: false });
-    expect(await sliced(`${"a".repeat(30_000)}\nb`)).toMatchObject({ lines: "a".repeat(30_000), preview_lines: 1, truncated: true });
-    // The limit falls inside a two-byte character, which is left out.
-    const long = await sliced(`a${"\u00e9".repeat(500_000)}`);
-    expect(long).toMatchObject({ preview_lines: 1, truncated: true });
-    expect(size(long.lines!)).toBe(29_999);
-    expect(long.lines).not.toContain("\ufffd");
-    const line = "x".repeat(12_000);
-    expect(await sliced(`${line}\n${line}\n${line}\n`)).toMatchObject({ lines: `${line}\n${line}`, preview_lines: 2, truncated: true });
-  });
-
   it("asks the bounded text route, never the dataset", async () => {
     const asked: string[] = [];
     await getDatasetDetails(

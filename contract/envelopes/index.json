@@ -1,7 +1,7 @@
 {
   "$comment": "Generated golden envelopes from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `input` is spelled in the server's own parameter names, which is what the MCP wire takes. A case whose `outcome` is \"failure\" pins the tool result a failed call answers with instead of an envelope.",
   "source": "python/src/galaxy_mcp/server.py",
-  "caseCount": 321,
+  "caseCount": 319,
   "failureCaseCount": 114,
   "cases": [
     {
@@ -1474,28 +1474,6 @@
       },
       "envelope": "get_dataset_details/peek_exactly_as_long_as_asked_for.json",
       "replies": "get_dataset_details/peek_exactly_as_long_as_asked_for.galaxy.json"
-    },
-    {
-      "tool": "get_dataset_details",
-      "case": "peek_of_one_long_line",
-      "note": "one line past the size a preview holds, cut before a character",
-      "outcome": "success",
-      "input": {
-        "dataset_id": "d0000001"
-      },
-      "envelope": "get_dataset_details/peek_of_one_long_line.json",
-      "replies": "get_dataset_details/peek_of_one_long_line.galaxy.json"
-    },
-    {
-      "tool": "get_dataset_details",
-      "case": "peek_of_long_lines",
-      "note": "whole lines up to the size a preview holds",
-      "outcome": "success",
-      "input": {
-        "dataset_id": "d0000001"
-      },
-      "envelope": "get_dataset_details/peek_of_long_lines.json",
-      "replies": "get_dataset_details/peek_of_long_lines.galaxy.json"
     },
     {
       "tool": "get_dataset_details",
