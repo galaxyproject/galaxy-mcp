@@ -22,7 +22,10 @@ export interface DatasetPreview {
   lines: string | null;
   /** How many lines that came to. */
   preview_lines?: number;
-  /** Our line slice dropped some of the text Galaxy sent. */
+  /**
+   * Our slice, by lines or at PREVIEW_BYTES, dropped some of the text Galaxy sent. At
+   * PREVIEW_BYTES the last line may itself be cut, and asking for more lines returns no more.
+   */
   truncated?: boolean;
   /**
    * Galaxy's own `truncated` flag, verbatim. Galaxy sets it from the stored byte size while
@@ -55,6 +58,29 @@ export interface DatasetDetailsResult {
 }
 
 const DEFAULT_PREVIEW_LINES = 10;
+
+/**
+ * The most text a preview holds, in UTF-8 bytes. Lines have no maximum length: one-line JSON or
+ * FASTA is one line of up to a megabyte. Leaves the record beside it room in the output budget.
+ * Python's PREVIEW_BYTES, so change both.
+ */
+const PREVIEW_BYTES = 30_000;
+
+/**
+ * The text a preview holds of `text`: all of it, or its first PREVIEW_BYTES. Cut on a line end
+ * where that keeps at least half, so a table's last row is whole, and inside a longer line where
+ * it does not, never inside a character.
+ */
+function previewStart(text: string): string {
+  const data = new TextEncoder().encode(text);
+  if (data.length <= PREVIEW_BYTES) return text;
+  let end = data.lastIndexOf(0x0a, PREVIEW_BYTES);
+  if (end < PREVIEW_BYTES / 2) {
+    end = PREVIEW_BYTES;
+    while ((data[end]! & 0xc0) === 0x80) end--;
+  }
+  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(data.subarray(0, end));
+}
 
 const input = {
   datasetId: z.string().describe("Encoded dataset id"),
@@ -148,10 +174,15 @@ async function previewFor(
     // No total_lines: it only ever meant something while the whole file was downloaded, and
     // counting the lines of a peek reads as a count of the dataset.
     const all = itemData.split("\n");
+    // A last line's own newline leaves an empty string after the split, which is not a line.
+    const total = all.at(-1) === "" ? all.length - 1 : all.length;
+    const asked = all.slice(0, previewLines).join("\n");
+    const lines = previewStart(asked);
+    const cut = lines !== asked;
     return {
-      lines: all.slice(0, previewLines).join("\n"),
-      preview_lines: Math.min(previewLines, all.length),
-      truncated: all.length > previewLines,
+      lines,
+      preview_lines: cut ? lines.split("\n").length : Math.min(previewLines, total),
+      truncated: cut || total > previewLines,
       content_truncated_by_galaxy: cutByGalaxy,
     };
   } catch (e) {
@@ -213,9 +244,11 @@ export const getDatasetDetailsOp: Operation<typeof input, DatasetDetailsResult> 
     "Show a dataset's metadata by id under `dataset` (state, extension, name), beside the "+
     "`dataset_id` asked for, with an optional content preview. " +
     "The preview is Galaxy's own text peek -- up to about 1 MB of text read from the start of the " +
-    "dataset, never the dataset itself -- sliced to previewLines lines, and only for a dataset in " +
-    "the 'ok' state. preview.lines is null for a datatype Galaxy has no text preview for; " +
-    "preview.truncated means the line slice cut the text Galaxy sent; and " +
+    "dataset, never the dataset itself -- sliced to previewLines lines, or to " +
+    "30,000 bytes when those are longer, and only for a dataset in the 'ok' state. " +
+    "preview.lines is null for a datatype Galaxy has no text preview for; " +
+    "preview.truncated means that slice cut the text Galaxy sent (at 30,000 bytes the last " +
+    "line may itself be cut, and asking for more lines returns no more); and " +
     "preview.content_truncated_by_galaxy is Galaxy's own flag, set from the stored byte size " +
     "while the read counts decoded characters -- read it as what Galaxy said, not as a " +
     "statement about how much of the dataset this is.",

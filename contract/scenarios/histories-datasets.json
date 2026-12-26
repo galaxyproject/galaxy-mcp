@@ -574,7 +574,7 @@
             {"path": "data.dataset.file_ext", "equals": "txt"},
             {"path": "data.dataset.file_size", "equals": "${src.size}"},
             {"path": "data.preview.lines", "equals": "${src.content}"},
-            {"path": "data.preview.preview_lines", "equals": 4},
+            {"path": "data.preview.preview_lines", "equals": 3},
             {"path": "data.preview.truncated", "equals": false},
             {"path": "data.preview.content_truncated_by_galaxy", "equals": false},
             {"path": "message", "equals": "Retrieved details for dataset 'hd-upload.txt'"}

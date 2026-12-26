@@ -2486,6 +2486,52 @@ def dataset_details_cases(add: AddCase) -> None:
     )
     add(
         "get_dataset_details",
+        "peek_exactly_as_long_as_asked_for",
+        "a file of just the lines asked for, whose final newline is not another line",
+        {"dataset_id": "d0000001", "preview_lines": 2},
+        lambda: get_dataset_details_fn("d0000001", preview_lines=2),
+        [
+            route("/api/datasets/d0000001", record),
+            route(
+                "/api/datasets/d0000001/get_content_as_text",
+                {"item_data": "line1\nline2\n", "truncated": False},
+            ),
+        ],
+    )
+    row = "\t".join(["12.5"] * 1_600) + "\n"
+    for case, note, text in (
+        (
+            "peek_of_long_rows",
+            "a wide table's rows, cut to the whole ones a preview holds",
+            row * 6,
+        ),
+        (
+            "peek_whose_last_line_is_cut",
+            "as many lines as asked for, the last of them too long",
+            "\n".join(f"line{n}" for n in range(1, 10)) + "\n" + "x" * 31_000,
+        ),
+        (
+            "peek_of_one_long_line",
+            "a header and one line past a preview's size, cut inside the line but not a character",
+            ">s\n" + "\u00e9" * 16_000,
+        ),
+    ):
+        add(
+            "get_dataset_details",
+            case,
+            note,
+            {"dataset_id": "d0000001"},
+            lambda: get_dataset_details_fn("d0000001"),
+            [
+                route("/api/datasets/d0000001", record),
+                route(
+                    "/api/datasets/d0000001/get_content_as_text",
+                    {"item_data": text, "truncated": False},
+                ),
+            ],
+        )
+    add(
+        "get_dataset_details",
         "galaxy_cut_the_peek_itself",
         "Galaxy's own truncated flag, which is not the same fact as our line slice",
         {"dataset_id": "d0000001", "preview_lines": 20},

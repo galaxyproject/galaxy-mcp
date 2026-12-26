@@ -1,7 +1,7 @@
 {
   "$comment": "Generated golden envelopes from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `input` is spelled in the server's own parameter names, which is what the MCP wire takes. A case whose `outcome` is \"failure\" pins the tool result a failed call answers with instead of an envelope.",
   "source": "python/src/galaxy_mcp/server.py",
-  "caseCount": 318,
+  "caseCount": 322,
   "failureCaseCount": 114,
   "cases": [
     {
@@ -1462,6 +1462,51 @@
       },
       "envelope": "get_dataset_details/peek_shorter_than_asked_for.json",
       "replies": "get_dataset_details/peek_sliced.galaxy.json"
+    },
+    {
+      "tool": "get_dataset_details",
+      "case": "peek_exactly_as_long_as_asked_for",
+      "note": "a file of just the lines asked for, whose final newline is not another line",
+      "outcome": "success",
+      "input": {
+        "dataset_id": "d0000001",
+        "preview_lines": 2
+      },
+      "envelope": "get_dataset_details/peek_exactly_as_long_as_asked_for.json",
+      "replies": "get_dataset_details/peek_exactly_as_long_as_asked_for.galaxy.json"
+    },
+    {
+      "tool": "get_dataset_details",
+      "case": "peek_of_long_rows",
+      "note": "a wide table's rows, cut to the whole ones a preview holds",
+      "outcome": "success",
+      "input": {
+        "dataset_id": "d0000001"
+      },
+      "envelope": "get_dataset_details/peek_of_long_rows.json",
+      "replies": "get_dataset_details/peek_of_long_rows.galaxy.json"
+    },
+    {
+      "tool": "get_dataset_details",
+      "case": "peek_whose_last_line_is_cut",
+      "note": "as many lines as asked for, the last of them too long",
+      "outcome": "success",
+      "input": {
+        "dataset_id": "d0000001"
+      },
+      "envelope": "get_dataset_details/peek_whose_last_line_is_cut.json",
+      "replies": "get_dataset_details/peek_whose_last_line_is_cut.galaxy.json"
+    },
+    {
+      "tool": "get_dataset_details",
+      "case": "peek_of_one_long_line",
+      "note": "a header and one line past a preview's size, cut inside the line but not a character",
+      "outcome": "success",
+      "input": {
+        "dataset_id": "d0000001"
+      },
+      "envelope": "get_dataset_details/peek_of_one_long_line.json",
+      "replies": "get_dataset_details/peek_of_one_long_line.galaxy.json"
     },
     {
       "tool": "get_dataset_details",

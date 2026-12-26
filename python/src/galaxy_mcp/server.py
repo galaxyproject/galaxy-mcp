@@ -3676,6 +3676,29 @@ JOB_LOG_BYTES = 4096
 _LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
+# The most text a dataset preview holds, in UTF-8 bytes. Lines have no maximum length: one-line
+# JSON or FASTA is one line of up to a megabyte. Leaves the record beside it room in
+# OUTPUT_BUDGET_BYTES. The TypeScript op's PREVIEW_BYTES, so change both.
+PREVIEW_BYTES = 30_000
+
+
+def _preview_start(text: str) -> str:
+    """The text a preview holds of ``text``: all of it, or its first PREVIEW_BYTES.
+
+    Cut on a line end where that keeps at least half, so a table's last row is whole, and
+    inside a longer line where it does not, never inside a character.
+    """
+    data = text.encode()
+    if len(data) <= PREVIEW_BYTES:
+        return text
+    end = data.rfind(b"\n", PREVIEW_BYTES // 2, PREVIEW_BYTES + 1)
+    if end < 0:
+        end = PREVIEW_BYTES
+        while data[end] & 0xC0 == 0x80:
+            end -= 1
+    return data[:end].decode()
+
+
 def _log_ends(text: str, budget: int) -> str:
     """Both ends of a log, cut on line boundaries, with a line saying what was left out.
 
@@ -4086,11 +4109,12 @@ def get_dataset_details(
 
         data.preview is Galaxy's own text peek -- up to about 1 MB of text read from
         the start of the dataset, never the dataset itself -- sliced to preview_lines
-        lines. It carries:
+        lines, and to 30,000 bytes when those are longer. It carries:
         - lines: those lines, or None when Galaxy has no text preview for the
           datatype (it previews text datatypes only)
         - preview_lines: how many lines that came to
-        - truncated: our line slice dropped some of the text Galaxy sent
+        - truncated: our slice dropped some of the text Galaxy sent. At 30,000 bytes the
+          last line may itself be cut, and asking for more lines returns no more
         - content_truncated_by_galaxy: Galaxy's own truncated flag, verbatim. Galaxy
           sets it from the stored byte size while reading up to 1,000,000 decoded
           characters, and those two disagree in both directions: compressed text can
@@ -4141,15 +4165,22 @@ def get_dataset_details(
                     }
                 else:
                     lines = content_str.split("\n")
-                    preview = "\n".join(lines[:preview_lines])
+                    asked = "\n".join(lines[:preview_lines])
+                    preview = _preview_start(asked)
+                    cut = preview != asked
+                    # A last line's own newline leaves an empty string after the split,
+                    # which is not a line.
+                    total = len(lines) - (lines[-1] == "")
 
                     # No total_lines: it only ever meant something while the whole
                     # file was downloaded, and counting the lines of a peek reads as a
                     # count of the dataset.
                     result_data["preview"] = {
                         "lines": preview,
-                        "preview_lines": min(preview_lines, len(lines)),
-                        "truncated": len(lines) > preview_lines,
+                        "preview_lines": preview.count("\n") + 1
+                        if cut
+                        else min(preview_lines, total),
+                        "truncated": cut or total > preview_lines,
                         "content_truncated_by_galaxy": cut_by_galaxy,
                     }
 
