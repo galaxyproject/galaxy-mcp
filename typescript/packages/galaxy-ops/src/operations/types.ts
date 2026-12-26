@@ -75,8 +75,7 @@ export interface Operation<Shape extends ZodRawShape, O> {
    *
    * Set it and the surface measures the serialised result and trims until it fits
    * the output budget; leave it off and the result goes out whatever size it is,
-   * which is what the ops Python does not budget do. `rows` counts whatever `shrink` can
-   * drop: a list's rows, or the bytes of a preview's text.
+   * which is what the ops Python does not budget do.
    */
   budget?: { rows(data: O): number; shrink(data: O, keep: number): O };
   /**

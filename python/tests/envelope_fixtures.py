@@ -2498,17 +2498,22 @@ def dataset_details_cases(add: AddCase) -> None:
             ),
         ],
     )
-    row = "\t".join(["12.5"] * 2_400) + "\n"
+    row = "\t".join(["12.5"] * 1_600) + "\n"
     for case, note, text in (
         (
             "peek_of_long_rows",
-            "a wide table's rows, cut to the whole ones that fit the output budget",
+            "a wide table's rows, cut to the whole ones a preview holds",
             row * 6,
         ),
         (
+            "peek_whose_last_line_is_cut",
+            "as many lines as asked for, the last of them too long",
+            "\n".join(f"line{n}" for n in range(1, 10)) + "\n" + "x" * 31_000,
+        ),
+        (
             "peek_of_one_long_line",
-            "a header and one line past the budget, cut inside the line but not a character",
-            ">s\n" + "\u00e9" * 26_000,
+            "a header and one line past a preview's size, cut inside the line but not a character",
+            ">s\n" + "\u00e9" * 16_000,
         ),
     ):
         add(

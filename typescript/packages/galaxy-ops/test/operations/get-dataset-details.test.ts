@@ -99,6 +99,22 @@ describe("get_dataset_details", () => {
     expect(await truncated("a\nb\nc")).toBe(true);
   });
 
+  it("holds at most 30,000 bytes of text, whatever the record beside it weighs", async () => {
+    const of = async (item_data: string, record = {}) =>
+      previewOf(await getDatasetDetails({ datasetId: "d1" }, ctxWith(datasetClient({ id: "d1", state: "ok", ...record }, { item_data }))))!;
+    const full = "a".repeat(30_000);
+    expect(await of(full)).toMatchObject({ lines: full, preview_lines: 1, truncated: false });
+    expect(await of(`${full}a`)).toMatchObject({ lines: full, preview_lines: 1, truncated: true });
+    // A table of thousands of columns has a record past the output budget by itself.
+    const wide = { metadata_column_types: Array(8_000).fill("float") };
+    expect((await of(`${full}a`, wide)).lines).toBe(full);
+    // Back to a line end where that keeps half, and into the longer line where it does not.
+    expect((await of(`${"a".repeat(15_000)}\n${full}`)).lines).toBe("a".repeat(15_000));
+    expect((await of(`${"a".repeat(14_999)}\n${full}`)).lines).toBe(`${"a".repeat(14_999)}\n${"a".repeat(15_000)}`);
+    // The limit falls inside a two-byte character, which is left out.
+    expect((await of(`a${"\u00e9".repeat(20_000)}`)).lines).toBe(`a${"\u00e9".repeat(14_999)}`);
+  });
+
   it("asks the bounded text route, never the dataset", async () => {
     const asked: string[] = [];
     await getDatasetDetails(
