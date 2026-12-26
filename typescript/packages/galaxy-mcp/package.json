@@ -36,17 +36,17 @@
   },
   "dependencies": {
     "@galaxyproject/galaxy-ops": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "@typescript/typescript6": "^6.0.2",
-    "rollup": "^4.69.1",
+    "rollup": "^5.1.0",
     "rollup-plugin-dts": "^6.5.1",
     "tsup": "^9.0.0",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "vitest": "^5.1.2",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   }
 }
