@@ -16,7 +16,7 @@
     "not_connected": "Not connected to Galaxy."
   },
   "not_connected": {
-    "description": "How the TypeScript server words selection when some of the Galaxies it lists are not connected (buildServer's notConnected): the unknown and ambiguous sentences and the server parameter's description say which names are connected and which are not, so an agent sees in one reply which it can use. {names} is the names sentence below, with {connected} \"none\" when none is. Its tests replay these cases through its selection function, which returns a name that is not connected like any other; the call is then refused with the not_connected sentence. The Python server's only such connection is a session's lost unnamed default, which it still lists among the connected in the plain sentences above. It is left so: that state follows only a failed connect or an eviction, and a call that reaches it gets the not_connected sentence.",
+    "description": "How the TypeScript server words selection when some of the Galaxies it lists are not connected (buildServer's notConnected): the unknown and ambiguous sentences and the server parameter's description say which names are connected and which are not, so an agent sees in one reply which it can use. {names} is the names sentence below, with {connected} \"none\" when none is; the ambiguous sentence then ends after {names}, as there is nothing to choose. Its tests replay these cases through its selection function, which returns a name that is not connected like any other; the call is then refused with the not_connected sentence. The Python server's only such connection is a session's lost unnamed default, which it still lists among the connected in the plain sentences above. It is left so: that state follows only a failed connect or an eviction, and a call that reaches it gets the not_connected sentence.",
     "names": "Connected: {connected}. Not connected now: {not_connected}.",
     "unknown": "Unknown server \"{server}\". {names}",
     "ambiguous": "{names} Pass server to choose one for {tool}.",
@@ -41,7 +41,7 @@
       {
         "name": "none connected, a read with no default",
         "connections": ["eu", "au"], "not_connected": ["eu", "au"], "default": null, "tool": "get_histories", "read_only": true, "server": null,
-        "expect": { "error": "Connected: none. Not connected now: eu, au. Pass server to choose one for get_histories." }
+        "expect": { "error": "Connected: none. Not connected now: eu, au." }
       }
     ]
   },

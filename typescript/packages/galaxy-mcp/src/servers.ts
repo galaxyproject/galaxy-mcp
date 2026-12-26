@@ -148,6 +148,8 @@ export function pickServer(
   }
   if (names.length === 1) return { server: names[0]! };
   if (call.readOnly && defaultName !== undefined) return { server: defaultName };
+  // With none connected there is nothing to choose.
+  if (split && names.every((name) => selection.notConnected?.has(name))) return { error: split };
   const choose = chooseFor(call.tool);
   return { error: split ? `${split} ${choose}` : `Several Galaxies are connected (${listed}). ${choose}` };
 }
