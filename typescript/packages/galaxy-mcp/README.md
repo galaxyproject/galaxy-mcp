@@ -66,9 +66,9 @@ There is no OAuth on this server yet, so every caller acts with the configured
   `GALAXY_MCP_ALLOWED_HOSTS` and `GALAXY_MCP_ALLOWED_ORIGINS` (comma-separated; `*`
   disables the check).
 - **No server-filesystem access.** `upload_file` and `download_dataset` with
-  `file_path` would use paths on the machine running the server, so they are refused
-  over HTTP. A trusted single-user deployment can turn them back on with
-  `GALAXY_MCP_ALLOW_LOCAL_FILES=1`.
+  `file_path` would use paths on the machine running the server, so over HTTP
+  `upload_file` is not listed and `file_path` is refused. A trusted single-user
+  deployment can turn them back on with `GALAXY_MCP_ALLOW_LOCAL_FILES=1`.
 
 The older HTTP+SSE transport the Python server also offers (`--transport sse`) is deprecated
 in MCP and not provided here.
@@ -112,7 +112,7 @@ They are off by default, which keeps the tool list identical to the Python serve
 | Tool | Card |
 | --- | --- |
 | `show_histories` | The user's histories. Returns what `get_histories` returns. |
-| `show_history` | One history's datasets and collections, titled with its name. Returns what `get_history_contents` returns, plus the name as `history_name`. |
+| `show_history` | One history's datasets and collections, titled with its name. Returns what `get_history_contents` returns, plus the name as `history_name` and, as `history_uploadable`, whether the history is the user's own and not deleted, purged or archived. |
 | `show_datasets` | Only the datasets an agent chose, in its order, with an optional caption shown as the assistant's note. |
 
 Reads stay card-free. An agent looks things up with `get_*` and calls a `show_*` tool only when the
@@ -125,9 +125,18 @@ A card shows five rows, and Show more reveals rows it already holds before it fe
 Show less hides rows again, and Collapse leaves only the header with the card's scope and count. Rows
 open into their details within the card, and Full screen appears where the host offers it. A card is a
 self-contained page with no external resources. It reads only through tool calls the host relays,
-so it never holds a Galaxy credential, and the server declares that it may call only the reads it
-pages through; hosts that honour `_meta.ui.visibility` enforce this. Hosts
+so it never holds a Galaxy credential, and the server declares that it may call only its reads
+and the two upload tools; hosts that honour `_meta.ui.visibility` enforce this. Hosts
 without MCP Apps just see the `show_*` tools' results.
+
+The `show_history` card has an Upload file button, which sends a file from the user's device
+straight to Galaxy. It needs:
+
+- a history that is the user's own and not deleted, purged or archived;
+- `start_file_upload` and `finish_file_upload` not hidden;
+- a Galaxy whose upload route answers cross-origin requests from the origin `null` and exposes the
+  tus headers. [tusd](https://github.com/tus/tusd) in front of Galaxy does with its default CORS
+  settings; Galaxy's built-in upload route does not.
 
 ## Hiding tools
 

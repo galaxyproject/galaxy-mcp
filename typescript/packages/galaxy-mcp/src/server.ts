@@ -4,10 +4,11 @@ import { z, type ZodRawShape } from "zod";
 import {
   allOperations,
   describeOperation,
-  getHistoryName,
+  getHistoryHeading,
   getSelectedDatasets,
   MAX_SELECTED_DATASETS,
   runWithEnvelope,
+  uploadRouteOf,
   type GalaxyContext,
 } from "@galaxyproject/galaxy-ops";
 import { galaxyLabel, registerCard, type CardSpec } from "./apps/card-page.js";
@@ -25,6 +26,13 @@ export const CONNECTIONS_TOOL = "get_galaxy_connections";
 
 export function toolNames(): string[] {
   return [...allOperations.map((op) => op.name), CONNECTIONS_TOOL];
+}
+
+/** Where a card sends a file. Nothing for an address without http(s)://, such as usegalaxy.org or localhost:8080. */
+function uploadAddress(baseUrl: string | undefined): string | undefined {
+  if (!baseUrl || !URL.canParse(baseUrl) || !new URL(baseUrl).protocol.startsWith("http")) return undefined;
+  const { origin, prefix } = uploadRouteOf(baseUrl);
+  return `${origin}${prefix}`;
 }
 
 /** MCP annotations for a single op: read-only by default, destructive only when flagged. */
@@ -86,14 +94,10 @@ export function toolResult(
 /**
  * Tools that take a path on the machine running this server. Over stdio that machine is the
  * caller's own; over HTTP it is not, so they are refused there with the Python server's
- * sentence (its `require_local_files`), unless the operator turns them back on.
+ * sentence (its `require_local_files`), unless the operator turns them back on. upload_file takes
+ * nothing else, so it is hidden there instead.
  */
 const localFileTools: Record<string, { uses: (input: Record<string, unknown>) => boolean; action: string; alternative: string }> = {
-  upload_file: {
-    uses: () => true,
-    action: "upload_file",
-    alternative: "Use upload_file_from_url to load data the Galaxy server can fetch itself.",
-  },
   download_dataset: {
     uses: (input) => Boolean(input.filePath),
     action: "download_dataset(file_path=...)",
@@ -186,8 +190,8 @@ const readCards: { name: string; operation: string; card: CardSpec; guidance: st
     // The card is titled with the history's name, which its contents do not carry. A history
     // that will not give its name is still shown, under the card's own title.
     also: async (input, ctx) => {
-      const name = await getHistoryName(String(input.historyId), ctx).catch(() => undefined);
-      return name === undefined ? {} : { history_name: name };
+      const heading = await getHistoryHeading(String(input.historyId), ctx).catch(() => undefined);
+      return { history_name: heading?.name, history_uploadable: heading?.uploadable };
     },
   },
 ];
@@ -202,14 +206,17 @@ const CARDS: { name: string; card: CardSpec }[] = [
 const cardCalls = (card: CardSpec): string[] =>
   [card.pageTool, card.openTool].filter((tool): tool is string => tool !== undefined);
 
+/** The tools behind a card's Upload file button, which it has only where both are served. */
+const UPLOAD_TOOLS = ["start_file_upload", "finish_file_upload"];
+
 /**
  * With the cards on, a card's frame can call this server's tools. A card only calls the reads its
- * own definition names, so every other tool is kept to the model: a fault in a card's page can
- * then reach nothing that writes. The list is read off the cards that are shown, so a hidden card
- * leaves its reads to the model too.
+ * own definition names and, if it takes uploads, the two upload tools, so every other tool is kept
+ * to the model: a fault in a card's page can then change nothing but add a file. The list is read
+ * off the cards that are shown, so a hidden card leaves its tools to the model too.
  */
 const cardCallable = (hidden: Set<string>): Set<string> =>
-  new Set(CARDS.filter(({ name }) => !hidden.has(name)).flatMap(({ card }) => cardCalls(card)));
+  new Set(CARDS.filter(({ name }) => !hidden.has(name)).flatMap(({ card }) => [...cardCalls(card), ...(card.upload ? UPLOAD_TOOLS : [])]));
 
 /**
  * The tools these options hide. Throws when the filter names a tool no server has, or, with the
@@ -240,6 +247,7 @@ export function buildServer(
 ): McpServer {
   // A hidden tool is never registered, so it is neither listed nor callable.
   const hidden = checkToolFilter({ apps, ...filter });
+  if (!allowLocalFiles) hidden.add("upload_file");
   const galaxies = readGalaxies(given, { defaultServer, serverParameter });
   const serverParam = galaxies.named ? serverShape(galaxies) : {};
   /** The Galaxy one call goes to, or the sentence that refuses it. */
@@ -339,9 +347,14 @@ export function buildServer(
     const origin = galaxies.named
       ? Object.fromEntries([...labels].map(([name, label]) => [name, shared(label) ? `${name} \u00b7 ${label}` : label]))
       : labelOf(galaxies.names[0]!);
+    const uploadTo: Record<string, string> = {};
+    for (const name of UPLOAD_TOOLS.some((tool) => hidden.has(tool)) ? [] : galaxies.names) {
+      const route = uploadAddress(galaxies.contexts.get(name)!.baseUrl);
+      if (route) uploadTo[galaxies.named ? name : ""] = route;
+    }
     for (const { name, operation, card, guidance, also } of readCards) {
       if (hidden.has(name)) continue;
-      registerCard(server, name, card, origin);
+      registerCard(server, name, card, origin, uploadTo);
       const op = allOperations.find((candidate) => candidate.name === operation)!;
       register(name, op, { guidance, _meta: { ui: { resourceUri: card.uri } }, ...(also && { also }) });
     }

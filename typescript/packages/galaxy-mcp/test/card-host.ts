@@ -16,6 +16,7 @@ export class Node {
   className = "";
   type = "";
   disabled = false;
+  files: unknown[] = [];
   constructor(readonly tag: string) {}
   append(...nodes: (Node | string)[]) {
     this.children.push(...nodes);
@@ -26,6 +27,7 @@ export class Node {
   addEventListener(type: string, listener: () => unknown) {
     this.listeners[type] = listener;
   }
+  click() {}
   setAttribute(name: string, value: string) {
     this.attributes[name] = value;
   }
@@ -43,7 +45,8 @@ export class Node {
   }
 }
 
-export function runCard(html: string) {
+export function runCard(html: string, fetch?: (url: string, init: RequestInit) => Promise<Response>) {
+  let created: Node | undefined;
   const root = new Node("main");
   const sent: Record<string, any>[] = [];
   const parent = { postMessage: (message: Record<string, any>) => sent.push(message) };
@@ -53,7 +56,11 @@ export function runCard(html: string) {
     window: { parent, addEventListener: (type: string, f: (typeof listeners)[number]) => type === "message" && listeners.push(f) },
     document: {
       getElementById: () => root,
-      createElement: (tag: string) => new Node(tag),
+      createElement: (tag: string) => {
+        const node = new Node(tag);
+        if (tag === "input") created = node;
+        return node;
+      },
       createElementNS: (_namespace: string, tag: string) => new Node(tag),
       documentElement: { style: {}, getBoundingClientRect: () => ({ height: 200 }) },
     },
@@ -63,8 +70,10 @@ export function runCard(html: string) {
         this.report();
       }
     },
-    setTimeout,
+    // The page waits before it tries an upload again; only its wait for the host is kept.
+    setTimeout: (f: () => void, ms: number) => setTimeout(f, ms < 30000 ? 0 : ms),
     clearTimeout,
+    fetch,
   });
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
   const card = {
@@ -87,6 +96,14 @@ export function runCard(html: string) {
       await button.listeners.click!();
       await settle();
     },
+    /** The user chooses this file in the picker the card opened. */
+    pick: async (file: unknown) => {
+      created!.files = [file];
+      created!.listeners.change!();
+      await settle();
+    },
+    /** The host answers the card's last request with this tool result. */
+    answer: (result: unknown) => card.deliver({ id: sent.at(-1)!.id, result }),
     // A row's name, without the number before it or the line under it.
     rows: () => root.all((n) => n.tag === "li").map((li) => li.all((n) => n.className === "name")[0]!.children.find((child) => typeof child === "string")),
     numbers: () => root.all((n) => n.className === "hid").map((n) => n.text),

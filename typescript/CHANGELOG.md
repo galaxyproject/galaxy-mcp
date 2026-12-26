@@ -6,6 +6,18 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### galaxy-mcp no longer lists `upload_file` over HTTP
+
+Over HTTP it was always refused: its path names a file on the server, not the caller's. Use
+`start_file_upload` for such a file. `GALAXY_MCP_ALLOW_LOCAL_FILES=1` lists it again.
+
+### `start_file_upload` and `finish_file_upload`: a client's own file, straight to Galaxy
+
+Two new write operations on both servers, for a file that the client has and an MCP server cannot
+read, such as one attached to a conversation. The first opens an upload on Galaxy and answers with
+its address, where the client sends the bytes itself; the second adds the file to a history once
+Galaxy has every byte.
+
 ### `gxy api` reads any Galaxy API path with your login
 
 `gxy api <path>` (also `galaxy-cli api`) makes one GET request to the Galaxy API and prints the body
@@ -337,20 +349,22 @@ With `GALAXY_MCP_APPS=1` (or `buildServer(ctx, { apps: true })`), `galaxy-mcp` s
 [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) cards and three tools that open them:
 
 - `show_histories` returns what `get_histories` returns, beside a card of the user's histories.
-- `show_history` returns what `get_history_contents` returns and the history's name, beside a
+- `show_history` returns what `get_history_contents` returns, the history's name and whether the
+  user can upload into it (`history_uploadable`), beside a
   card of one history titled with it.
 - `show_datasets` shows only the datasets an agent chose.
 
 Each card shows five rows and can show more, show less and collapse, and its rows open in
 place. A card names the Galaxy it shows under its title, and a dataset's row leads with its number
 in the history and a tile for its datatype. A card pages through the read tool with the arguments
-it was opened with.
+it was opened with. The history card has an Upload file button where the user can upload into the
+history and their browser can reach Galaxy's upload route.
 `@galaxyproject/galaxy-ops` exports the read behind `show_datasets` as `getSelectedDatasets`.
 That is a helper, not an operation, so it adds no tool. Cards are off by default, so the tool
 list and the parity report are unchanged unless they are turned on. With them on, a card's frame
-is declared to call only the reads it pages through (`get_histories`, `get_history_contents`,
-`show_datasets`); every other tool is advertised with `_meta.ui.visibility: ["model"]`, which
-hosts that honour it enforce.
+is declared to call only its reads (`get_histories`, `get_history_contents`, `show_history`,
+`show_datasets`) and the two upload tools; every other tool is advertised with
+`_meta.ui.visibility: ["model"]`, which hosts that honour it enforce.
 
 ### `extract_workflow_from_history`: the tools already run, as a workflow
 

@@ -1,4 +1,5 @@
 # Galaxy MCP Server
+import base64
 import contextlib
 import importlib.metadata
 import importlib.util
@@ -82,7 +83,15 @@ from galaxy_mcp.tool_inputs import (
     schema_has_inputs,
     summarize_tool_inputs,
 )
-from galaxy_mcp.tus_upload import upload_via_tus
+from galaxy_mcp.tus_upload import (
+    UPLOAD_CHUNK_SIZE,
+    UPLOAD_ID,
+    is_redirect_status,
+    redirect_refusal,
+    upload_path_in,
+    upload_route,
+    upload_via_tus,
+)
 from galaxy_mcp.version import (
     GalaxyVersion,
     GalaxyVersionError,
@@ -1300,7 +1309,7 @@ same shape: pick or create a history, upload data, run a Galaxy tool on the
 data, then read results back from the history.
 
 Two kinds of "tool" exist here and are easy to confuse:
-- MCP tools (registered by this server) are operations like `upload_file`,
+- MCP tools (registered by this server) are operations like `create_history`,
   `run_tool`, `get_histories`, `invoke_workflow`. They appear in tools/list.
 - Galaxy tools (FastQC, Trimmomatic, Bowtie2, ...) are bioinformatics programs
   inside a Galaxy instance. They are NOT in the MCP tools/list. Find them with
@@ -2701,7 +2710,8 @@ def run_tool(
 
     RECOMMENDED WORKFLOW:
     1. Create or select a history: create_history() or get_histories()
-    2. Upload data: upload_file() or upload_file_from_url()
+    2. Upload data: start_file_upload() or upload_file_from_url(), or upload_file() when this
+       server runs on your machine
     3. Get tool parameters: get_tool_details(tool_id, io_details=True)
     4. Call this function with properly formatted inputs
     5. Monitor job: get_job_details() or check history contents
@@ -3025,7 +3035,8 @@ def create_history(history_name: str, purpose: str | None = None) -> GalaxyResul
 
     RECOMMENDED WORKFLOW:
     1. Create a history with a descriptive name
-    2. Upload your input data: upload_file() or upload_file_from_url()
+    2. Upload your input data: start_file_upload() or upload_file_from_url(), or
+       upload_file() when this server runs on your machine
     3. Run tools on the data: run_tool()
     4. View results: get_history_contents()
 
@@ -3055,7 +3066,8 @@ def create_history(history_name: str, purpose: str | None = None) -> GalaxyResul
         )
 
     NEXT STEPS:
-    - Upload data: upload_file(file_path, history_id)
+    - Upload data: start_file_upload(file_name, size), or upload_file(file_path, history_id)
+      when this server runs on your machine
     - Upload from URL: upload_file_from_url(url, history_id)
     - Run a tool: run_tool(history_id, tool_id, inputs)
     """
@@ -3296,7 +3308,8 @@ def get_histories(
     - View history contents: get_history_contents(history_id)
     - Get history details: get_history_details(history_id)
     - Create new history: create_history("Analysis Name")
-    - Upload data: upload_file(file_path, history_id)
+    - Upload data: start_file_upload() or upload_file_from_url(), or upload_file() when this
+      server runs on your machine
     """
     state = ensure_connected()
     gi: GalaxyInstance = state["gi"]
@@ -4717,7 +4730,8 @@ def upload_file(path: str, history_id: str | None = None) -> GalaxyResult:
     """
     require_local_files(
         "upload_file",
-        "Use upload_file_from_url to load data the Galaxy server can fetch itself.",
+        "Use start_file_upload to send a file from your machine, or upload_file_from_url for data "
+        "the Galaxy server can fetch itself.",
     )
     state = ensure_connected()
     gi: GalaxyInstance = state["gi"]
@@ -4807,6 +4821,132 @@ def upload_file_from_url(
                 },
             )
         ) from e
+
+
+def _upload_request(
+    gi: GalaxyInstance, method: str, url: str, action: str, gone: str = "", **headers: str
+) -> Any:
+    """The headers Galaxy's upload route answers with; `gone` words a 404 or a 410."""
+    with _gi_lock:
+        sent = {**gi.json_headers, "Tus-Resumable": "1.0.0", **headers}
+    try:
+        response = requests.request(
+            method, url, headers=sent, timeout=gi.timeout, verify=gi.verify, allow_redirects=False
+        )
+        if is_redirect_status(response.status_code):
+            refusal = redirect_refusal(response.status_code, response.headers.get("location"), url)
+            raise requests.HTTPError(refusal, response=response)
+        response.raise_for_status()
+    except requests.RequestException as e:
+        if gone and _http_status(e) in (404, 410):
+            raise ValueError(gone) from e
+        raise ValueError(format_error(action, e)) from e
+    return response.headers
+
+
+@mcp.tool(tags={"datasets", "write", "core"})
+def start_file_upload(file_name: str, size: int) -> GalaxyResult:
+    """
+    Open an upload on Galaxy for a file this server cannot read, such as one attached to the
+    conversation. You send the bytes to Galaxy yourself, then call
+    finish_file_upload.
+
+    Only call this if you can run code that reaches the Galaxy server. Otherwise ask the user
+    to upload the file in Galaxy's web page.
+
+    Send the file to data.upload_url with tus 1.0.0: PATCH requests in order, each at most
+    data.chunk_bytes long, with the headers Tus-Resumable: 1.0.0, Content-Type:
+    application/offset+octet-stream and Upload-Offset: the number of bytes already sent.
+    Follow no redirect. The address needs no API key, so do not share it.
+
+    Args:
+        file_name: The file's name without a folder, such as reads.fastq.gz
+        size: The file's exact size in bytes
+
+    Returns:
+        GalaxyResult with data.upload_url, data.session_id (for finish_file_upload) and
+        data.chunk_bytes
+    """
+    gi: GalaxyInstance = ensure_connected()["gi"]
+    origin, prefix = upload_route(gi.base_url)
+    name, filetype = (
+        base64.b64encode(value.encode()).decode()
+        for value in (file_name, "application/octet-stream")
+    )
+    answer = _upload_request(
+        gi,
+        "POST",
+        f"{origin}{prefix}",
+        "Start file upload",
+        **{"Upload-Length": str(size), "Upload-Metadata": f"filename {name},filetype {filetype}"},
+    )
+    # Galaxy names the upload by the host it saw, which behind a proxy is not the configured one.
+    # Only the path is kept, and only if it is an upload's: the file is sent wherever this says.
+    path = upload_path_in(answer.get("location") or "", prefix)
+    if path is None:
+        raise ValueError("Galaxy answered with an address that is not an upload's. Try again.")
+    return GalaxyResult(
+        data={
+            "upload_url": f"{origin}{path}",
+            "session_id": path[len(prefix) :].partition("?")[0],
+            "chunk_bytes": UPLOAD_CHUNK_SIZE,
+        },
+        success=True,
+        message=f"Opened an upload for {file_name}. Send its {size} bytes to upload_url, then "
+        "call finish_file_upload.",
+    )
+
+
+@mcp.tool(tags={"datasets", "write", "core"})
+def finish_file_upload(history_id: str, session_id: str, file_name: str) -> GalaxyResult:
+    """
+    Add a file sent with start_file_upload to a history. Call it once all bytes are sent.
+
+    If bytes are missing it creates nothing and says how many Galaxy has; send the rest from
+    there and call it again.
+
+    Args:
+        history_id: Encoded id of the history to add the file to
+        session_id: The session_id start_file_upload answered with
+        file_name: Name for the new dataset, without a folder, such as reads.fastq.gz
+
+    Returns:
+        GalaxyResult with the new dataset in data.outputs and the job that reads it in data.jobs
+    """
+    gi: GalaxyInstance = ensure_connected()["gi"]
+    # The id goes into the HEAD's path with the API key and into the fetch: only an upload's.
+    if not UPLOAD_ID.fullmatch(session_id):
+        raise ValueError(
+            "session_id must be the one start_file_upload answered with. "
+            "Nothing was sent to Galaxy."
+        )
+    origin, prefix = upload_route(gi.base_url)
+    # Galaxy would make a dataset of a partial upload without a word.
+    answer = _upload_request(
+        gi,
+        "HEAD",
+        f"{origin}{prefix}{session_id}",
+        "Finish file upload",
+        gone="Galaxy does not have this upload, or it expired. Start again with start_file_upload.",
+    )
+    received, size = answer.get("upload-offset"), answer.get("upload-length")
+    if not all(re.fullmatch("[0-9]+", value or "") for value in (received, size)):
+        raise ValueError(
+            "Galaxy did not say how many bytes of the upload it has, so nothing was added. "
+            "Try finish_file_upload again."
+        )
+    if received != size:
+        raise ValueError(
+            f"The upload is incomplete: Galaxy has {received} of {size} bytes. Send the rest "
+            "from there, then call finish_file_upload again."
+        )
+    try:
+        result = gi.tools.post_to_fetch(file_name, history_id, session_id)
+    except Exception as e:
+        raise ValueError(format_error("Finish file upload", e)) from e
+    return GalaxyResult(
+        data=result, success=True, message=f"Galaxy is adding {file_name} to the history."
+    )
 
 
 # Job states that will not change again, read off JobState (lib/galaxy/schema/states.py): the
