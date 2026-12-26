@@ -401,11 +401,14 @@ describe("a server over several Galaxies", () => {
       vi.stubGlobal("fetch", async (input: Request | URL | string) => {
         const url = new URL(input instanceof Request ? input.url : String(input));
         hosts.push(url.host);
-        return url.host === "quay.io" ? Response.json({ tags: { "1.17--h0_0": {} } }) : Response.json([{ workflows: [] }]);
+        return url.host === "quay.io" ? Response.json({ tags: { "1.17--h0_0": {} } }) : Response.json([{ workflows: [{ trsID: "#workflow/example/main", definition: { name: "RNA example" } }] }]);
       });
       const client = await connect({}, { notConnected: { eu: { url: "https://eu.example" } } });
       for (const [name, args] of [
         ["get_iwc_workflows", {}],
+        ["search_iwc_workflows", { query: "rna" }],
+        ["recommend_iwc_workflows", { intent: "rna" }],
+        ["get_iwc_workflow_details", { trs_id: "#workflow/example/main" }],
         ["recommend_biocontainer", { packages: ["samtools=1.17"] }],
       ] as const) {
         const answer = JSON.parse(text(await client.callTool({ name, arguments: args })));
