@@ -56,6 +56,7 @@ from .test_helpers import (
     create_user_tool_fn,
     delete_user_tool_fn,
     extract_workflow_from_history_fn,
+    finish_file_upload_fn,
     get_collection_details_fn,
     get_dataset_details_fn,
     get_galaxy_connections_fn,
@@ -96,6 +97,7 @@ from .test_helpers import (
     search_iwc_workflows_fn,
     search_tools_by_keywords_fn,
     search_tools_fn,
+    start_file_upload_fn,
     update_history_fn,
     update_page_fn,
 )
@@ -3118,6 +3120,7 @@ def mutation_cases(add: AddCase) -> None:
     user_tool_mutation_cases(add)
     invocation_mutation_cases(add)
     revision_cases(add)
+    client_upload_cases(add)
 
 
 def _copied_dataset_element(index: int, identifier: str, dataset_id: str) -> dict:
@@ -4751,6 +4754,144 @@ NO_STEP_ID = (
 NO_SUCH_TOOL = '{"err_msg": "Could not find tool with id \'nope\'.", "err_code": 404001}'
 
 
+UPLOADS = "/api/upload/resumable_upload/"
+UPLOAD = "0f9e8d7c6b5a4321"
+FINISH_UPLOAD = {"history_id": "h0000", "session_id": UPLOAD, "file_name": "counts.tsv"}
+
+
+def client_upload_cases(add: AddCase) -> None:
+    add(
+        "start_file_upload",
+        "opened",
+        "the address is on the configured origin, though Galaxy named itself otherwise",
+        {"file_name": "counts.tsv", "size": 12},
+        lambda: start_file_upload_fn("counts.tsv", 12),
+        [
+            route(
+                UPLOADS,
+                None,
+                method="POST",
+                status=201,
+                headers={"Location": f"http://galaxy.internal:8080{UPLOADS}{UPLOAD}"},
+            )
+        ],
+    )
+    add(
+        "finish_file_upload",
+        "added",
+        "Galaxy has every byte, so the file becomes a dataset",
+        FINISH_UPLOAD,
+        lambda: finish_file_upload_fn(**FINISH_UPLOAD),
+        [
+            upload_held("12"),
+            route(
+                "/api/tools/fetch",
+                # Galaxy answers a fetch as it answers any tool run.
+                {
+                    "outputs": [
+                        {
+                            "model_class": "HistoryDatasetAssociation",
+                            "id": "d0000009",
+                            "hid": 4,
+                            "name": "counts.tsv",
+                            "state": "queued",
+                            "output_name": "output0",
+                        }
+                    ],
+                    "output_collections": [],
+                    "jobs": [
+                        {
+                            "model_class": "Job",
+                            "id": "j0000009",
+                            "state": "new",
+                            "tool_id": "__DATA_FETCH__",
+                            "tool_version": "0.1.0",
+                            "create_time": "2026-01-02T03:04:05.000000",
+                        }
+                    ],
+                    "implicit_collections": [],
+                    "produces_entry_points": False,
+                },
+                method="POST",
+            ),
+        ],
+    )
+
+
+def upload_held(received: str, size: str | None = "12") -> dict[str, Any]:
+    headers = {"Upload-Offset": received}
+    if size is not None:
+        headers["Upload-Length"] = size
+    return route(f"{UPLOADS}{UPLOAD}", None, method="HEAD", headers=headers)
+
+
+def client_upload_failure_cases(add: AddFailure) -> None:
+    add(
+        "start_file_upload",
+        "refused_by_galaxy",
+        "Galaxy refuses to open the upload",
+        {"file_name": "counts.tsv", "size": 12},
+        [fail(UPLOADS, 400, "", method="POST")],
+    )
+    add(
+        "finish_file_upload",
+        "incomplete",
+        "Galaxy has only part of the file, so nothing is created",
+        FINISH_UPLOAD,
+        [upload_held("5")],
+    )
+    add(
+        "finish_file_upload",
+        "size_not_said",
+        "Galaxy's answer leaves out the upload's size, so nothing is created",
+        FINISH_UPLOAD,
+        [upload_held("12", None)],
+    )
+    add(
+        "finish_file_upload",
+        "byte_counts_empty",
+        "Galaxy's answer gives both byte counts empty, which is not a whole upload",
+        FINISH_UPLOAD,
+        [upload_held("", "")],
+    )
+    add(
+        "finish_file_upload",
+        "session_id_with_a_query",
+        "an id with a query is not an upload's, so nothing is sent",
+        {**FINISH_UPLOAD, "session_id": f"{UPLOAD}?part=1"},
+        [],
+    )
+    add(
+        "finish_file_upload",
+        "session_id_with_a_path",
+        "an id that climbs out of the upload route is not an upload's, so nothing is sent",
+        {**FINISH_UPLOAD, "session_id": "../../version"},
+        [],
+    )
+    add(
+        "finish_file_upload",
+        "no_such_upload",
+        "Galaxy no longer has the upload",
+        FINISH_UPLOAD,
+        [fail(f"{UPLOADS}{UPLOAD}", 404, "", method="HEAD")],
+    )
+    add(
+        "finish_file_upload",
+        "history_not_owned",
+        "Galaxy will not add the file to another user's history",
+        FINISH_UPLOAD,
+        [
+            upload_held("12"),
+            fail(
+                "/api/tools/fetch",
+                403,
+                '{"err_msg":"History is not owned by user","err_code":403003}',
+                method="POST",
+            ),
+        ],
+    )
+
+
 def fail(
     path: str,
     status: int,
@@ -4773,6 +4914,7 @@ def failure_cases(add: AddFailure) -> None:
     run_failure_cases(add)
     iwc_failure_cases(add)
     refusal_cases(add)
+    client_upload_failure_cases(add)
     argument_refusal_cases(add)
     order_of_refusal_cases(add)
 

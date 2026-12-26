@@ -210,11 +210,28 @@ class TestLocalFileTools:
         assert result.success
 
 
-def test_upload_blocked_over_a_real_http_request(monkeypatch):
-    """End to end: the guard has to recognise a genuine streamable-http tool call."""
+def test_upload_file_listed_over_http_only_when_local_files_are_on(monkeypatch):
+    """Through the middleware, which a direct call to the function skips."""
+    headers = {"accept": "application/json, text/event-stream"}
+    listing = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    listed = {}
+    with patch.object(server, "auth_provider", None):
+        for value in ("0", "1"):
+            monkeypatch.setenv("GALAXY_MCP_ALLOW_LOCAL_FILES", value)
+            app = server.mcp.http_app(path="/mcp", json_response=True, stateless_http=True)
+            with TestClient(app, base_url="http://localhost:8000") as client:
+                body = client.post("/mcp", headers=headers, json=listing).json()
+            listed[value] = {tool["name"] for tool in body["result"]["tools"]}
+
+    assert listed["1"] - listed["0"] == {"upload_file"}
+
+
+def test_upload_file_refused_over_a_real_http_request(monkeypatch):
+    """End to end: the guard has to recognise a genuine streamable-http request."""
     monkeypatch.delenv("GALAXY_MCP_ALLOW_LOCAL_FILES", raising=False)
     gi = MagicMock()
     headers = {"accept": "application/json, text/event-stream"}
+    listing = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
 
     with (
         patch.object(server, "auth_provider", None),
@@ -223,6 +240,7 @@ def test_upload_blocked_over_a_real_http_request(monkeypatch):
     ):
         app = server.mcp.http_app(path="/mcp", json_response=True, stateless_http=True)
         with TestClient(app, base_url="http://localhost:8000") as client:
+            listed = client.post("/mcp", headers=headers, json=listing).json()
             response = client.post(
                 "/mcp",
                 headers=headers,
@@ -240,7 +258,13 @@ def test_upload_blocked_over_a_real_http_request(monkeypatch):
     assert response.status_code == 200
     body = response.json()
     assert body["result"]["isError"] is True
-    assert "disabled over HTTP" in body["result"]["content"][0]["text"]
+    refusal = body["result"]["content"][0]["text"]
+    assert "disabled over HTTP" in refusal
+    assert "start_file_upload" in refusal
+    assert "upload_file_from_url" in refusal
+    names = {tool["name"] for tool in listed["result"]["tools"]}
+    assert "upload_file" not in names
+    assert "start_file_upload" in names
     gi.tools.upload_file.assert_not_called()
 
 

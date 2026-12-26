@@ -86,14 +86,10 @@ export function toolResult(
 /**
  * Tools that take a path on the machine running this server. Over stdio that machine is the
  * caller's own; over HTTP it is not, so they are refused there with the Python server's
- * sentence (its `require_local_files`), unless the operator turns them back on.
+ * sentence (its `require_local_files`), unless the operator turns them back on. upload_file takes
+ * nothing else, so it is hidden there instead.
  */
 const localFileTools: Record<string, { uses: (input: Record<string, unknown>) => boolean; action: string; alternative: string }> = {
-  upload_file: {
-    uses: () => true,
-    action: "upload_file",
-    alternative: "Use upload_file_from_url to load data the Galaxy server can fetch itself.",
-  },
   download_dataset: {
     uses: (input) => Boolean(input.filePath),
     action: "download_dataset(file_path=...)",
@@ -240,6 +236,7 @@ export function buildServer(
 ): McpServer {
   // A hidden tool is never registered, so it is neither listed nor callable.
   const hidden = checkToolFilter({ apps, ...filter });
+  if (!allowLocalFiles) hidden.add("upload_file");
   const galaxies = readGalaxies(given, { defaultServer, serverParameter });
   const serverParam = galaxies.named ? serverShape(galaxies) : {};
   /** The Galaxy one call goes to, or the sentence that refuses it. */

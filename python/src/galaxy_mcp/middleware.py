@@ -23,6 +23,7 @@ from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import Tool, ToolResult
 
+from galaxy_mcp.http_security import local_files_allowed
 from galaxy_mcp.servers import (
     DEFAULT_SERVER,
     SERVER_PARAMETER,
@@ -253,7 +254,14 @@ class ToolVisibilityMiddleware(Middleware):
     ) -> Sequence[Tool]:
         tools = await call_next(context)
         hidden_tags = self._hidden_tags_for_session()
-        return [tool for tool in tools if self._is_visible(tool, hidden_tags)]
+        # Over HTTP upload_file's path would name a file on this server, not the caller's. A call
+        # still reaches the tool, whose own refusal says what to use instead.
+        unlisted = set() if local_files_allowed() else {"upload_file"}
+        return [
+            tool
+            for tool in tools
+            if tool.name not in unlisted and self._is_visible(tool, hidden_tags)
+        ]
 
     async def on_call_tool(
         self,

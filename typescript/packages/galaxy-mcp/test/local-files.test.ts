@@ -24,24 +24,27 @@ async function connect(allowLocalFiles: boolean): Promise<Client> {
 const text = (result: Awaited<ReturnType<Client["callTool"]>>) => JSON.stringify(result.content);
 
 describe("tools that take a path on the server", () => {
+  it.each([true, false])("list upload_file only when local files are on: %s", async (allowLocalFiles) => {
+    const { tools } = await (await connect(allowLocalFiles)).listTools();
+    const names = tools.map((tool) => tool.name);
+    expect(names.includes("upload_file")).toBe(allowLocalFiles);
+    expect(names).toContain("start_file_upload");
+  });
+
   it("are refused with the Python server's sentence when local files are off", async () => {
     const client = await connect(false);
-    const upload = await client.callTool({ name: "upload_file", arguments: { path: "/etc/hosts" } });
-    expect(upload.isError).toBe(true);
-    expect(upload.content).toEqual([
+    const download = await client.callTool({ name: "download_dataset", arguments: { dataset_id: "d1", file_path: "/tmp/out" } });
+    expect(download.isError).toBe(true);
+    expect(download.content).toEqual([
       {
         type: "text",
         text:
-          "Error calling tool 'upload_file': upload_file is disabled over HTTP transports, because the path " +
-          "would refer to the MCP server's filesystem rather than yours. Use upload_file_from_url to load " +
-          "data the Galaxy server can fetch itself. Operators of a trusted single-user deployment can " +
-          "re-enable it with GALAXY_MCP_ALLOW_LOCAL_FILES=1.",
+          "Error calling tool 'download_dataset': download_dataset(file_path=...) is disabled over HTTP transports, " +
+          "because the path would refer to the MCP server's filesystem rather than yours. Use get_dataset_details to " +
+          "read the start of a text dataset. Operators of a trusted single-user deployment can re-enable it with " +
+          "GALAXY_MCP_ALLOW_LOCAL_FILES=1.",
       },
     ]);
-    const download = await client.callTool({ name: "download_dataset", arguments: { dataset_id: "d1", file_path: "/tmp/out" } });
-    expect(download.isError).toBe(true);
-    expect(text(download)).toContain("download_dataset(file_path=...) is disabled over HTTP");
-    expect(text(download)).toContain("Use get_dataset_details to read the start of a text dataset.");
   });
 
   it("let an empty file_path through, as Python does, since it writes nothing", async () => {

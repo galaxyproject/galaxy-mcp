@@ -6,6 +6,18 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### galaxy-mcp no longer lists `upload_file` over HTTP
+
+Over HTTP it was always refused: its path names a file on the server, not the caller's. Use
+`start_file_upload` for such a file. `GALAXY_MCP_ALLOW_LOCAL_FILES=1` lists it again.
+
+### `start_file_upload` and `finish_file_upload`: a client's own file, straight to Galaxy
+
+Two new write operations on both servers, for a file that the client has and an MCP server cannot
+read, such as one attached to a conversation. The first opens an upload on Galaxy and answers with
+its address, where the client sends the bytes itself; the second adds the file to a history once
+Galaxy has every byte.
+
 ### `gxy api` reads any Galaxy API path with your login
 
 `gxy api <path>` (also `galaxy-cli api`) makes one GET request to the Galaxy API and prints the body
