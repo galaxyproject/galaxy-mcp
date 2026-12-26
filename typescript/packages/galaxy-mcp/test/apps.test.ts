@@ -630,6 +630,12 @@ describe("an opened HTML report", () => {
     expect(card.button("Open in Galaxy")).toBeDefined();
   });
 
+  it("reads nothing of a dataset in a shared history that the user cannot access", async () => {
+    // Galaxy sends such a row with its state but no datatype.
+    const { read } = await opened(cardPage(historyCard, "galaxy.example"), { id: "d9", hid: 9, name: "private", history_content_type: "dataset", state: "ok", accessible: false });
+    expect(read).toEqual([]);
+  });
+
   it("only names a report where the card shows no link", async () => {
     for (const { card } of [
       await opened(cardPage(historyCard, "galaxy.example")),

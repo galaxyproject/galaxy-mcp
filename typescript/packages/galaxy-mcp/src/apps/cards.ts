@@ -30,9 +30,9 @@ const datasetPage = `"datasets/" + encodeURIComponent(item.id) + "/preview"`;
  */
 const PREVIEW_LINES = 20;
 
-// Its arguments for get_dataset_details. Only a dataset in the ok state has a preview to read, and
-// an HTML report is left to Galaxy, which shows it whole.
-const datasetContent = `item.state === "ok" && item.extension !== "html"
+// Its arguments for get_dataset_details. Only a dataset in the ok state has a preview to read, one
+// the user cannot access is refused, and an HTML report is left to Galaxy, which shows it whole.
+const datasetContent = `item.state === "ok" && item.accessible !== false && item.extension !== "html"
   ? { dataset_id: item.id, include_preview: true, preview_lines: ${PREVIEW_LINES} }
   : undefined`;
 
