@@ -8,6 +8,7 @@ here first -- before the other language's replay -- with the command to regenera
 
 from __future__ import annotations
 
+import unicodedata
 from types import SimpleNamespace
 from typing import Any
 
@@ -23,12 +24,29 @@ from .envelope_fixtures import (
     route,
     run_case,
 )
+from .python_unicode import PINNED_UNICODE_VERSION
 from .test_helpers import invoke_workflow_fn
+
+UNICODE_DEPENDENT = frozenset(
+    {
+        "recommend_iwc_workflows/letter_added_after_unicode_15.json",
+        "search_tools_by_name/sigma_after_a_letter_assigned_after_unicode_15.json",
+    }
+)
 
 
 @pytest.fixture(scope="module")
 def generated() -> dict[str, str]:
     return build()
+
+
+def _stale(generated: dict[str, str], names: Any) -> list[str]:
+    return [
+        name
+        for name in sorted(names)
+        if (FIXTURE_ROOT / name).exists()
+        and (FIXTURE_ROOT / name).read_text(encoding="utf-8") != generated[name]
+    ]
 
 
 def test_every_case_is_written_down(generated: dict[str, str]) -> None:
@@ -39,19 +57,35 @@ def test_every_case_is_written_down(generated: dict[str, str]) -> None:
 
 
 def test_nothing_stale_is_left_behind(generated: dict[str, str]) -> None:
-    on_disk = {str(path.relative_to(FIXTURE_ROOT)) for path in FIXTURE_ROOT.rglob("*.json")}
+    on_disk = {path.relative_to(FIXTURE_ROOT).as_posix() for path in FIXTURE_ROOT.rglob("*.json")}
     extra = sorted(on_disk - set(generated))
     assert not extra, (
         f"{', '.join(extra)} belongs to no case any more; run `{REGENERATE_COMMAND}` from python/"
     )
 
 
+def test_the_unicode_dependent_cases_exist(generated: dict[str, str]) -> None:
+    # A renamed or removed case must not leave a dead entry that exempts nothing.
+    unknown = sorted(UNICODE_DEPENDENT - set(generated))
+    assert not unknown, f"UNICODE_DEPENDENT names no case: {', '.join(unknown)}"
+
+
 def test_the_envelopes_still_match(generated: dict[str, str]) -> None:
-    stale = []
-    for name, text in sorted(generated.items()):
-        path = FIXTURE_ROOT / name
-        if path.exists() and path.read_text() != text:
-            stale.append(name)
+    stale = _stale(generated, set(generated) - UNICODE_DEPENDENT)
+    assert not stale, (
+        f"{', '.join(stale)} no longer match what the server returns; run "
+        f"`{REGENERATE_COMMAND}` from python/ and review the diff -- the "
+        "TypeScript surfaces are compared against these files"
+    )
+
+
+def test_the_unicode_dependent_envelopes_still_match(generated: dict[str, str]) -> None:
+    if unicodedata.unidata_version != PINNED_UNICODE_VERSION:
+        pytest.skip(
+            f"these goldens are written for Unicode {PINNED_UNICODE_VERSION}; this "
+            f"interpreter carries {unicodedata.unidata_version}"
+        )
+    stale = _stale(generated, UNICODE_DEPENDENT)
     assert not stale, (
         f"{', '.join(stale)} no longer match what the server returns; run "
         f"`{REGENERATE_COMMAND}` from python/ and review the diff -- the "
