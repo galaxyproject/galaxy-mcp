@@ -103,14 +103,15 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   body { margin: 0; padding: 6px; color: var(--text); background: transparent; }
   p { margin: 0; }
   .card { padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 1px 2px light-dark(rgba(0, 0, 0, .04), rgba(0, 0, 0, .3)); overflow: hidden; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  /* The buttons drop under the title where they do not fit beside it. */
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
   .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .mark { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
   .mark svg { display: block; width: 26px; height: auto; }
   .heading { display: grid; min-width: 0; }
   .title { font-size: 1.02rem; font-weight: 600; letter-spacing: -.025em; line-height: 1.25; overflow-wrap: anywhere; }
   .origin { margin-top: 1px; color: var(--secondary); font-size: .76rem; overflow-wrap: anywhere; }
-  .header-actions { display: flex; flex: none; align-items: center; gap: 8px; }
+  .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .status, .message { margin-top: 10px; color: var(--secondary); font-size: .82rem; line-height: 1.4; }
   .note { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--row); font-size: .82rem; line-height: 1.4; }
   .note b { margin-right: 8px; font-weight: 600; }
@@ -140,12 +141,10 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   dl { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 4px 12px; margin: 10px 0 0; font-size: .86rem; }
   dt { color: var(--secondary); }
   dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-  /* In a narrow frame the header's buttons drop under the title, and a row's end keeps each line whole. */
+  /* In a narrow frame a row's end keeps each line whole. */
   @media (max-width: 520px) {
     body { padding: 4px; }
     .card { padding: 12px; border-radius: 14px; }
-    header { flex-wrap: wrap; gap: 8px; }
-    .header-actions { flex: 0 1 auto; flex-wrap: wrap; }
     .row { align-items: flex-start; }
     .side span { white-space: nowrap; }
   }

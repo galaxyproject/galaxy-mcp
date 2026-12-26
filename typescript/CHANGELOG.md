@@ -11,7 +11,10 @@ entry covers all three; where something only affects one surface, it says which.
 `buildServer` takes `cardLink: { label, tool }`. With the cards on, and where the host relays tool
 calls and opens links, each card's header gets a button with that label: the card calls the
 embedder's own `tool`, with no arguments, and asks the host to open the https `url` in its
-`structuredContent`. Without the option the cards are unchanged.
+`structuredContent`. Without the option a card has no such button.
+
+On every card, the header's buttons now drop under the title at any width where they do not fit
+beside it, not only in a narrow frame.
 
 ### `gxy api` reads any Galaxy API path with your login
 
