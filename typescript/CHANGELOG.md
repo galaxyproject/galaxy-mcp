@@ -15,7 +15,8 @@ result may be incomplete.", and it exits 130 too. For an operation that changes 
 `run_tool`, Galaxy may already have carried out the request Ctrl-C ended, so the message says it
 may have been carried out and asks to check before running it again. Before, the first Ctrl-C did nothing until
 Galaxy answered, and an upload it stopped printed a stack trace and exited 70. In galaxy-ops, a
-context's `signal` now goes with every request, not only the pauses between them.
+context's `signal` now goes with every request to Galaxy and IWC, not only the pauses between them;
+`recommend_biocontainer`'s lookup on quay.io does not take it yet.
 
 ### `gxy api` reads any Galaxy API path with your login
 
