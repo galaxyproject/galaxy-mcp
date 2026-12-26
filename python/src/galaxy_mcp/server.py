@@ -3431,9 +3431,13 @@ def get_history_details(history_id: str) -> GalaxyResult:
         history_info = gi.histories.show_history(history_id, contents=False)
         logger.info(f"Successfully retrieved history info: {history_info.get('name', 'Unknown')}")
 
-        # Get total count by calling without limit
-        all_contents = gi.histories.show_history(history_id, contents=True)
-        total_items = len(all_contents) if all_contents else 0
+        # Every item, deleted and hidden ones included: with no filter Galaxy counts them
+        # all, and a page of one is the least it sends beside the count.
+        body = _contents_index(gi, history_id, {"v": "dev", "limit": 1})
+        # A Galaxy without the stats media type answers with the bare page.
+        if not (isinstance(body, dict) and "stats" in body):
+            raise ValueError("Galaxy sent no count of the history's contents")
+        total_items = body["stats"]["total_matches"]
 
         return GalaxyResult(
             data={
@@ -3483,6 +3487,31 @@ CONTENTS_ORDERS: tuple[str, ...] = typing.get_args(ContentsOrder)
 
 # Galaxy's contents index with the matching count beside the page.
 _CONTENTS_WITH_STATS = "application/vnd.galaxy.history.contents.stats+json"
+
+
+def _contents_index(gi: GalaxyInstance, history_id: str, params: dict[str, Any]) -> Any:
+    """Galaxy's contents index with stats: a window of a history and how many items matched."""
+    # make_get_request sends bioblend's own headers and takes no others, so the
+    # request goes out with a copy of them, read under the lock that guards them.
+    with _gi_lock:
+        headers = {**gi.json_headers, "Accept": _CONTENTS_WITH_STATS}
+    # The request carries the API key, so a redirect is refused rather than followed:
+    # the key must never travel to wherever a Location header points.
+    response = requests.get(
+        f"{gi.url}/histories/{history_id}/contents",
+        params=params,
+        headers=headers,
+        timeout=gi.timeout,
+        verify=gi.verify,
+        allow_redirects=False,
+    )
+    if 300 <= response.status_code < 400:
+        raise ValueError(
+            f"Galaxy answered the contents request with HTTP {response.status_code} "
+            "(redirects are not followed)"
+        )
+    response.raise_for_status()
+    return response.json()
 
 
 def _content_row(item: Any) -> Any:
@@ -3568,27 +3597,7 @@ def get_history_contents(
             "q": [field for field, _ in filters],
             "qv": [value for _, value in filters],
         }
-        # make_get_request sends bioblend's own headers and takes no others, so the
-        # request goes out with a copy of them, read under the lock that guards them.
-        with _gi_lock:
-            headers = {**gi.json_headers, "Accept": _CONTENTS_WITH_STATS}
-        # The request carries the API key, so a redirect is refused rather than followed:
-        # the key must never travel to wherever a Location header points.
-        response = requests.get(
-            f"{gi.url}/histories/{history_id}/contents",
-            params=params,
-            headers=headers,
-            timeout=gi.timeout,
-            verify=gi.verify,
-            allow_redirects=False,
-        )
-        if 300 <= response.status_code < 400:
-            raise ValueError(
-                f"Galaxy answered the contents request with HTTP {response.status_code} "
-                "(redirects are not followed)"
-            )
-        response.raise_for_status()
-        body = response.json()
+        body = _contents_index(gi, history_id, params)
         window = [_content_row(item) for item in body.get("contents") or []]
         total = (body.get("stats") or {}).get("total_matches", offset + len(window))
         logger.info(f"Retrieved {len(window)} of {total} items (offset {offset})")

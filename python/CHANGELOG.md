@@ -155,6 +155,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its query. Any `order` other than `hid` goes out with `hid-asc` behind it, since Galaxy
   sorts by exactly the keys it is given and a sort on a key rows share would otherwise
   put the same item on two pages.
+- `get_history_details` asks Galaxy to count the history's contents, in a request for one
+  item, instead of downloading every item to count them. The count still includes deleted
+  and hidden items. When only the count fails, the failure quotes the contents URL.
 - `update_page` refuses, before anything is sent, content whose directives name an
   object by something other than an encoded id (a hid, a name). Galaxy already refuses
   those with a 400 when the page is stored, so what changes is the message. A section
