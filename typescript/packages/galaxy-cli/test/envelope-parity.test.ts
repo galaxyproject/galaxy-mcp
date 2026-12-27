@@ -327,6 +327,7 @@ const EXIT_CODES: Record<string, number> = {
   "update_history/every_field_null": 64,
   "update_history/nothing_to_update": 64,
   "update_history/refused_by_galaxy": 64,
+  "update_purpose/empty_history_id": 64,
   "update_purpose/empty_purpose": 64,
   "update_page/directive_id_not_encoded": 64,
   "update_page/half_a_section_edit": 64,

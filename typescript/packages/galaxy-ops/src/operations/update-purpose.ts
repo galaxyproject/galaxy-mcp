@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { GalaxyContext } from "../context";
 import { GalaxyValidationError } from "../errors";
 import { legacyGet, legacyPut } from "../legacy";
+import { pyStrip } from "../python-str";
 import { HISTORY_PURPOSE_MAX_CHARS, ITEM_PURPOSE_MAX_CHARS, PURPOSE_NOTE_PREFIX, purposeNote } from "./purpose";
 import { register, runOperation } from "./registry";
 import type { AnyOperation, Operation } from "./types";
@@ -36,6 +37,7 @@ type In = { historyId: string; purpose: string; datasetIds?: string[] | null };
 type Annotated = { id: string; annotation?: string | null };
 
 async function run({ historyId, purpose, datasetIds }: In, ctx: GalaxyContext): Promise<UpdatedPurpose> {
+  if (pyStrip(historyId) === "") throw new GalaxyValidationError("history_id is empty. Nothing was sent to Galaxy.");
   // An empty list is not "no list": it must not fall through to the history's note.
   if (datasetIds?.length === 0) {
     throw new GalaxyValidationError("dataset_ids must name at least one dataset. Nothing was sent to Galaxy.");

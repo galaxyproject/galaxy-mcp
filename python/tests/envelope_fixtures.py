@@ -3292,9 +3292,9 @@ def history_mutation_cases(add: AddCase) -> None:
     add(
         "update_purpose",
         "history",
-        "the note the assistant wrote before is replaced",
-        {"history_id": "h0000new", "purpose": "Heat in sample A: 42 genes respond"},
-        lambda: update_purpose_fn("h0000new", "Heat in sample A: 42 genes respond"),
+        "the note the assistant wrote before is replaced, by one that repeats its prefix",
+        {"history_id": "h0000new", "purpose": "AI assistant: Heat in sample A: 42 genes respond"},
+        lambda: update_purpose_fn("h0000new", "AI assistant: Heat in sample A: 42 genes respond"),
         [
             route(
                 "/api/histories/h0000new",
@@ -5821,6 +5821,13 @@ def refusal_cases(add: AddFailure) -> None:
         "Galaxy has no history under the id",
         {"history_id": "h0000404", "purpose": "Reads pass QC"},
         [fail("/api/histories/h0000404", 404, MISSING)],
+    )
+    add(
+        "update_purpose",
+        "empty_history_id",
+        "a blank history id, which Galaxy would answer with the list of histories",
+        {"history_id": "", "purpose": "Reads pass QC"},
+        [],
     )
     add(
         "update_purpose",

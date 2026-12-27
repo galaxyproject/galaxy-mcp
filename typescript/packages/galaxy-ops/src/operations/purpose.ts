@@ -19,7 +19,9 @@ const CONTROL_CHARACTER = /[\x00-\x1f\x7f-\x9f\u2028\u2029]/;
 /** The annotation a purpose is saved as, or null without one. Refused before sending. */
 export function purposeNote(purpose: string | null | undefined, maxChars: number): string | null {
   if (!purposeGiven(purpose)) return null;
-  const text = pyStrip(purpose);
+  // A note read back from Galaxy and sent again starts with the prefix already.
+  const given = pyStrip(purpose);
+  const text = given.startsWith(PURPOSE_NOTE_PREFIX) ? given.slice(PURPOSE_NOTE_PREFIX.length) : given;
   // Code points, as Python's len counts them.
   if ([...text].length > maxChars || CONTROL_CHARACTER.test(text)) {
     throw new GalaxyValidationError(

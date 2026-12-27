@@ -1,8 +1,8 @@
 {
   "$comment": "Generated golden envelopes from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `input` is spelled in the server's own parameter names, which is what the MCP wire takes. A case whose `outcome` is \"failure\" pins the tool result a failed call answers with instead of an envelope.",
   "source": "python/src/galaxy_mcp/server.py",
-  "caseCount": 323,
-  "failureCaseCount": 117,
+  "caseCount": 324,
+  "failureCaseCount": 118,
   "cases": [
     {
       "tool": "search_tools_by_name",
@@ -1754,11 +1754,11 @@
     {
       "tool": "update_purpose",
       "case": "history",
-      "note": "the note the assistant wrote before is replaced",
+      "note": "the note the assistant wrote before is replaced, by one that repeats its prefix",
       "outcome": "success",
       "input": {
         "history_id": "h0000new",
-        "purpose": "Heat in sample A: 42 genes respond"
+        "purpose": "AI assistant: Heat in sample A: 42 genes respond"
       },
       "envelope": "update_purpose/history.json",
       "replies": "update_purpose/history.galaxy.json"
@@ -3835,6 +3835,18 @@
       },
       "envelope": "update_purpose/no_such_history.json",
       "replies": "get_history_details/not_found.galaxy.json"
+    },
+    {
+      "tool": "update_purpose",
+      "case": "empty_history_id",
+      "note": "a blank history id, which Galaxy would answer with the list of histories",
+      "outcome": "failure",
+      "input": {
+        "history_id": "",
+        "purpose": "Reads pass QC"
+      },
+      "envelope": "update_purpose/empty_history_id.json",
+      "replies": "get_invocations/malformed_id.galaxy.json"
     },
     {
       "tool": "update_purpose",

@@ -2586,7 +2586,8 @@ def _purpose_note(purpose: str | None, max_chars: int) -> str | None:
     """
     if purpose is None or not purpose.strip():
         return None
-    text = purpose.strip()
+    # A note read back from Galaxy and sent again starts with the prefix already.
+    text = purpose.strip().removeprefix(PURPOSE_NOTE_PREFIX)
     if len(text) > max_chars or _CONTROL_CHARACTER.search(text):
         raise ValueError(
             f"purpose must be one paragraph of 1 to {max_chars} characters, without line "
@@ -3187,6 +3188,8 @@ def update_purpose(
         GalaxyResult with the ids in data.updated, data.kept (the note was left) and
         data.missing (no such dataset in this history)
     """
+    if not history_id.strip():
+        raise ValueError("history_id is empty. Nothing was sent to Galaxy.")
     # An empty list is not "no list": it must not fall through to the history's note.
     if dataset_ids is not None and not dataset_ids:
         raise ValueError("dataset_ids must name at least one dataset. Nothing was sent to Galaxy.")
