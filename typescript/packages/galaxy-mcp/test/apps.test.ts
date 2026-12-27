@@ -369,10 +369,12 @@ describe("the history card's Upload file button", () => {
     const { card, seen, call } = await open(shown, reply(404), reply(204), reply(204));
     await card.click("Upload file");
     await card.pick(file);
+    // Even before the host answers, as while it asks the user.
     await card.click("Cancel upload");
-    await card.answer(toolResult({ upload_url: `${ROUTE}u1`, session_id: "u1", chunk_bytes: 6 }));
     expect(card.root.text).toContain("counts.tsv was not uploaded. Cancelled.");
-    expect(seen).toHaveLength(2);
+    expect(card.button("Upload file")!.disabled).toBe(false);
+    await card.answer(toolResult({ upload_url: `${ROUTE}u1`, session_id: "u1", chunk_bytes: 6 }));
+    expect(seen).toHaveLength(1);
     expect(card.button("Cancel upload")).toBeUndefined();
     expect(call().name).toBe("start_file_upload");
 
@@ -382,6 +384,37 @@ describe("the history card's Upload file button", () => {
     await whole.card.answer(toolResult({ upload_url: `${ROUTE}u1`, session_id: "u1", chunk_bytes: 100 }));
     expect(whole.call().name).toBe("finish_file_upload");
     expect(whole.card.button("Cancel upload")).toBeUndefined();
+    expect(whole.card.root.text).toContain("Adding counts.tsv to RNA-seq run\u2026");
+  });
+
+  it("ends the request on its way when the user cancels", async () => {
+    let signal: AbortSignal | undefined;
+    const card = runCard(cardPage(historyCard, { eu: "usegalaxy.eu" }, { eu: ROUTE }), (url, init) => {
+      if (url.endsWith("none")) return Promise.resolve(reply(404));
+      signal = init.signal!;
+      return new Promise((_, reject) => signal!.addEventListener("abort", () => reject(signal!.reason)));
+    });
+    await card.initialize();
+    const text = JSON.stringify({ success: true, data: shown, server: "eu" });
+    await card.deliver({ method: "ui/notifications/tool-result", params: { content: [{ type: "text", text }] } });
+    await card.click("Upload file");
+    await card.pick(file);
+    await card.answer(toolResult({ upload_url: `${ROUTE}u1`, session_id: "u1", chunk_bytes: 6 }));
+    expect(signal!.aborted).toBe(false);
+    await card.click("Cancel upload");
+    expect(card.root.text).toContain("counts.tsv was not uploaded. Cancelled.");
+  });
+
+  it.each([
+    ["an answer", [reply(204, { "Tus-Resumable": "1.0.0", "Upload-Offset": "12" })]],
+    ["asking", [lost, at(16)]],
+  ])("does not add a file %s shows was stored twice in part", async (_, replies) => {
+    const { card, call } = await open(shown, reply(404), ...replies);
+    await card.click("Upload file");
+    await card.pick(file);
+    await card.answer(toolResult({ upload_url: `${ROUTE}u1`, session_id: "u1", chunk_bytes: 6 }));
+    await vi.waitFor(() => expect(card.root.text).toContain("counts.tsv was not uploaded. Galaxy stored a part of the file twice."));
+    expect(call().name).toBe("start_file_upload");
   });
 
   it("changes only the note's text as the file goes, and leaves the rest of the card in place", async () => {

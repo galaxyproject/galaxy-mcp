@@ -423,6 +423,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       envelope(await request("tools/call", { name, arguments: { ...args, ...(to.server && { server: to.server }) } }, true)).data;
     const refused = (answer) =>
       new Error(answer ? "Galaxy refused the file (HTTP " + answer.status + ")." : "The connection to Galaxy was lost. Upload the file again.");
+    const mixedUp = () => new Error("Galaxy stored a part of the file twice. Upload the file again.");
     const passing = (answer) => !answer || answer.status >= 500 || answer.status === 409 || answer.status === 423;
     const { signal } = sending = new AbortController();
     let sentAll = false;
@@ -430,7 +431,9 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     say("Uploading " + file.name + "\u2026");
     render();
     try {
-      const opened = await call("start_file_upload", { file_name: file.name, size: file.size });
+      const cancelled = new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("Cancelled."))));
+      cancelled.catch(() => {});
+      const opened = await Promise.race([call("start_file_upload", { file_name: file.name, size: file.size }), cancelled]);
       const tus = async (method, headers, body) => {
         const answer = await fetch(opened.upload_url, { method, headers: { "Tus-Resumable": "1.0.0", ...headers }, body, credentials: "omit", redirect: "error", signal }).catch(() => null);
         if (signal.aborted) throw new Error("Cancelled.");
@@ -442,7 +445,9 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
         say("Uploading " + file.name + ": " + Math.floor((sent / file.size) * 100) + "%");
         const answer = await tus("PATCH", { "Upload-Offset": String(sent), "Content-Type": "application/offset+octet-stream" }, file.slice(sent, sent + opened.chunk_bytes));
         if (answer?.ok) {
-          sent += opened.chunk_bytes;
+          sent = Math.min(sent + opened.chunk_bytes, file.size);
+          const now = answer.headers.get("Upload-Offset");
+          if (now !== null && Number(now) !== sent) throw mixedUp();
           retries = 0;
           continue;
         }
@@ -460,14 +465,18 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
           else if (!passing(last)) throw refused(last);
         }
         if (!/^[0-9]+$/.test(held)) throw new Error("Galaxy did not say how much of the file it has. Upload the file again.");
+        if (Number(held) > file.size) throw mixedUp();
         if (Number(held) > sent) retries = 0;
         else if (!passing(answer)) throw refused(answer);
         sent = Number(held);
       }
       sentAll = true;
       sending = null; // too late to cancel
+      say("Adding " + file.name + " to " + to.name + "\u2026");
       render();
-      const added = await call("finish_file_upload", { history_id: to.history, session_id: opened.session_id, file_name: file.name });
+      // The host may ask the user first, but the card does not wait for ever: it has an upload to report.
+      const tooLong = new Promise((_, reject) => setTimeout(() => reject(new Error("The host did not answer.")), 300000));
+      const added = await Promise.race([call("finish_file_upload", { history_id: to.history, session_id: opened.session_id, file_name: file.name }), tooLong]);
       // Its number, since the card's order may leave it out of sight.
       const number = added.outputs?.[0]?.hid;
       say("Added " + (number ? number + ": " : "") + file.name + " to " + to.name + ".");
