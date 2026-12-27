@@ -329,6 +329,7 @@ export function buildServer(
       url: shownUrl(lost ? lost.url : galaxies.contexts.get(name)!.baseUrl),
       default: name === galaxies.defaultName || galaxies.names.length === 1,
       connected: !lost,
+      ...(lost?.hint && { hint: lost.hint }),
     };
   });
   const connected = connections.filter((connection) => connection.connected).map((connection) => connection.server);
@@ -338,7 +339,7 @@ export function buildServer(
       description:
         "List the Galaxy servers this session can use, without credentials. Each entry gives the name to " +
         "pass as server, the Galaxy's URL, whether calls that name no server use it (default), and whether " +
-        "it is connected.",
+        "it is connected. One that is not may carry a hint on what the user can do.",
       inputSchema: z.object({}).strict(),
       annotations: annotations[CONNECTIONS_TOOL],
       ...(apps && { _meta: { ui: { visibility: ["model"] } } }),

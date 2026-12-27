@@ -129,6 +129,9 @@ function connectedAndNot({ names, notConnected }: ServerSelection): string | nul
   return `Connected: ${connected}. Not connected now: ${names.filter((name) => notConnected.has(name)).join(", ")}.`;
 }
 
+/** How a call that picks a Galaxy that is not connected is refused, before its hint. */
+const NOT_CONNECTED = "Not connected to Galaxy.";
+
 const chooseFor = (tool: string): string => `Pass server to choose one for ${tool}.`;
 
 /**
@@ -149,7 +152,7 @@ export function pickServer(
   if (names.length === 1) return { server: names[0]! };
   if (call.readOnly && defaultName !== undefined) return { server: defaultName };
   // With none connected there is nothing to choose.
-  if (split && names.every((name) => selection.notConnected?.has(name))) return { error: split };
+  if (split && names.every((name) => selection.notConnected?.has(name))) return { error: `${NOT_CONNECTED} ${split}` };
   const choose = chooseFor(call.tool);
   return { error: split ? `${split} ${choose}` : `Several Galaxies are connected (${listed}). ${choose}` };
 }
@@ -159,7 +162,8 @@ export function serverShape(selection: ServerSelection): ZodRawShape {
   const { names, defaultName } = selection;
   const split = connectedAndNot(selection);
   const which = split ? `Which Galaxy to use. ${split}` : `Which connected Galaxy to use: ${names.join(", ")}.`;
-  const description = defaultName === undefined
+  // A default that is not connected answers no read, so it is not offered as one.
+  const description = defaultName === undefined || selection.notConnected?.has(defaultName)
     ? `${which} ${split ? "With several, name one." : "With several connected, name one."}`
     : `${which} Reads use ${defaultName} when this is omitted; anything that changes Galaxy must name one.`;
   return { [SERVER_PARAMETER]: z.string().optional().describe(description) };
@@ -172,23 +176,21 @@ export function serverShape(selection: ServerSelection): ZodRawShape {
 export interface NotConnectedGalaxy {
   /** Its address, shown as the connected ones' are. */
   url: string;
-  /** One sentence telling the agent what the user can do, added to the refusal. */
+  /** One full sentence telling the agent what the user can do, added to the refusal and the list. */
   hint?: string;
 }
 
-/** How a call that picks a Galaxy that is not connected is refused, before its hint. */
-const NOT_CONNECTED = "Not connected to Galaxy.";
-
 /**
  * The sentence that refuses a call whose Galaxy is not connected, or null when it is. A read that
- * named none and fell to the default is also told which it can name; one that named its Galaxy
- * is not pointed at another.
+ * named none and fell to the default is also told which that is and which it can name; one that
+ * named its Galaxy is not pointed at another.
  */
 export function notConnectedRefusal(galaxies: Galaxies, picked: string, call: { tool: string; server?: string }): string | null {
   const lost = galaxies.notConnected.get(picked);
   if (!lost) return null;
+  const fell = call.server === undefined && galaxies.names.length > 1 ? `The default is ${picked}.` : "";
   const others = call.server === undefined && galaxies.contexts.size > 0 ? `${connectedAndNot(galaxies)} ${chooseFor(call.tool)}` : "";
-  return [NOT_CONNECTED, lost.hint, others].filter(Boolean).join(" ");
+  return [NOT_CONNECTED, fell, lost.hint, others].filter(Boolean).join(" ");
 }
 
 export interface Galaxies extends ServerSelection {

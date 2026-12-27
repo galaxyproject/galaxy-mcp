@@ -10,10 +10,10 @@ entry covers all three; where something only affects one surface, it says which.
 
 `buildServer` takes `notConnected`: Galaxies by name that the embedder knows but cannot use now,
 each with its URL and an optional `hint` on what the user can do. `get_galaxy_connections` lists
-them after the connected ones with `connected: false`, and its message counts only the connected
+them after the connected ones with `connected: false` and the hint, and its message counts only the connected
 ones. A call that names one, or a read whose default is one, is refused before anything is sent
-with "Not connected to Galaxy." and the hint; the read that named none is also told which Galaxies
-are connected. "Not connected to Galaxy." is the sentence the Python server starts with when a
+with "Not connected to Galaxy." and the hint; the read that named none is also told which Galaxy the
+default is and which are connected. "Not connected to Galaxy." is the sentence the Python server starts with when a
 session's unnamed connection is gone, and `contract/server-selection.json` now holds it. The
 refusals for an unknown or missing `server`, and the parameter's description, say which Galaxies
 are connected and which are not (`Connected: us. Not connected now: eu.`); the Python server still

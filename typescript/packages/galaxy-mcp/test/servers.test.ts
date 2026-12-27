@@ -344,7 +344,7 @@ describe("a server over several Galaxies", () => {
     const listed = JSON.parse(text(await client.callTool({ name: "get_galaxy_connections", arguments: {} })));
     expect(listed.data.connections).toEqual([
       { server: "us", url: "https://us.example/", default: false, connected: true },
-      { server: "eu", url: "https://eu.example/galaxy/", default: true, connected: false },
+      { server: "eu", url: "https://eu.example/galaxy/", default: true, connected: false, hint },
       { server: "au", url: "https://au.example/", default: false, connected: false },
     ]);
     expect(listed.message).toBe("1 of 3 Galaxy connection(s) connected: us");
@@ -362,7 +362,7 @@ describe("a server over several Galaxies", () => {
     // A read that fell to the default is told what it can name instead.
     for (const name of ["get_histories", "show_histories"]) {
       const fallen = await client.callTool({ name, arguments: {} });
-      expect(text(fallen)).toBe(`Error calling tool '${name}': ${refusal} Connected: us. Not connected now: eu, au. Pass server to choose one for ${name}.`);
+      expect(text(fallen)).toBe(`Error calling tool '${name}': ${contract.sentences.not_connected} The default is eu. ${hint} Connected: us. Not connected now: eu, au. Pass server to choose one for ${name}.`);
     }
     const bare = await client.callTool({ name: "get_histories", arguments: { server: "au" } });
     expect(text(bare)).toBe(`Error calling tool 'get_histories': ${contract.sentences.not_connected}`);
@@ -380,7 +380,7 @@ describe("a server over several Galaxies", () => {
     const hint = "The user can sign in again from the connection page.";
     const client = await connect({}, { apps: true, notConnected: { eu: { url: "https://eu.example", hint } } });
     const listed = JSON.parse(text(await client.callTool({ name: "get_galaxy_connections", arguments: {} })));
-    expect(listed.data.connections).toEqual([{ server: "eu", url: "https://eu.example/", default: true, connected: false }]);
+    expect(listed.data.connections).toEqual([{ server: "eu", url: "https://eu.example/", default: true, connected: false, hint }]);
     expect(listed.message).toBe("Not connected to any Galaxy.");
     const needed: Record<string, object> = { create_history: { history_name: "x" }, show_datasets: { history_id: "h1", dataset_ids: ["d1"] } };
     for (const name of ["get_histories", "show_histories", "show_datasets", "create_history"]) {
