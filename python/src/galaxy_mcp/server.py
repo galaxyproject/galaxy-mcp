@@ -4854,6 +4854,10 @@ def start_file_upload(file_name: str, size: int) -> GalaxyResult:
     application/offset+octet-stream and Upload-Offset: the number of bytes already sent.
     Follow no redirect. The address needs no API key, so do not share it.
 
+    If a PATCH fails or gets no answer, do not send it again: Galaxy may have stored it, even
+    when it answers 403. Send HEAD to data.upload_url with Tus-Resumable: 1.0.0 and go on from
+    the Upload-Offset it answers with, or finish once that is the file's size.
+
     Args:
         file_name: The file's name without a folder, such as reads.fastq.gz
         size: The file's exact size in bytes
@@ -4922,7 +4926,8 @@ def finish_file_upload(history_id: str, session_id: str, file_name: str) -> Gala
         "HEAD",
         f"{origin}{prefix}{session_id}",
         "Finish file upload",
-        gone="Galaxy does not have this upload, or it expired. Start again with start_file_upload.",
+        gone="Galaxy does not have this upload: it expired, or its file was already added. Check "
+        "the history before you start again with start_file_upload.",
     )
     received, size = answer.get("upload-offset"), answer.get("upload-length")
     if not all(re.fullmatch("[0-9]+", value or "") for value in (received, size)):
@@ -4930,13 +4935,18 @@ def finish_file_upload(history_id: str, session_id: str, file_name: str) -> Gala
             "Galaxy did not say how many bytes of the upload it has, so nothing was added. "
             "Try finish_file_upload again."
         )
+    if int(received) > int(size):
+        raise ValueError(
+            f"The upload cannot be used: Galaxy has {received} bytes of a file of {size}, so a "
+            "part was sent twice or the size was wrong. Start again with start_file_upload."
+        )
     if received != size:
         raise ValueError(
             f"The upload is incomplete: Galaxy has {received} of {size} bytes. Send the rest "
             "from there, then call finish_file_upload again."
         )
     try:
-        result = gi.tools.post_to_fetch(file_name, history_id, session_id)
+        result = gi.tools.post_to_fetch(file_name, history_id, session_id, file_name=file_name)
     except Exception as e:
         raise ValueError(format_error("Finish file upload", e)) from e
     return GalaxyResult(

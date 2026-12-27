@@ -4842,6 +4842,13 @@ def client_upload_failure_cases(add: AddFailure) -> None:
     )
     add(
         "finish_file_upload",
+        "more_than_the_size",
+        "Galaxy has more than the file's size, as after a part sent twice, so nothing is created",
+        FINISH_UPLOAD,
+        [upload_held("18")],
+    )
+    add(
+        "finish_file_upload",
         "size_not_said",
         "Galaxy's answer leaves out the upload's size, so nothing is created",
         FINISH_UPLOAD,

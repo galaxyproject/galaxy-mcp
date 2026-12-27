@@ -1,5 +1,7 @@
 """start_file_upload and finish_file_upload: the client sends the bytes, not this server."""
 
+import json
+
 import pytest
 import responses
 from bioblend.galaxy import GalaxyInstance
@@ -82,19 +84,23 @@ def test_finish_adds_a_whole_upload_to_the_history():
     made = {"outputs": [{"id": "d9"}], "jobs": [{"id": "j9"}]}
     responses.post("http://localhost:8080/api/tools/fetch", json=made)
 
-    assert finish_file_upload_fn("h1", SESSION, "counts.tsv").data == made
+    assert finish_file_upload_fn("h1", SESSION, "run1/counts.tsv").data == made
+    # The name as given, as the TypeScript server sends it: bioblend alone would drop the folder.
+    sent = json.loads(responses.calls[1].request.body)
+    assert sent["files_0|file_data"] == {"session_id": SESSION, "name": "run1/counts.tsv"}
 
 
 @pytest.mark.parametrize(
     ("status", "headers", "message"),
     [
         (200, {"Upload-Offset": "5", "Upload-Length": "12"}, "Galaxy has 5 of 12 bytes"),
+        (200, {"Upload-Offset": "18", "Upload-Length": "12"}, "18 bytes of a file of 12"),
         (200, {}, "did not say how many bytes"),
         (200, {"Upload-Length": "12"}, "did not say how many bytes"),
         (200, {"Upload-Offset": "", "Upload-Length": ""}, "did not say how many bytes"),
         (200, {"Upload-Offset": "-1", "Upload-Length": "-1"}, "did not say how many bytes"),
-        (404, {}, "Start again with start_file_upload"),
-        (410, {}, "Start again with start_file_upload"),
+        (404, {}, "expired, or its file was already added"),
+        (410, {}, "expired, or its file was already added"),
         (503, {}, "Finish file upload failed"),
     ],
 )
