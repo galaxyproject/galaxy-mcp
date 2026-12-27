@@ -110,7 +110,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   .title { font-size: 1.02rem; font-weight: 600; letter-spacing: -.025em; line-height: 1.25; overflow-wrap: anywhere; }
   .origin { margin-top: 1px; color: var(--secondary); font-size: .76rem; overflow-wrap: anywhere; }
   .header-actions { display: flex; flex: none; align-items: center; gap: 8px; }
-  .status, .message { margin-top: 10px; color: var(--secondary); font-size: .82rem; line-height: 1.4; }
+  .status, .message { margin-top: 10px; color: var(--secondary); font-size: .82rem; line-height: 1.4; overflow-wrap: anywhere; }
   .note { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--row); font-size: .82rem; line-height: 1.4; }
   .note b { margin-right: 8px; font-weight: 600; }
   ul { margin: 10px 0 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
@@ -128,7 +128,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   .state.ok { color: var(--good); }
   .state.running, .state.setting_metadata, .state.upload { color: var(--busy); }
   .state.error, .state.failed, .state.failed_metadata, .state.discarded { color: var(--bad); }
-  p.error { margin-top: 10px; color: var(--bad); font-size: .82rem; line-height: 1.4; }
+  p.error { margin-top: 10px; color: var(--bad); font-size: .82rem; line-height: 1.4; overflow-wrap: anywhere; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .actions.paging { justify-content: center; }
   button.link { min-height: 28px; padding: 3px 10px; border: 1px solid var(--strong); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: .78rem; font-weight: 500; cursor: pointer; }
@@ -190,7 +190,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   let reading = 0; // counts content reads, so a reply for a row the user has left is dropped
   let loading = false;
   let failure = null;
-  let unopened = null; // the address of a link the host did not open
+  let rowUnopened = null; // the address of the open row's page, when the host did not open it
   let origin = GALAXY;
   let galaxyAddress = ADDRESS;
 
@@ -354,7 +354,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
 
   function closeRow() {
     opened = null;
-    unopened = null;
+    rowUnopened = null;
     content = null;
     reading++;
   }
@@ -518,7 +518,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
         el("button", { type: "button", className: "link", onclick: () => { closeRow(); render(); } }, "Back"),
         page ? el("button", { type: "button", className: "link", onclick: () => { openLink(page); } }, "Open in Galaxy") : null,
       ),
-      unopened ? el("p", { className: "message" }, "The link was not opened. The address is " + unopened) : null,
+      rowUnopened ? el("p", { className: "message" }, "The link was not opened. The address is " + rowUnopened) : null,
       el("b", { className: "opened" }, numbered(row), row.name),
       el("dl", {}, ...row.detail.filter(([, value]) => value !== "" && value !== undefined && value !== null).flatMap(([label, value]) => [el("dt", {}, label), el("dd", {}, String(value))])),
       // Pointing only to a link the card shows.
@@ -531,10 +531,10 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   async function openLink(url) {
     const row = opened;
     const was = view;
-    unopened = null;
+    rowUnopened = null;
     render();
     const answer = await request("ui/open-link", { url }, true).catch(() => ({ isError: true }));
-    if (answer?.isError && view === was && opened === row) unopened = url;
+    if (answer?.isError && view === was && opened === row) rowUnopened = url;
     render();
   }
 

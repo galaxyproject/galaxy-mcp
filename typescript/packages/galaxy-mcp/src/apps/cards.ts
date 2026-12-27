@@ -31,13 +31,14 @@ const datasetPage = `"datasets/" + encodeURIComponent(item.id) + "/preview"`;
 const PREVIEW_LINES = 20;
 
 // Its arguments for get_dataset_details. Only a dataset in the ok state has a preview to read, one
-// the user cannot access is refused, and an HTML report is left to Galaxy, which shows it whole.
-const datasetContent = `item.state === "ok" && item.accessible !== false && item.extension !== "html"
+// the user cannot access is refused, and an HTML report is left to Galaxy, which shows it whole,
+// unless it was purged: the read then says so.
+const datasetContent = `item.state === "ok" && item.accessible !== false && (item.extension !== "html" || item.purged)
   ? { dataset_id: item.id, include_preview: true, preview_lines: ${PREVIEW_LINES} }
   : undefined`;
 
 // What an opened HTML report says in place of its content.
-const datasetElsewhere = `item.state === "ok" && item.extension === "html" ? "An HTML report." : undefined`;
+const datasetElsewhere = `item.state === "ok" && item.extension === "html" && !item.purged ? "An HTML report." : undefined`;
 
 /** What get_dataset_details gives for an opened dataset, drawn under its detail. */
 const showDataset = `(data, args) => {

@@ -136,8 +136,8 @@ Galaxy where that link is shown. Other datatypes built on HTML, such as `ludwig_
 read as text: up to their first 20 lines.
 
 Open in Galaxy opens the dataset's page where the host opens links, at the address
-`get_galaxy_connections` shows; a Galaxy whose address is not shown gets no link. When the host does
-not open the link, the card shows its address.
+`get_galaxy_connections` shows; a Galaxy whose address is not shown gets no link. When the host
+refuses to open the link, the card shows its address.
 
 A card is a self-contained page with no external resources. It reads only through tool calls the
 host relays, so it never holds a Galaxy credential, and the server declares that it may call only

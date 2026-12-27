@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createGalaxyContext } from "@galaxyproject/galaxy-ops";
@@ -220,6 +220,27 @@ describe("an opened dataset's page in Galaxy", () => {
 
     expect((await opened(cardPage(historyCard, "galaxy.example", "https://galaxy.example/"), false)).button("Open in Galaxy")).toBeUndefined();
     expect((await opened(cardPage(historyCard, "galaxy.example"), true)).button("Open in Galaxy")).toBeUndefined();
+  });
+
+  it("waits for the host as long as the user takes to allow the link", async () => {
+    vi.useFakeTimers();
+    try {
+      const card = runCard(cardPage(historyCard, "galaxy.example", "https://galaxy.example/"));
+      const deliver = async (data: Record<string, unknown>) => {
+        const delivered = card.deliver(data);
+        await vi.advanceTimersByTimeAsync(0);
+        await delivered;
+      };
+      await deliver({ id: card.sent[0]!.id, result: { hostCapabilities: { openLinks: {} } } });
+      await deliver({ method: "ui/notifications/tool-result", params: toolResult({ history_id: "h1", contents }) });
+      void card.root.all((n) => n.tag === "button" && n.className === "row")[0]!.listeners.click!();
+      void card.click("Open in Galaxy");
+      await vi.advanceTimersByTimeAsync(120_000);
+      await deliver({ id: card.sent.at(-1)!.id, result: {} });
+      expect(card.root.text).not.toContain("not opened");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("puts the dataset's id in the path whole, whatever it holds", async () => {
@@ -642,6 +663,12 @@ describe("an opened HTML report", () => {
     expect(read).toEqual([]);
     expect(card.root.text).toContain("An HTML report. Open it in Galaxy to see it.");
     expect(card.button("Open in Galaxy")).toBeDefined();
+  });
+
+  it("reads one that was purged, so the card says it is gone rather than where to see it", async () => {
+    const { card, read } = await opened(cardPage(historyCard, "galaxy.example", "https://galaxy.example/"), { ...report, purged: true });
+    expect(read).toHaveLength(1);
+    expect(card.root.text).not.toContain("An HTML report.");
   });
 
   it("reads nothing of a dataset in a shared history that the user cannot access", async () => {
