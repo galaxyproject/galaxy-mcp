@@ -11,7 +11,8 @@ entry covers all three; where something only affects one surface, it says which.
 A new read operation on both servers. It waits up to `timeoutSeconds` (default 30, at most 45) for
 a history's datasets to finish and reports the state of each: the `datasetIds` named, at most 50,
 or those processing when the call began. While `done` is false it says to call again, and with
-which ids. A client that cancels a call ends the wait.
+which ids. An MCP client that cancels a call ends
+the wait, as it now does a tool run's or an upload's.
 
 ### `gxy api` reads any Galaxy API path with your login
 

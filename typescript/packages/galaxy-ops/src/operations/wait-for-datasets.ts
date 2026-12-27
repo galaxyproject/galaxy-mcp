@@ -25,6 +25,8 @@ export interface DatasetsWait {
   done: boolean;
   datasets: WaitedDataset[];
   missing: string[];
+  /** Others were processing than the 50 waited for. The envelope says it in the message only. */
+  more: boolean;
 }
 
 /** The id, hid, name and state of a history's datasets that match one more filter. */
@@ -47,7 +49,7 @@ async function read(ctx: GalaxyContext, historyId: string, field: string, value:
 }
 
 /** server.py, _wait_message. */
-function message({ datasets, missing, done }: DatasetsWait): string {
+function message({ datasets, missing, more }: DatasetsWait): string {
   const asked = datasets.length + missing.length;
   const processing = datasets.filter((d) => PROCESSING.includes(d.state)).length;
   const ready = datasets.filter((d) => d.state === "ok").length;
@@ -55,10 +57,11 @@ function message({ datasets, missing, done }: DatasetsWait): string {
   if (processing) {
     return (
       `${processing} of ${asked} datasets are still processing.${absent} ` +
-      "Call wait_for_datasets again, with the ids in data.datasets as dataset_ids, to keep waiting."
+      "Call wait_for_datasets again, with the ids in data.datasets as dataset_ids, to keep waiting." +
+      (more ? " Others are processing too: once these are done, call it without dataset_ids." : "")
     );
   }
-  if (!done) {
+  if (more) {
     return (
       `${ready} of ${asked} datasets are ready, and others may still be processing. ` +
       "Call wait_for_datasets again to wait for those."
@@ -121,7 +124,7 @@ async function run(i: In, ctx: GalaxyContext): Promise<DatasetsWait> {
     const processing = datasets.some((dataset) => PROCESSING.includes(dataset.state));
     if (!processing || Date.now() + POLL_MS > deadline) {
       const found = new Set(datasets.map((dataset) => dataset.id));
-      return { done: !processing && !more, datasets, missing: wanted.filter((id) => !found.has(id)) };
+      return { done: !processing && !more, datasets, missing: wanted.filter((id) => !found.has(id)), more };
     }
     await delay(POLL_MS, ctx.signal);
   }
@@ -138,7 +141,7 @@ export const waitForDatasetsOp: Operation<typeof input, DatasetsWait> = {
     "created yet: read that job with get_job_details.",
   input,
   run,
-  project: (out) => ({ message: message(out) }),
+  project: ({ more, ...data }) => ({ data, message: message({ ...data, more }) }),
   // server.py, _wait_read: a requests GET, and get_history_contents' sentence for a 404.
   failure: {
     shape: "raise-for-status",

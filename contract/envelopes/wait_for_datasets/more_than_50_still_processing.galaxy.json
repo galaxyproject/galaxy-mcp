@@ -1,0 +1,321 @@
+{
+  "$comment": "Canned Galaxy replies -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. Matched by method and path; where a route declares a query, every declared parameter must match, and the most specific matching route wins.",
+  "baseUrl": "https://galaxy.example/",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/histories/2d2d2d2d2d2d2d2d/contents",
+      "query": {},
+      "status": 200,
+      "headers": {},
+      "body": [
+        {
+          "id": "d0000001",
+          "hid": 1,
+          "name": "reads_1.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d0000002",
+          "hid": 2,
+          "name": "reads_2.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d0000003",
+          "hid": 3,
+          "name": "reads_3.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d0000004",
+          "hid": 4,
+          "name": "reads_4.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d0000005",
+          "hid": 5,
+          "name": "reads_5.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d0000006",
+          "hid": 6,
+          "name": "reads_6.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d0000007",
+          "hid": 7,
+          "name": "reads_7.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d0000008",
+          "hid": 8,
+          "name": "reads_8.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d0000009",
+          "hid": 9,
+          "name": "reads_9.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000010",
+          "hid": 10,
+          "name": "reads_10.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000011",
+          "hid": 11,
+          "name": "reads_11.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000012",
+          "hid": 12,
+          "name": "reads_12.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000013",
+          "hid": 13,
+          "name": "reads_13.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000014",
+          "hid": 14,
+          "name": "reads_14.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000015",
+          "hid": 15,
+          "name": "reads_15.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000016",
+          "hid": 16,
+          "name": "reads_16.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000017",
+          "hid": 17,
+          "name": "reads_17.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000018",
+          "hid": 18,
+          "name": "reads_18.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000019",
+          "hid": 19,
+          "name": "reads_19.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000020",
+          "hid": 20,
+          "name": "reads_20.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000021",
+          "hid": 21,
+          "name": "reads_21.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000022",
+          "hid": 22,
+          "name": "reads_22.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000023",
+          "hid": 23,
+          "name": "reads_23.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000024",
+          "hid": 24,
+          "name": "reads_24.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000025",
+          "hid": 25,
+          "name": "reads_25.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000026",
+          "hid": 26,
+          "name": "reads_26.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000027",
+          "hid": 27,
+          "name": "reads_27.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000028",
+          "hid": 28,
+          "name": "reads_28.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000029",
+          "hid": 29,
+          "name": "reads_29.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000030",
+          "hid": 30,
+          "name": "reads_30.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000031",
+          "hid": 31,
+          "name": "reads_31.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000032",
+          "hid": 32,
+          "name": "reads_32.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000033",
+          "hid": 33,
+          "name": "reads_33.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000034",
+          "hid": 34,
+          "name": "reads_34.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000035",
+          "hid": 35,
+          "name": "reads_35.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000036",
+          "hid": 36,
+          "name": "reads_36.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000037",
+          "hid": 37,
+          "name": "reads_37.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000038",
+          "hid": 38,
+          "name": "reads_38.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000039",
+          "hid": 39,
+          "name": "reads_39.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000040",
+          "hid": 40,
+          "name": "reads_40.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000041",
+          "hid": 41,
+          "name": "reads_41.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000042",
+          "hid": 42,
+          "name": "reads_42.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000043",
+          "hid": 43,
+          "name": "reads_43.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000044",
+          "hid": 44,
+          "name": "reads_44.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000045",
+          "hid": 45,
+          "name": "reads_45.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000046",
+          "hid": 46,
+          "name": "reads_46.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000047",
+          "hid": 47,
+          "name": "reads_47.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000048",
+          "hid": 48,
+          "name": "reads_48.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000049",
+          "hid": 49,
+          "name": "reads_49.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000050",
+          "hid": 50,
+          "name": "reads_50.fastq",
+          "state": "running"
+        },
+        {
+          "id": "d00000051",
+          "hid": 51,
+          "name": "reads_51.fastq",
+          "state": "running"
+        }
+      ]
+    }
+  ]
+}

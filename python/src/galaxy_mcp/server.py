@@ -3649,13 +3649,16 @@ def _wait_read(gi: GalaxyInstance, history_id: str, field: str, value: str) -> l
     return [{key: row[key] for key in ("id", "hid", "name", "state")} for row in rows]
 
 
+_WAIT_OTHERS = " Others are processing too: once these are done, call it without dataset_ids."
+
+
 def _wait_message(asked: int, processing: int, ready: int, missing: int, more: bool) -> str:
     absent = f" Deleted or not in this history: {missing}." if missing else ""
     if processing:
         return (
             f"{processing} of {asked} datasets are still processing.{absent} "
             "Call wait_for_datasets again, with the ids in data.datasets as dataset_ids, to keep "
-            "waiting."
+            "waiting." + (_WAIT_OTHERS if more else "")
         )
     if more:
         return (

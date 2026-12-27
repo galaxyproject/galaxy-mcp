@@ -4802,6 +4802,14 @@ def wait_for_datasets_cases(add: AddCase) -> None:
     )
     add(
         "wait_for_datasets",
+        "more_than_50_still_processing",
+        "no ids given, time ran out, and there are more than the 50 waited for",
+        {"history_id": WAIT_HISTORY, "timeout_seconds": 1},
+        lambda: asyncio.run(wait_for_datasets_fn(WAIT_HISTORY, timeout_seconds=1)),
+        contents(*["running"] * 51),
+    )
+    add(
+        "wait_for_datasets",
         "nothing_processing",
         "no ids given, and nothing in the history is processing",
         {"history_id": WAIT_HISTORY},
