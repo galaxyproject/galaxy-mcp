@@ -3171,7 +3171,9 @@ def update_purpose(
     Rewrite the note on a history or its datasets, e.g. to add what was found.
 
     Use it when the plan changes or the analysis ends, and for datasets that have no note. A
-    note that does not start with "AI assistant: " is left as it is.
+    note that does not start with "AI assistant: " is left as it is. Otherwise the whole note is
+    replaced, with anything a person added to it: read it first (annotation in
+    get_history_details or get_dataset_details) and repeat what still holds.
 
     Args:
         history_id: Encoded id of the history
@@ -3193,7 +3195,7 @@ def update_purpose(
     if note is None:
         raise ValueError("purpose is empty. Nothing was sent to Galaxy.")
     gi: GalaxyInstance = ensure_connected()["gi"]
-    history_url = f"{gi.url}/histories/{history_id}"
+    history_url = f"{gi.url}/histories/{quote(history_id, safe='')}"
     keys = {"keys": "id,annotation"}
     try:
         if named:
@@ -3216,13 +3218,17 @@ def update_purpose(
             response = gi.make_get_request(history_url, params=keys)
             response.raise_for_status()
             items = [response.json()]
-        notes = {item["id"]: item.get("annotation") or "" for item in items}
-        asked = named or list(notes)
+        found = {item["id"]: item for item in items}
+        asked = named or list(found)
+        # Galaxy leaves the annotation out for a dataset whose data the user may not read, yet
+        # would overwrite it: such a note may be a person's, so it is left.
+        hidden = [i for i in asked if i in found and "annotation" not in found[i]]
         writable = [
-            item_id
-            for item_id in asked
-            if item_id in notes
-            and (not notes[item_id] or notes[item_id].startswith(PURPOSE_NOTE_PREFIX))
+            i
+            for i in asked
+            if i in found
+            and i not in hidden
+            and (found[i]["annotation"] or PURPOSE_NOTE_PREFIX).startswith(PURPOSE_NOTE_PREFIX)
         ]
         # Asked for keys=id,annotation, Galaxy answers with each note it kept: only those count.
         saved: set[str] = set()
@@ -3242,15 +3248,18 @@ def update_purpose(
     except Exception as e:
         raise ValueError(format_error("Update purpose", e, {"history_id": history_id})) from e
     updated = [item_id for item_id in writable if item_id in saved]
-    kept = [item_id for item_id in asked if item_id in notes and item_id not in writable]
-    missing = [item_id for item_id in asked if item_id not in notes]
+    kept = [item_id for item_id in asked if item_id in found and item_id not in writable]
+    missing = [item_id for item_id in asked if item_id not in found]
     message = f"Updated {len(updated)} note(s)."
     if len(updated) < len(writable):
         message += f" Galaxy's reply did not show the note on {len(writable) - len(updated)}."
-    if kept:
-        message += f' Left {len(kept)} that did not start with "{PURPOSE_NOTE_PREFIX}".'
+    persons = len(kept) - len(hidden)
+    if persons:
+        message += f' Left {persons} that did not start with "{PURPOSE_NOTE_PREFIX}".'
+    if hidden:
+        message += f" Left {len(hidden)} whose note Galaxy did not show."
     if missing:
-        message += f" Not in this history: {len(missing)}."
+        message += f" No such dataset in this history: {len(missing)}."
     return GalaxyResult(
         data={"updated": updated, "kept": kept, "missing": missing}, success=True, message=message
     )

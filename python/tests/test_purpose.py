@@ -269,6 +269,18 @@ class TestUpdatePurpose:
         mock_galaxy_instance.make_put_request.assert_not_called()
         assert result.data == {"updated": [], "kept": ["h1"], "missing": []}
 
+    def test_the_history_id_stays_one_path_segment(self, mock_galaxy_instance):
+        mock_galaxy_instance.url = "https://galaxy.test/api"
+        mock_galaxy_instance.make_get_request.return_value.json.return_value = {
+            "id": "w1",
+            "annotation": "My workflow",
+        }
+        with _connected(mock_galaxy_instance):
+            update_purpose_fn("../workflows/w1", "RNA-seq of sample A")
+        assert mock_galaxy_instance.make_get_request.call_args.args == (
+            "https://galaxy.test/api/histories/..%2Fworkflows%2Fw1",
+        )
+
     def test_counts_only_the_notes_galaxys_reply_shows(self, mock_galaxy_instance):
         mock_galaxy_instance.make_get_request.return_value.json.return_value = [
             {"id": "d1", "annotation": None},

@@ -16,6 +16,17 @@
         {
           "id": "d0000002",
           "annotation": "Rerun this one"
+        },
+        {
+          "accessible": false,
+          "id": "d0000003",
+          "name": "Restricted reads",
+          "history_id": "h0000new",
+          "hid": 3,
+          "history_content_type": "dataset",
+          "state": "ok",
+          "deleted": false,
+          "visible": true
         }
       ]
     },

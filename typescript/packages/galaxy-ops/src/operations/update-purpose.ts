@@ -10,6 +10,8 @@ export interface UpdatedPurpose {
   updated: string[];
   kept: string[];
   missing: string[];
+  /** How many of `kept` Galaxy gave no note for. The envelope says it in the message only. */
+  hidden: number;
   /** How many notes were written that Galaxy's reply did not show. The envelope says it in the message only. */
   unshown: number;
 }
@@ -59,10 +61,15 @@ async function run({ historyId, purpose, datasetIds }: In, ctx: GalaxyContext): 
   } else {
     items.push(await legacyGet<Annotated>(ctx, history, { params: { query: { keys: "id,annotation" } } }));
   }
-  const notes = new Map(items.map((item) => [item.id, item.annotation ?? ""]));
+  const notes = new Map(items.map((item) => [item.id, item.annotation]));
   const asked = named ?? [...notes.keys()];
   const found = asked.filter((id) => notes.has(id));
-  const writable = found.filter((id) => !notes.get(id) || notes.get(id)!.startsWith(PURPOSE_NOTE_PREFIX));
+  // Galaxy leaves the annotation out for a dataset whose data the user may not read, yet would
+  // overwrite it: such a note may be a person's, so it is left.
+  const hidden = found.filter((id) => notes.get(id) === undefined);
+  const writable = found.filter(
+    (id) => !hidden.includes(id) && (notes.get(id) || PURPOSE_NOTE_PREFIX).startsWith(PURPOSE_NOTE_PREFIX),
+  );
 
   // Asked for keys=id,annotation, Galaxy answers with each note it kept: only those count.
   let replied: Annotated[] = [];
@@ -84,6 +91,7 @@ async function run({ historyId, purpose, datasetIds }: In, ctx: GalaxyContext): 
     updated,
     kept: found.filter((id) => !writable.includes(id)),
     missing: asked.filter((id) => !notes.has(id)),
+    hidden: hidden.length,
     unshown: writable.length - updated.length,
   };
 }
@@ -94,18 +102,20 @@ export const updatePurposeOp: Operation<typeof input, UpdatedPurpose> = {
   summary:
     "Rewrite the note on a history or its datasets, e.g. to add what was found. Use it when the plan changes " +
     "or the analysis ends, and for datasets that have no note. A note that does not start with " +
-    '"AI assistant: " is left as it is.',
+    '"AI assistant: " is left as it is. Otherwise the whole note is replaced, with anything a person added to ' +
+    "it: read it first (annotation in get_history_details or get_dataset_details) and repeat what still holds.",
   input,
   readOnly: false,
   run,
   // server.py, update_purpose.
-  project: ({ updated, kept, missing, unshown }) => ({
+  project: ({ updated, kept, missing, hidden, unshown }) => ({
     data: { updated, kept, missing },
     message:
       `Updated ${updated.length} note(s).` +
       (unshown ? ` Galaxy's reply did not show the note on ${unshown}.` : "") +
-      (kept.length ? ` Left ${kept.length} that did not start with "${PURPOSE_NOTE_PREFIX}".` : "") +
-      (missing.length ? ` Not in this history: ${missing.length}.` : ""),
+      (kept.length > hidden ? ` Left ${kept.length - hidden} that did not start with "${PURPOSE_NOTE_PREFIX}".` : "") +
+      (hidden ? ` Left ${hidden} whose note Galaxy did not show.` : "") +
+      (missing.length ? ` No such dataset in this history: ${missing.length}.` : ""),
   }),
   failure: {
     shape: (facts) => (facts.method === "GET" ? "raise-for-status" : "bioblend-write"),

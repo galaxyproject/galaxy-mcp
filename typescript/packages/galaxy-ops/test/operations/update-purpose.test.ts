@@ -45,14 +45,14 @@ describe("update_purpose", () => {
     ]);
     expect(out).toMatchObject({
       data: { updated: ["d1", "d3"], kept: ["d2"], missing: ["d4"] },
-      message: 'Updated 2 note(s). Left 1 that did not start with "AI assistant: ". Not in this history: 1.',
+      message: 'Updated 2 note(s). Left 1 that did not start with "AI assistant: ". No such dataset in this history: 1.',
     });
   });
 
   it("counts only the notes Galaxy's reply shows", async () => {
     const queries: unknown[] = [];
     const client = mockClient({
-      GET: () => ({ data: [{ id: "d1" }, { id: "d2" }], response: { status: 200 } }),
+      GET: () => ({ data: [{ id: "d1", annotation: null }, { id: "d2", annotation: null }], response: { status: 200 } }),
       PUT: (_path, init) => {
         queries.push(init.params.query);
         return { data: [{ id: "d1", annotation: NOTE }, { id: "d2", annotation: null }], response: { status: 200 } };
@@ -70,6 +70,19 @@ describe("update_purpose", () => {
     expect(out.message).toBe("Updated 1 note(s). Galaxy's reply did not show the note on 1.");
   });
 
+  it("leaves a note that Galaxy does not show, which may be a person's", async () => {
+    // Galaxy's "inaccessible" view of a dataset whose data the user may not read.
+    const client = mockClient({
+      GET: () => ({ data: [{ id: "d1", accessible: false, name: "reads" }], response: { status: 200 } }),
+    });
+    const ctx = { client, poll: DEFAULT_POLL } as GalaxyContext;
+    const out = await runWithEnvelope(updatePurposeOp, { historyId, purpose: "Reads pass QC", datasetIds: ["d1"] }, ctx);
+    expect(out).toMatchObject({
+      data: { updated: [], kept: ["d1"], missing: [] },
+      message: "Updated 0 note(s). Left 1 whose note Galaxy did not show.",
+    });
+  });
+
   it.each([
     [NOTE, [historyId], 0],
     [null, [], 1],
@@ -80,7 +93,7 @@ describe("update_purpose", () => {
     });
     const ctx = { client, poll: DEFAULT_POLL } as GalaxyContext;
     const out = await updatePurpose({ historyId, purpose: "Check read quality before trimming" }, ctx);
-    expect(out).toEqual({ updated, kept: [], missing: [], unshown });
+    expect(out).toEqual({ updated, kept: [], missing: [], hidden: 0, unshown });
   });
 
   it("reads many datasets twenty ids at a time", async () => {

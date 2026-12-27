@@ -3313,11 +3313,12 @@ def history_mutation_cases(add: AddCase) -> None:
             ),
         ],
     )
-    noted = ["d0000001", "d0000002", "d0000003"]
+    noted = ["d0000001", "d0000002", "d0000003", "d0000004"]
     add(
         "update_purpose",
         "datasets",
-        "one dataset without a note, one a person noted, and one not in the history",
+        "one dataset without a note, one a person noted, one whose note Galaxy does not show, "
+        "and one not in the history",
         {"history_id": "h0000new", "purpose": "Reads pass QC", "dataset_ids": noted},
         lambda: update_purpose_fn("h0000new", "Reads pass QC", noted),
         [
@@ -3326,6 +3327,18 @@ def history_mutation_cases(add: AddCase) -> None:
                 [
                     {"id": "d0000001", "annotation": None},
                     {"id": "d0000002", "annotation": "Rerun this one"},
+                    # The view of a dataset whose data the user may not read, whatever keys ask.
+                    {
+                        "accessible": False,
+                        "id": "d0000003",
+                        "name": "Restricted reads",
+                        "history_id": "h0000new",
+                        "hid": 3,
+                        "history_content_type": "dataset",
+                        "state": "ok",
+                        "deleted": False,
+                        "visible": True,
+                    },
                 ],
             ),
             route(

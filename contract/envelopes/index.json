@@ -1766,7 +1766,7 @@
     {
       "tool": "update_purpose",
       "case": "datasets",
-      "note": "one dataset without a note, one a person noted, and one not in the history",
+      "note": "one dataset without a note, one a person noted, one whose note Galaxy does not show, and one not in the history",
       "outcome": "success",
       "input": {
         "history_id": "h0000new",
@@ -1774,7 +1774,8 @@
         "dataset_ids": [
           "d0000001",
           "d0000002",
-          "d0000003"
+          "d0000003",
+          "d0000004"
         ]
       },
       "envelope": "update_purpose/datasets.json",

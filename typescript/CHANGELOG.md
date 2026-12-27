@@ -92,7 +92,8 @@ history did; a purpose that is not saved never fails the run or the creation. `r
 
 `update_purpose`, a new write operation on both servers, rewrites that note on a history or on
 datasets in it, such as to add what was found, and writes one where there is none. A note
-without the prefix is left as it is.
+without the prefix is left as it is, and so is one Galaxy does not show, as for a dataset whose data
+the user may not read.
 
 ### Uploads go to a history that takes them, and requests ignore a query on the Galaxy URL
 
