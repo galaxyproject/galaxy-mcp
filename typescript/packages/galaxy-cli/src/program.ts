@@ -61,9 +61,10 @@ export function buildProgram(deps: CliDeps = {}): Command {
   registerApi(program);
 
   for (const op of allOperations) {
-    // Galaxy can carry out a write even though Ctrl-C kept its answer from arriving.
+    // Galaxy can carry out a write even though Ctrl-C kept its answer from arriving. download_dataset
+    // writes only a file here, and Galaxy is only read.
     const cancelled =
-      op.readOnly === false
+      op.readOnly === false && op.name !== "download_dataset"
         ? "! Cancelled, but it may already have been carried out. Check before running it again."
         : "Cancelled.";
     const cmd = program.command(op.name).description(inCliNames(describeOperation(op), op.input));

@@ -222,6 +222,22 @@ describe("buildProgram", () => {
       expect(run.stderr).toBe("Cancelled; the result may be incomplete.");
     });
 
+    it("says only that it was cancelled for a download, which changes nothing in Galaxy", async () => {
+      const run = await runCli(["download_dataset", "1e1d0c0b0a090807"], (_conn, signal) =>
+        createGalaxyContext({
+          baseUrl: "https://g.example",
+          apiKey: "K",
+          signal,
+          fetchImpl: (async (req: Request) => {
+            process.emit("SIGINT");
+            throw req.signal.reason;
+          }) as unknown as typeof fetch,
+        }),
+      );
+      expect(run.exitCode).toBe(130);
+      expect(run.stderr).toBe("Cancelled.");
+    });
+
     it("says that Galaxy may already have carried out a write it ended", async () => {
       const run = await runCli(["create_history", "alpha"], (_conn, signal) =>
         createGalaxyContext({

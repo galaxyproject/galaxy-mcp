@@ -6,7 +6,7 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
-### `gxy`: Ctrl-C stops an operation at once, with 130
+### `gxy`: Ctrl-C stops an operation, with 130
 
 Ctrl-C during an operation now ends the request Galaxy has not answered yet, prints "Cancelled."
 and exits 130, as `gxy auth`, `doctor` and `api` already did. If the operation still succeeds without
@@ -16,7 +16,7 @@ result may be incomplete.", and it exits 130 too. For an operation that changes 
 may have been carried out and asks to check before running it again. Before, the first Ctrl-C did nothing until
 Galaxy answered, and an upload it stopped printed a stack trace and exited 70. In galaxy-ops, a
 context's `signal` now goes with every request to Galaxy and IWC, not only the pauses between them;
-`recommend_biocontainer`'s lookup on quay.io does not take it yet.
+`recommend_biocontainer`'s lookup on quay.io does not take it yet; a second Ctrl-C ends that.
 
 ### `gxy api` reads any Galaxy API path with your login
 
