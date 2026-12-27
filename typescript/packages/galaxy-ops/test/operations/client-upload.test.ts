@@ -83,6 +83,12 @@ describe("finish_file_upload", () => {
     expect(seen).toHaveLength(1);
   });
 
+  it("says to start again when Galaxy has more than the file's size", async () => {
+    const { ctx, seen } = galaxy(held("18", "12"));
+    await expect(finishFileUpload(finish, ctx)).rejects.toThrow("Galaxy has 18 bytes of a file of 12");
+    expect(seen).toHaveLength(1);
+  });
+
   it.each([
     {},
     { "upload-length": "12" },
