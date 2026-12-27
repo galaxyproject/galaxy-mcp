@@ -62,8 +62,8 @@ export const startFileUploadOp: Operation<typeof startInput, StartedUpload> = {
     "Galaxy's web page. Send the file to upload_url with tus 1.0.0: PATCH requests in order, each at most " +
     "chunk_bytes long, with the headers Tus-Resumable: 1.0.0, Content-Type: " +
     "application/offset+octet-stream and Upload-Offset: the number of bytes already sent. Follow no " +
-    "redirect. The address needs no API key, so do not share it. If a PATCH fails or gets no answer, do not " +
-    "send it again: Galaxy may have stored it, even when it answers 403. Send HEAD to upload_url with " +
+    "redirect. The address needs no API key, so do not share it. Each answer's Upload-Offset is what Galaxy " +
+    "has now; if it is not what you have sent, start again. If a PATCH fails or gets no answer, do not send it again: Galaxy may have stored it, even when it answers 403. Send HEAD to upload_url with " +
     "Tus-Resumable: 1.0.0 and go on from the Upload-Offset it answers with, or finish once that is the file's size.",
   input: startInput,
   run: async ({ fileName, size }, ctx) => {
