@@ -123,7 +123,8 @@ that is not in the history, or that the user cannot access, is shown as such.
 
 A card shows five rows, and Show more reveals rows it already holds before it fetches the next page.
 Show less hides rows again, and Collapse leaves only the header with the card's scope and count. Rows
-open into their details within the card, and Full screen appears where the host offers it. A card is a
+open into their details within the card, and Full screen appears where the host offers it. When the host does not open a link, the card shows
+its address. A card is a
 self-contained page with no external resources. It reads only through tool calls the host relays,
 so it never holds a Galaxy credential, and the server declares that it may call only its reads
 to open and page; hosts that honour `_meta.ui.visibility` enforce this. Hosts

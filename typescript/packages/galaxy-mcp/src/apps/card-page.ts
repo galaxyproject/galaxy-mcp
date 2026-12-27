@@ -168,16 +168,18 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   let opened = null; // index of the row whose detail is open
   let loading = false;
   let failure = null;
+  let unopened = null; // the address of a link the host did not open
   let origin = GALAXY;
 
   function post(message) {
     window.parent.postMessage(message, "*");
   }
 
-  function request(method, params) {
+  /** A request that "asks" is one the host may put to the user first, so it waits as long as they take. */
+  function request(method, params, asks = false) {
     const id = nextId++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const timer = asks ? undefined : setTimeout(() => {
         pending.delete(id);
         reject(new Error("The host did not answer."));
       }, 30000);
@@ -305,6 +307,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   }
 
   function show(result) {
+    unopened = null;
     try {
       view = read(follow(envelope(result)), kept);
       failure = null;
@@ -356,9 +359,14 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     }
   }
 
-  function openInGalaxy() {
-    // The host may ask the user first; when they say no there is nothing to undo.
-    request("ui/open-link", { url: view.link }).catch(() => {});
+  /** Asks the host to open the history's page. When it does not, the card shows the address. */
+  async function openInGalaxy() {
+    const link = view.link;
+    unopened = null;
+    render();
+    const answer = await request("ui/open-link", { url: link }, true).catch(() => ({ isError: true }));
+    if (answer?.isError && view?.link === link) unopened = link;
+    render();
   }
 
   async function toggleFullscreen() {
@@ -393,8 +401,10 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     // What is shown, and how much of it: kept when the card is collapsed.
     const status = el("p", { className: "status" },
       view ? [view.scope, counts()].filter(Boolean).join(" \\u00b7 ") : failure ? "Could not load" : "Waiting for Galaxy\\u2026");
-    if (collapsed) return root.replaceChildren(header, status);
-    root.replaceChildren(header, status, ...(opened === null ? list() : detail()).filter(Boolean));
+    const top = [header, status];
+    if (unopened) top.push(el("p", { className: "message" }, "The link was not opened. The address is " + unopened));
+    if (collapsed) return root.replaceChildren(...top);
+    root.replaceChildren(...top, ...(opened === null ? list() : detail()).filter(Boolean));
   }
 
   function list() {

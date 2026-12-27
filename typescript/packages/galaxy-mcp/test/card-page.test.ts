@@ -229,8 +229,21 @@ describe("the card page", () => {
     const card = runPage(cardPage(historyCard));
     await card.initialize();
     await card.open({ history_id: "h1" }, { contents: [], history_url: url }, null);
-    await card.click("Open in Galaxy");
+    const opening = card.click("Open in Galaxy");
     expect(card.sent.at(-1)).toMatchObject({ method: "ui/open-link", params: { url } });
+    await card.deliver({ id: card.sent.at(-1)!.id, result: {} });
+    await opening;
+
+    // A host refuses with an error or with isError; the user then has the address to copy.
+    for (const refusal of [{ error: { code: -32000, message: "no" } }, { result: { isError: true } }]) {
+      const refused = card.click("Open in Galaxy");
+      expect(card.root.text).not.toContain("The link was not opened");
+      await card.deliver({ id: card.sent.at(-1)!.id, ...refusal });
+      await refused;
+      expect(card.root.text).toContain(`The link was not opened. The address is ${url}`);
+    }
+    await card.open({ history_id: "h1" }, { contents: [], history_url: url }, null);
+    expect(card.root.text).not.toContain(url);
 
     const without = runPage(cardPage(historyCard));
     await without.deliver({ id: without.sent[0]!.id, result: { hostCapabilities: {} } });
