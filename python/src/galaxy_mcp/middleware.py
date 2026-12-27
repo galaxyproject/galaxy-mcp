@@ -254,8 +254,8 @@ class ToolVisibilityMiddleware(Middleware):
     ) -> Sequence[Tool]:
         tools = await call_next(context)
         hidden_tags = self._hidden_tags_for_session()
-        # Over HTTP upload_file's path would name a file on this server, not the caller's. A call
-        # still reaches the tool, whose own refusal says what to use instead.
+        # Over HTTP upload_file's path would name a file on this server, not the caller's. A
+        # tools/call still reaches the tool, whose own refusal says what to use instead.
         unlisted = set() if local_files_allowed() else {"upload_file"}
         return [
             tool

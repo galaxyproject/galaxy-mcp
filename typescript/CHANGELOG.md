@@ -9,7 +9,8 @@ entry covers all three; where something only affects one surface, it says which.
 ### galaxy-mcp no longer lists `upload_file` over HTTP
 
 Over HTTP it was always refused: its path names a file on the server, not the caller's. Use
-`start_file_upload` for such a file. `GALAXY_MCP_ALLOW_LOCAL_FILES=1` lists it again.
+`start_file_upload` for such a file. A call to `upload_file` is still refused with what to use
+instead. `GALAXY_MCP_ALLOW_LOCAL_FILES=1` lists it again.
 
 ### `start_file_upload` and `finish_file_upload`: a client's own file, straight to Galaxy
 
