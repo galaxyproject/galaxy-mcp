@@ -296,7 +296,7 @@ describe("the history card's Upload file button", () => {
   const at = (offset: number) => reply(200, { "Tus-Resumable": "1.0.0", "Upload-Offset": String(offset) });
 
   /** The card on a history of usegalaxy.eu, which answers the card's requests in turn. */
-  async function open(data: object, ...replies: (Response | Error)[]) {
+  async function open(data: object, ...replies: (Response | Error | Promise<Response>)[]) {
     const seen: { method: string; url: string; offset: string | undefined; body: unknown }[] = [];
     const card = runCard(cardPage(historyCard, { eu: "usegalaxy.eu" }, { eu: ROUTE }), async (url, init) => {
       const offset = (init.headers as Record<string, string>)["Upload-Offset"];
@@ -346,6 +346,58 @@ describe("the history card's Upload file button", () => {
     ]);
   });
 
+  // An upload service can keep a part and still answer with an error, as Galaxy's own does when it
+  // refuses what follows the last one.
+  it("adds a file whose last part Galaxy stored but answered 403", async () => {
+    const { card, seen, call } = await open(shown, reply(404), reply(204), reply(403), at(10));
+    await card.click("Upload file");
+    await card.pick(file);
+    await card.answer(toolResult({ upload_url: `${ROUTE}u1`, session_id: "u1", chunk_bytes: 6 }));
+    await vi.waitFor(() => expect(call().name).toBe("finish_file_upload"));
+    expect(seen.map((request) => request.method)).toEqual(["HEAD", "PATCH", "PATCH", "HEAD"]);
+  });
+
+  it("keeps on through any number of lost connections while more of the file arrives", async () => {
+    const { card, call } = await open(shown, reply(404), ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((offset) => [lost, at(offset)]), reply(204));
+    await card.click("Upload file");
+    await card.pick(file);
+    await card.answer(toolResult({ upload_url: `${ROUTE}u1`, session_id: "u1", chunk_bytes: 6 }));
+    await vi.waitFor(() => expect(call().name).toBe("finish_file_upload"));
+  });
+
+  it("stops an upload the user cancels, and offers no cancel once Galaxy has the file", async () => {
+    const { card, seen, call } = await open(shown, reply(404), reply(204), reply(204));
+    await card.click("Upload file");
+    await card.pick(file);
+    await card.click("Cancel upload");
+    await card.answer(toolResult({ upload_url: `${ROUTE}u1`, session_id: "u1", chunk_bytes: 6 }));
+    expect(card.root.text).toContain("counts.tsv was not uploaded. Cancelled.");
+    expect(seen).toHaveLength(2);
+    expect(card.button("Cancel upload")).toBeUndefined();
+    expect(call().name).toBe("start_file_upload");
+
+    const whole = await open(shown, reply(404), reply(204));
+    await whole.card.click("Upload file");
+    await whole.card.pick(file);
+    await whole.card.answer(toolResult({ upload_url: `${ROUTE}u1`, session_id: "u1", chunk_bytes: 100 }));
+    expect(whole.call().name).toBe("finish_file_upload");
+    expect(whole.card.button("Cancel upload")).toBeUndefined();
+  });
+
+  it("changes only the note's text as the file goes, and leaves the rest of the card in place", async () => {
+    let next!: (answer: Response) => void;
+    const { card } = await open(shown, reply(404), reply(204), new Promise<Response>((resolve) => (next = resolve)));
+    await card.click("Upload file");
+    await card.pick(file);
+    const [note] = card.root.all((n) => n.attributes["aria-live"] === "polite");
+    const cancel = card.button("Cancel upload");
+    expect(note!.text).toBe("Uploading counts.tsv\u2026");
+    await card.answer(toolResult({ upload_url: `${ROUTE}u1`, session_id: "u1", chunk_bytes: 6 }));
+    expect(note!.text).toBe("Uploading counts.tsv: 60%");
+    expect(card.button("Cancel upload")).toBe(cancel);
+    next(reply(204));
+  });
+
   it("sends the file to the history it was picked for, though the card has moved on", async () => {
     const { card, call } = await open(shown, reply(404), reply(204));
     await card.click("Upload file");
@@ -356,11 +408,11 @@ describe("the history card's Upload file button", () => {
   });
 
   it.each([
-    ["Galaxy refused the file (HTTP 413).", ["PATCH"], [reply(413)]],
+    ["Galaxy refused the file (HTTP 413).", ["PATCH", "HEAD"], [reply(413), at(0)]],
     ["Galaxy refused the file (HTTP 404).", ["PATCH", "HEAD"], [lost, reply(404)]],
-    ["Galaxy refused the file (HTTP 503).", ["PATCH", "HEAD", "HEAD"], [lost, lost, reply(503)]],
+    ["Galaxy refused the file (HTTP 503).", ["PATCH", ...Array(5).fill("HEAD")], [lost, lost, lost, lost, lost, reply(503)]],
     ["Galaxy did not say how much of the file it has.", ["PATCH", "HEAD"], [lost, reply(200, { "Tus-Resumable": "1.0.0" })]],
-    ["The connection to Galaxy was lost.", ["PATCH", "HEAD", "PATCH", "HEAD", "PATCH"], [lost, at(0), lost, at(0), lost]],
+    ["The connection to Galaxy was lost.", [...Array(5).fill(["PATCH", "HEAD"]).flat(), "PATCH"], [...Array(5).fill([lost, at(0)]).flat(), lost]],
   ])("says when the file did not arrive: %s", async (said, methods, replies) => {
     const { card, call, seen } = await open(shown, reply(404), ...replies);
     await card.click("Upload file");

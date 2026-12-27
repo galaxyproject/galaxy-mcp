@@ -21,6 +21,16 @@ describe("getHistoryHeading", () => {
     expect((await getHistoryHeading("h1", galaxy({ ...own, ...change }))).uploadable).toBe(false);
   });
 
+  it("still names the history when the user cannot be read, and takes no uploads", async () => {
+    const client = mockClient({
+      GET: (path) => {
+        if (path.startsWith("/api/users")) throw new TypeError("fetch failed");
+        return { data: own, response: { status: 200 } };
+      },
+    });
+    expect(await getHistoryHeading("h1", { client } as unknown as GalaxyContext)).toEqual({ name: "RNA-seq run", uploadable: false });
+  });
+
   it("has no name for a history without one, and fails as Galaxy does", async () => {
     expect(await getHistoryHeading("h1", galaxy({ ...own, name: "" }))).toEqual({ uploadable: true });
     await expect(getHistoryHeading("nope", galaxy(null))).rejects.toBeInstanceOf(GalaxyError);

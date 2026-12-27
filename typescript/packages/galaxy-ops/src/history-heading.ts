@@ -18,13 +18,14 @@ export interface HistoryHeading {
 export async function getHistoryHeading(historyId: string, ctx: GalaxyContext): Promise<HistoryHeading> {
   const [history, user] = await Promise.all([
     ctx.client.GET("/api/histories/{history_id}", { params: { path: { history_id: historyId } } }),
-    ctx.client.GET("/api/users/{user_id}", { params: { path: { user_id: "current" } } }),
+    // Without it the history still has its name.
+    ctx.client.GET("/api/users/{user_id}", { params: { path: { user_id: "current" } } }).catch(() => undefined),
   ]);
   if (history.error || !history.data) throw httpError(history.response, history.error);
   const { name, user_id, deleted, purged, archived } = history.data as Record<string, unknown>;
-  const me = (user.data as { id?: string } | undefined)?.id;
+  const me = (user?.data as { id?: string } | undefined)?.id;
   return {
     ...(typeof name === "string" && name !== "" && { name }),
-    uploadable: user_id === me && !deleted && !purged && !archived,
+    uploadable: me !== undefined && user_id === me && !deleted && !purged && !archived,
   };
 }

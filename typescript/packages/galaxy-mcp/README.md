@@ -138,6 +138,9 @@ straight to Galaxy. It needs:
   tus headers. [tusd](https://github.com/tus/tusd) in front of Galaxy does with its default CORS
   settings; Galaxy's built-in upload route does not.
 
+After a lost connection the upload goes on from the bytes Galaxy has, and gives up once about a minute
+passes with nothing new arriving. Cancel upload stops it.
+
 ## Hiding tools
 
 A deployment can hide tools, with the same variables as the Python server. A hidden tool is not

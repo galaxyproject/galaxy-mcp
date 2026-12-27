@@ -134,6 +134,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     body { padding: 4px; }
     .card { padding: 12px; border-radius: 14px; }
     header { flex-wrap: wrap; gap: 8px; }
+    .header-actions { flex: initial; flex-wrap: wrap; gap: 6px; }
     .row { align-items: flex-start; }
     .side span { white-space: nowrap; }
   }
@@ -174,16 +175,22 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   const reached = new Set(); // the upload routes this frame can use
   let target = null; // { route, server, history, name }: where a file picked now would go
   let uploading = false;
-  let uploadNote = null; // { text, failed } about the last upload
+  let sending = null; // the AbortController of an upload that can still be cancelled
+  // About the last upload. One node, whose text alone changes: a screen reader then reads it, and a
+  // step of an upload does not rebuild the card under the user's keyboard.
+  let noted = false;
+  const note = document.createElement("p");
+  note.setAttribute("aria-live", "polite");
 
   function post(message) {
     window.parent.postMessage(message, "*");
   }
 
-  function request(method, params) {
+  /** A request that "asks" is one the host may put to the user first, so it waits as long as they take. */
+  function request(method, params, asks = false) {
     const id = nextId++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const timer = asks ? undefined : setTimeout(() => {
         pending.delete(id);
         reject(new Error("The host did not answer."));
       }, 30000);
@@ -404,54 +411,75 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     picker.click();
   }
 
+  function say(text, failed = false) {
+    noted = true;
+    note.className = failed ? "error" : "message";
+    note.replaceChildren(text);
+  }
+
   /** Sends the file from this frame straight to Galaxy. The server opens the upload and adds the dataset. */
   async function upload(file, to) {
     const call = async (name, args) =>
-      envelope(await request("tools/call", { name, arguments: { ...args, ...(to.server && { server: to.server }) } })).data;
-    const say = (text, failed = false) => { uploadNote = { text, failed }; render(); };
+      envelope(await request("tools/call", { name, arguments: { ...args, ...(to.server && { server: to.server }) } }, true)).data;
+    const refused = (answer) =>
+      new Error(answer ? "Galaxy refused the file (HTTP " + answer.status + ")." : "The connection to Galaxy was lost. Upload the file again.");
+    const passing = (answer) => !answer || answer.status >= 500 || answer.status === 409 || answer.status === 423;
+    const { signal } = sending = new AbortController();
     let sentAll = false;
     uploading = true;
     say("Uploading " + file.name + "\u2026");
+    render();
     try {
       const opened = await call("start_file_upload", { file_name: file.name, size: file.size });
-      const tus = (method, headers, body) =>
-        fetch(opened.upload_url, { method, headers: { "Tus-Resumable": "1.0.0", ...headers }, body, credentials: "omit", redirect: "error" }).catch(() => null);
+      const tus = async (method, headers, body) => {
+        const answer = await fetch(opened.upload_url, { method, headers: { "Tus-Resumable": "1.0.0", ...headers }, body, credentials: "omit", redirect: "error", signal }).catch(() => null);
+        if (signal.aborted) throw new Error("Cancelled.");
+        return answer;
+      };
       let sent = 0;
       let retries = 0;
       while (sent < file.size) {
         say("Uploading " + file.name + ": " + Math.floor((sent / file.size) * 100) + "%");
-        let answer = await tus("PATCH", { "Upload-Offset": String(sent), "Content-Type": "application/offset+octet-stream" }, file.slice(sent, sent + opened.chunk_bytes));
+        const answer = await tus("PATCH", { "Upload-Offset": String(sent), "Content-Type": "application/offset+octet-stream" }, file.slice(sent, sent + opened.chunk_bytes));
         if (answer?.ok) {
           sent += opened.chunk_bytes;
           retries = 0;
           continue;
         }
-        // Ask Galaxy how many bytes it has, and go on from there.
-        do {
-          const passing = !answer || answer.status >= 500 || answer.status === 409 || answer.status === 423;
-          if (!passing || retries === 2) {
-            throw new Error(answer ? "Galaxy refused the file (HTTP " + answer.status + ")." : "The connection to Galaxy was lost. Upload the file again.");
+        // Galaxy can keep a part and still answer with an error, so ask how much it has and go on from there.
+        let last = answer;
+        let held = null;
+        while (held === null) {
+          if (passing(last)) {
+            if (retries === 5) throw refused(last);
+            const wait = Math.min(2 ** ++retries, 20) * 1000;
+            await new Promise((resolve) => { setTimeout(resolve, wait); signal.addEventListener("abort", resolve); });
           }
-          await new Promise((resolve) => setTimeout(resolve, ++retries * 2000));
-          answer = await tus("HEAD");
-        } while (!answer?.ok);
-        const has = answer.headers.get("Upload-Offset");
-        if (!/^[0-9]+$/.test(has ?? "")) throw new Error("Galaxy did not say how much of the file it has. Upload the file again.");
-        sent = Number(has);
+          last = await tus("HEAD");
+          if (last?.ok) held = last.headers.get("Upload-Offset") ?? "";
+          else if (!passing(last)) throw refused(last);
+        }
+        if (!/^[0-9]+$/.test(held)) throw new Error("Galaxy did not say how much of the file it has. Upload the file again.");
+        if (Number(held) > sent) retries = 0;
+        else if (!passing(answer)) throw refused(answer);
+        sent = Number(held);
       }
       sentAll = true;
+      sending = null; // too late to cancel
+      render();
       const added = await call("finish_file_upload", { history_id: to.history, session_id: opened.session_id, file_name: file.name });
       // Its number, since the card's order may leave it out of sight.
       const number = added.outputs?.[0]?.hid;
       say("Added " + (number ? number + ": " : "") + file.name + " to " + to.name + ".");
       await reopen();
     } catch (error) {
-      // A host that asks the user first can answer after the card stopped waiting.
+      // Galaxy can add the file and the answer still be lost on its way here.
       say(sentAll
         ? "Galaxy may still add " + file.name + ". Look in the history before you upload it again. " + error.message
         : file.name + " was not uploaded. " + error.message, true);
     } finally {
       uploading = false;
+      sending = null;
       render();
     }
   }
@@ -479,6 +507,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
         target && canCallTools && reached.has(target.route)
           ? el("button", { type: "button", className: "link", disabled: uploading, onclick: pickFile }, "Upload file")
           : null,
+        sending ? el("button", { type: "button", className: "link", onclick: () => sending?.abort() }, "Cancel upload") : null,
         displayModes.includes("fullscreen")
           ? el("button", { type: "button", className: "link", onclick: toggleFullscreen }, displayMode === "fullscreen" ? "Exit full screen" : "Full screen")
           : null,
@@ -489,7 +518,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     const status = el("p", { className: "status" },
       view ? [view.scope, counts()].filter(Boolean).join(" \\u00b7 ") : failure ? "Could not load" : "Waiting for Galaxy\\u2026");
     const top = [header, status];
-    if (uploadNote) top.push(el("p", { className: uploadNote.failed ? "error" : "message", aria: { live: "polite" } }, uploadNote.text));
+    if (noted) top.push(note);
     if (collapsed) return root.replaceChildren(...top);
     root.replaceChildren(...top, ...(opened === null ? list() : detail()).filter(Boolean));
   }
