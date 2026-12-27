@@ -62,7 +62,9 @@ export const startFileUploadOp: Operation<typeof startInput, StartedUpload> = {
     "Galaxy's web page. Send the file to upload_url with tus 1.0.0: PATCH requests in order, each at most " +
     "chunk_bytes long, with the headers Tus-Resumable: 1.0.0, Content-Type: " +
     "application/offset+octet-stream and Upload-Offset: the number of bytes already sent. Follow no " +
-    "redirect. The address needs no API key, so do not share it.",
+    "redirect. The address needs no API key, so do not share it. If a PATCH fails or gets no answer, do not " +
+    "send it again: Galaxy may have stored it, even when it answers 403. Send HEAD to upload_url with " +
+    "Tus-Resumable: 1.0.0 and go on from the Upload-Offset it answers with, or finish once that is the file's size.",
   input: startInput,
   run: async ({ fileName, size }, ctx) => {
     const { origin, prefix } = uploadRouteOf(ctx.baseUrl!);
@@ -114,12 +116,19 @@ export const finishFileUploadOp: Operation<typeof finishInput, UploadResult> = {
       "HEAD",
       `${uploadRouteOf(ctx.baseUrl!).prefix}${sessionId}`,
       {},
-      "Galaxy does not have this upload, or it expired. Start again with start_file_upload.",
+      "Galaxy does not have this upload: it expired, or its file was already added. Check the history before " +
+        "you start again with start_file_upload.",
     );
     const [received, size] = [answer.get("upload-offset"), answer.get("upload-length")];
     if (![received, size].every((value) => /^[0-9]+$/.test(value ?? ""))) {
       throw new GalaxyConnectionError(
         "Galaxy did not say how many bytes of the upload it has, so nothing was added. Try finish_file_upload again.",
+      );
+    }
+    if (Number(received) > Number(size)) {
+      throw new GalaxyValidationError(
+        `The upload cannot be used: Galaxy has ${received} bytes of a file of ${size}, so a part was sent twice ` +
+          "or the size was wrong. Start again with start_file_upload.",
       );
     }
     if (received !== size) {

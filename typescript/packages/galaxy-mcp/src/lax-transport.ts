@@ -308,6 +308,13 @@ export function refuseDroppedKeys(
   return readCall(message, shapes).refusal;
 }
 
+/** A tools/list answer without the named tools; any other message as it was. */
+function withoutTools(message: JSONRPCMessage, unlisted: readonly string[]): JSONRPCMessage {
+  if (unlisted.length === 0 || !("result" in message) || !Array.isArray(message.result.tools)) return message;
+  const tools = (message.result.tools as { name: string }[]).filter(({ name }) => !unlisted.includes(name));
+  return { ...message, result: { ...message.result, tools } };
+}
+
 /**
  * A transport that decodes a tool call's arguments on the way in, and is otherwise the
  * transport it was given.
@@ -324,8 +331,12 @@ export function refuseDroppedKeys(
  * would drop on the way in (see keysTheSdkDrops). That refusal has to be written here for the
  * same reason the decoding does -- this is the last point at which the argument still exists.
  *
- * What it does not touch: the message stream in either direction beyond that one field and that
- * one refusal, the order of anything, or the inner transport's lifecycle. `start`, `send` and
+ * On the way out it leaves the `unlisted` tools out of a tools/list answer. They stay registered,
+ * so a call to one reaches its own refusal. The SDK lists every enabled tool and answers a call to
+ * a disabled one itself, so it cannot tell the two apart.
+ *
+ * What it does not touch: the message stream in either direction beyond that one field, that one
+ * refusal and that list, the order of anything, or the inner transport's lifecycle. `start`, `send` and
  * `close` are the inner transport's, and `sessionId` is read from it live rather than copied,
  * because an HTTP transport assigns one during initialize.
  */
@@ -339,6 +350,7 @@ export class LaxArgumentsTransport implements Transport {
   constructor(
     private readonly inner: Transport,
     private readonly shapes: Map<string, ZodRawShape>,
+    private readonly unlisted: readonly string[] = [],
   ) {}
 
   /**
@@ -382,7 +394,7 @@ export class LaxArgumentsTransport implements Transport {
   }
 
   send(message: JSONRPCMessage, options?: TransportSendOptions): Promise<void> {
-    return this.inner.send(message, options);
+    return this.inner.send(withoutTools(message, this.unlisted), options);
   }
 
   close(): Promise<void> {

@@ -288,6 +288,7 @@ const EXIT_CODES: Record<string, number> = {
   "extract_workflow_from_history/hid_is_not_a_collection": 64,
   "extract_workflow_from_history/nothing_named": 64,
   "finish_file_upload/incomplete": 64,
+  "finish_file_upload/more_than_the_size": 64,
   "finish_file_upload/session_id_with_a_path": 64,
   "finish_file_upload/session_id_with_a_query": 64,
   "get_history_contents/limit_below_one": 64,

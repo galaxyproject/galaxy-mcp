@@ -259,9 +259,14 @@ def test_upload_file_refused_over_a_real_http_request(monkeypatch):
     body = response.json()
     assert body["result"]["isError"] is True
     refusal = body["result"]["content"][0]["text"]
-    assert "disabled over HTTP" in refusal
-    assert "start_file_upload" in refusal
-    assert "upload_file_from_url" in refusal
+    # The TypeScript server's local-files.test.ts holds it to the same sentence.
+    assert refusal == (
+        "Error calling tool 'upload_file': upload_file is disabled over HTTP transports, because "
+        "the path would refer to the MCP server's filesystem rather than yours. Use "
+        "start_file_upload to send a file from your machine, or upload_file_from_url for data the "
+        "Galaxy server can fetch itself. Operators of a trusted single-user deployment can "
+        "re-enable it with GALAXY_MCP_ALLOW_LOCAL_FILES=1."
+    )
     names = {tool["name"] for tool in listed["result"]["tools"]}
     assert "upload_file" not in names
     assert "start_file_upload" in names

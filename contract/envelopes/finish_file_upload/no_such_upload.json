@@ -5,10 +5,10 @@
     "content": [
       {
         "type": "text",
-        "text": "Error calling tool 'finish_file_upload': Galaxy does not have this upload, or it expired. Start again with start_file_upload."
+        "text": "Error calling tool 'finish_file_upload': Galaxy does not have this upload: it expired, or its file was already added. Check the history before you start again with start_file_upload."
       }
     ],
     "isError": true
   },
-  "sentence": "Galaxy does not have this upload, or it expired. Start again with start_file_upload."
+  "sentence": "Galaxy does not have this upload: it expired, or its file was already added. Check the history before you start again with start_file_upload."
 }
