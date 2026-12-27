@@ -113,12 +113,16 @@ describe("get_dataset_details", () => {
       previewOf(await getDatasetDetails({ datasetId: "d1" }, ctxWith(datasetClient({ id: "d1", state: "ok", ...record }, { item_data }))))!;
     const full = "a".repeat(30_000);
     expect(await of(full)).toMatchObject({ lines: full, preview_lines: 1, truncated: false });
-    expect(await of(`${full}a`)).toMatchObject({ lines: full, preview_lines: 1, truncated: true });
+    expect(await of(`${full}a`)).toMatchObject({ lines: full, preview_lines: 1, truncated: true, last_line_cut: true });
+    // A final newline past the limit is not a cut.
+    expect(await of(`${full}\n`)).toEqual({ lines: full, preview_lines: 1, truncated: false, content_truncated_by_galaxy: false });
     // A table of thousands of columns has a record past the output budget by itself.
     const wide = { metadata_column_types: Array(8_000).fill("float") };
     expect((await of(`${full}a`, wide)).lines).toBe(full);
     // Back to a line end where that keeps half, and into the longer line where it does not.
-    expect((await of(`${"a".repeat(15_000)}\n${full}`)).lines).toBe("a".repeat(15_000));
+    const whole = await of(`${"a".repeat(15_000)}\n${full}`);
+    expect(whole.lines).toBe("a".repeat(15_000));
+    expect(whole).not.toHaveProperty("last_line_cut");
     expect((await of(`${"a".repeat(14_999)}\n${full}`)).lines).toBe(`${"a".repeat(14_999)}\n${"a".repeat(15_000)}`);
     // The limit falls inside a two-byte character, which is left out.
     expect((await of(`a${"\u00e9".repeat(20_000)}`)).lines).toBe(`a${"\u00e9".repeat(14_999)}`);

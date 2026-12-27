@@ -4113,8 +4113,9 @@ def get_dataset_details(
         - lines: those lines, or None when Galaxy has no text preview for the
           datatype (it previews text datatypes only)
         - preview_lines: how many lines that came to
-        - truncated: our slice dropped some of the text Galaxy sent. At 30,000 bytes the
-          last line may itself be cut, and asking for more lines returns no more
+        - truncated: our slice dropped some of the text Galaxy sent. Once 30,000 bytes
+          are the limit, asking for more lines returns no more
+        - last_line_cut: true, and given only, when the last line is itself incomplete
         - content_truncated_by_galaxy: Galaxy's own truncated flag, verbatim. Galaxy
           sets it from the stored byte size while reading up to 1,000,000 decoded
           characters, and those two disagree in both directions: compressed text can
@@ -4167,7 +4168,8 @@ def get_dataset_details(
                     lines = content_str.split("\n")
                     asked = "\n".join(lines[:preview_lines])
                     preview = _preview_start(asked)
-                    cut = preview != asked
+                    # Leaving out only the final newline cuts nothing.
+                    cut = preview not in (asked, asked.removesuffix("\n"))
                     # A last line's own newline leaves an empty string after the split,
                     # which is not a line.
                     total = len(lines) - (lines[-1] == "")
@@ -4183,6 +4185,8 @@ def get_dataset_details(
                         "truncated": cut or total > preview_lines,
                         "content_truncated_by_galaxy": cut_by_galaxy,
                     }
+                    if cut and asked[len(preview)] != "\n":
+                        result_data["preview"]["last_line_cut"] = True
 
             except Exception as preview_error:
                 logger.warning(f"Could not get preview for dataset {dataset_id}: {preview_error}")

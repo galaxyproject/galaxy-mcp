@@ -221,6 +221,30 @@ class TestDatasetOperations:
         assert preview["truncated"] is False
         assert preview["lines"] == "a\nb\n"
 
+    @pytest.mark.parametrize(
+        ("text", "lines", "truncated", "last_line_cut"),
+        [
+            ("a" * 30_000, "a" * 30_000, False, False),
+            ("a" * 30_000 + "\n", "a" * 30_000, False, False),
+            ("a" * 30_001, "a" * 30_000, True, True),
+            # Back to a line end where that keeps half, into the longer line where it does not.
+            ("a" * 15_000 + "\n" + "b" * 30_000, "a" * 15_000, True, False),
+            ("a" * 14_999 + "\n" + "b" * 30_000, "a" * 14_999 + "\n" + "b" * 15_000, True, True),
+            # The limit falls inside a two-byte character, which is left out.
+            ("a" + "\u00e9" * 20_000, "a" + "\u00e9" * 14_999, True, True),
+        ],
+    )
+    def test_get_dataset_details_preview_holds_30000_bytes(
+        self, mock_galaxy_instance, text, lines, truncated, last_line_cut
+    ):
+        """Cut at the same byte as the TypeScript op, whose tests have the same rows."""
+        mock_galaxy_instance.datasets.show_dataset.return_value = {"id": "d1", "state": "ok"}
+        _serves_text(mock_galaxy_instance, text)
+        with patch.dict(galaxy_state, {"connected": True, "gi": mock_galaxy_instance}):
+            preview = get_dataset_details_fn("d1", include_preview=True).data["preview"]
+        assert (preview["lines"], preview["truncated"]) == (lines, truncated)
+        assert preview.get("last_line_cut", False) is last_line_cut
+
     def test_get_dataset_details_preview_failure_is_not_fatal(self, mock_galaxy_instance):
         """A preview that cannot be fetched still leaves the metadata usable."""
         mock_galaxy_instance.datasets.show_dataset.return_value = {

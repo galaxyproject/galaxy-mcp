@@ -23,10 +23,12 @@ export interface DatasetPreview {
   /** How many lines that came to. */
   preview_lines?: number;
   /**
-   * Our slice, by lines or at PREVIEW_BYTES, dropped some of the text Galaxy sent. At
-   * PREVIEW_BYTES the last line may itself be cut, and asking for more lines returns no more.
+   * Our slice, by lines or at PREVIEW_BYTES, dropped some of the text Galaxy sent. Once
+   * PREVIEW_BYTES is the limit, asking for more lines returns no more.
    */
   truncated?: boolean;
+  /** The last line is itself incomplete. Given only when it is. */
+  last_line_cut?: true;
   /**
    * Galaxy's own `truncated` flag, verbatim. Galaxy sets it from the stored byte size while
    * reading up to 1,000,000 decoded characters, and those two disagree in both directions:
@@ -178,12 +180,14 @@ async function previewFor(
     const total = all.at(-1) === "" ? all.length - 1 : all.length;
     const asked = all.slice(0, previewLines).join("\n");
     const lines = previewStart(asked);
-    const cut = lines !== asked;
+    // Leaving out only the final newline cuts nothing.
+    const cut = lines !== asked && `${lines}\n` !== asked;
     return {
       lines,
       preview_lines: cut ? lines.split("\n").length : Math.min(previewLines, total),
       truncated: cut || total > previewLines,
       content_truncated_by_galaxy: cutByGalaxy,
+      ...(cut && asked[lines.length] !== "\n" && { last_line_cut: true as const }),
     };
   } catch (e) {
     return { lines: null, error: `Preview unavailable: ${e instanceof Error ? e.message : String(e)}` };
@@ -247,8 +251,9 @@ export const getDatasetDetailsOp: Operation<typeof input, DatasetDetailsResult> 
     "dataset, never the dataset itself -- sliced to previewLines lines, or to " +
     "30,000 bytes when those are longer, and only for a dataset in the 'ok' state. " +
     "preview.lines is null for a datatype Galaxy has no text preview for; " +
-    "preview.truncated means that slice cut the text Galaxy sent (at 30,000 bytes the last " +
-    "line may itself be cut, and asking for more lines returns no more); and " +
+    "preview.truncated means that slice cut the text Galaxy sent (once 30,000 bytes are the " +
+    "limit, asking for more lines returns no more); preview.last_line_cut is given, and true, only when " +
+    "the last line is itself incomplete; and " +
     "preview.content_truncated_by_galaxy is Galaxy's own flag, set from the stored byte size " +
     "while the read counts decoded characters -- read it as what Galaxy said, not as a " +
     "statement about how much of the dataset this is.",

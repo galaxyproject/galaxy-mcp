@@ -8,8 +8,9 @@ entry covers all three; where something only affects one surface, it says which.
 
 ### A `get_dataset_details` preview holds at most 30,000 bytes
 
-Lines have no maximum length, and one-line JSON or FASTA used to answer with up to 1 MB. At that size
-the last line may itself be cut, and `preview.truncated` is true. The Python server cuts the text at
+Lines have no maximum length, and one-line JSON or FASTA used to answer with up to 1 MB. Past that size
+`preview.truncated` is true, and `preview.last_line_cut` is there when the last line is itself
+incomplete. It also ends a preview of many short lines, so a large `previewLines` can return fewer. The Python server cuts the text at
 the same byte.
 
 ### `get_dataset_details` no longer counts a final newline as a line
