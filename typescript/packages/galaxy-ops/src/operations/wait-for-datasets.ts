@@ -55,7 +55,7 @@ function message({ datasets, missing, done }: DatasetsWait): string {
   if (processing) {
     return (
       `${processing} of ${asked} datasets are still processing.${absent} ` +
-      "Call wait_for_datasets again to keep waiting."
+      "Call wait_for_datasets again, with the ids in data.datasets as dataset_ids, to keep waiting."
     );
   }
   if (!done) {
@@ -132,9 +132,10 @@ export const waitForDatasetsOp: Operation<typeof input, DatasetsWait> = {
   domain: "datasets",
   summary:
     "Wait for uploads or job outputs in a history to finish, then report their states. Use it " +
-    "after an upload or run_tool, instead of asking the user to watch. Call it again while done is " +
-    "false. It does not tell whether a workflow finished: later steps may not have created their " +
-    "datasets yet.",
+    "after an upload or run_tool, instead of asking the user to watch. Call it again as its " +
+    "message says while done is false. It does not tell whether a workflow finished: later steps may not " +
+    "have created their datasets yet. Nor does it wait for a collection whose datasets the job has not " +
+    "created yet: read that job with get_job_details.",
   input,
   run,
   project: (out) => ({ message: message(out) }),

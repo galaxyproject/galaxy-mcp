@@ -3654,7 +3654,8 @@ def _wait_message(asked: int, processing: int, ready: int, missing: int, more: b
     if processing:
         return (
             f"{processing} of {asked} datasets are still processing.{absent} "
-            "Call wait_for_datasets again to keep waiting."
+            "Call wait_for_datasets again, with the ids in data.datasets as dataset_ids, to keep "
+            "waiting."
         )
     if more:
         return (
@@ -3677,9 +3678,10 @@ async def wait_for_datasets(
     """
     Wait for uploads or job outputs in a history to finish, then report their states.
 
-    Use it after an upload or run_tool, instead of asking the user to watch. Call it again
-    while data.done is false. It does not tell whether a workflow finished: later steps may
-    not have created their datasets yet.
+    Use it after an upload or run_tool, instead of asking the user to watch. Call it again as
+    its message says while data.done is false. It does not tell whether a workflow finished:
+    later steps may not have created their datasets yet. Nor does it wait for a collection
+    whose datasets the job has not created yet: read that job with get_job_details.
 
     Args:
         history_id: Encoded id of the history that holds the datasets

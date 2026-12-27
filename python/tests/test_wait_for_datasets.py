@@ -85,7 +85,8 @@ def test_says_to_call_again_when_time_runs_out(monkeypatch):
     assert result.data["missing"] == [B]
     assert result.message == (
         "1 of 2 datasets are still processing. Deleted or not in this history: 1. "
-        "Call wait_for_datasets again to keep waiting."
+        "Call wait_for_datasets again, with the ids in data.datasets as dataset_ids, to keep "
+        "waiting."
     )
     assert len(responses.calls) == 1
 
