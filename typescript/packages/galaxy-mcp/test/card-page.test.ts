@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { cardPage, type CardSpec } from "../src/apps/card-page";
 import { datasetsCard, historiesCard, historyCard } from "../src/apps/cards";
 import { runCard as runPage, toolResult } from "./card-host";
@@ -260,12 +260,41 @@ describe("the card page", () => {
       expect(card.root.text).toContain(shown);
     }
 
-    // A host that will not open the link says so on the card.
-    const declined = card.click("Manage connections");
-    await card.deliver({ id: card.sent.at(-1)!.id, result: { structuredContent: { url: "https://example.org/connections/abc" } } });
-    await card.deliver({ id: card.sent.at(-1)!.id, result: { isError: true } });
-    await declined;
-    expect(card.root.text).toContain("The host did not open the link.");
+    // A host refuses to open the link with an error or with isError; the user then has the address.
+    for (const refusal of [{ error: { code: -32000, message: "no" } }, { result: { isError: true } }]) {
+      const declined = card.click("Manage connections");
+      expect(card.root.text).not.toContain("The link was not opened");
+      await card.deliver({ id: card.sent.at(-1)!.id, result: { structuredContent: { url: "https://example.org/connections/abc" } } });
+      await card.deliver({ id: card.sent.at(-1)!.id, ...refusal });
+      await declined;
+      expect(card.root.text).toContain("The link was not opened. The address is https://example.org/connections/abc");
+    }
+    await card.open({}, things(1, 5), null);
+    expect(card.root.text).not.toContain("The link was not opened");
+  });
+
+  it("waits for the embedder's link as long as the user takes to allow it", async () => {
+    vi.useFakeTimers();
+    try {
+      const card = runPage(cardPage(spec, undefined, { label: "Manage connections", tool: "get_management_link" }));
+      const deliver = async (data: Record<string, unknown>) => {
+        const delivered = card.deliver(data);
+        await vi.advanceTimersByTimeAsync(0);
+        await delivered;
+      };
+      await deliver({ id: card.sent[0]!.id, result: { hostCapabilities: { serverTools: {}, openLinks: {} } } });
+      const opening = card.click("Manage connections");
+      await vi.advanceTimersByTimeAsync(120_000);
+      await deliver({ id: card.sent.at(-1)!.id, result: { structuredContent: { url: "https://example.org/a" } } });
+      expect(card.sent.at(-1)!.method).toBe("ui/open-link");
+      await vi.advanceTimersByTimeAsync(120_000);
+      await deliver({ id: card.sent.at(-1)!.id, result: {} });
+      await vi.advanceTimersByTimeAsync(0);
+      await opening;
+      expect(card.root.text).not.toMatch(/did not answer|not opened/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps an embedder's label or a Galaxy's name with markup in it from ending the page's script", async () => {

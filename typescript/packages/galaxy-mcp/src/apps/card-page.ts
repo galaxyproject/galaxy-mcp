@@ -9,7 +9,7 @@
  *
  * Protocol: https://github.com/modelcontextprotocol/ext-apps (`ui/initialize`,
  * `ui/notifications/tool-input` and `tool-result`, `tools/call`, `ui/request-display-mode`,
- * `ui/resource-teardown`, `ui/notifications/size-changed`).
+ * `ui/open-link`, `ui/resource-teardown`, `ui/notifications/size-changed`).
  */
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
@@ -189,10 +189,11 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     window.parent.postMessage(message, "*");
   }
 
-  function request(method, params) {
+  /** A request that "asks" is one the host may put to the user first, so it waits as long as they take. */
+  function request(method, params, asks = false) {
     const id = nextId++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const timer = asks ? undefined : setTimeout(() => {
         pending.delete(id);
         reject(new Error("The host did not answer."));
       }, 30000);
@@ -320,6 +321,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   }
 
   function show(result) {
+    linkFailure = null;
     try {
       view = read(follow(envelope(result)), kept);
       failure = null;
@@ -377,13 +379,13 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     linkFailure = null;
     render();
     try {
-      const result = await request("tools/call", { name: LINK.tool, arguments: {} });
+      const result = await request("tools/call", { name: LINK.tool, arguments: {} }, true);
       if (result?.isError) throw new Error(result.content?.[0]?.text || "The link could not be made.");
       if (!URL.canParse(result?.structuredContent?.url)) throw new Error("The tool did not answer with a link.");
       const url = new URL(result.structuredContent.url);
       if (url.protocol !== "https:") throw new Error("The link is not an https address.");
-      const answer = await request("ui/open-link", { url: url.href });
-      if (answer?.isError) throw new Error("The host did not open the link.");
+      const answer = await request("ui/open-link", { url: url.href }, true).catch(() => ({ isError: true }));
+      if (answer?.isError) throw new Error("The link was not opened. The address is " + url.href);
     } catch (error) {
       linkFailure = error.message;
     } finally {

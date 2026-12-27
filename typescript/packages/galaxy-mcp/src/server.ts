@@ -209,8 +209,8 @@ const cardCalls = (card: CardSpec): string[] =>
 
 /**
  * With the cards on, a card's frame can call this server's tools. A card only calls the reads its
- * own definition names, so every other tool is kept to the model: a fault in a card's page can
- * then reach nothing that writes. The list is read off the cards that are shown, so a hidden card
+ * own definition names, so every other tool here is kept to the model: a fault in a card's page can
+ * then reach nothing that writes, unless the embedder's own cardLink tool does. The list is read off the cards that are shown, so a hidden card
  * leaves its reads to the model too.
  */
 const cardCallable = (hidden: Set<string>): Set<string> =>

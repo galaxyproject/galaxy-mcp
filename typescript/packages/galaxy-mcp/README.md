@@ -134,14 +134,15 @@ example one that opens its account page:
 
 ```ts
 const server = buildServer(ctx, { apps: true, cardLink: { label: "Manage connections", tool: "get_management_link" } });
-server.registerTool("get_management_link", { description: "…" }, async () => ({
+server.registerTool("get_management_link", { description: "…", annotations: { readOnlyHint: true } }, async () => ({
   content: [{ type: "text", text: url }],
   structuredContent: { url },
 }));
 ```
 
 The card calls that tool with no arguments and asks the host to open the `url` it answers with,
-which must be https. The button shows only where the host relays tool calls and opens links. Besides
+which must be https. The button shows only where the host relays tool calls and opens links. When the host does not open
+the link, the card shows its address. Besides
 the reads they page through, the cards may then call this tool. Registered as above, the model can
 call it too; to keep it to the cards, give it `_meta: { ui: { visibility: ["app"] } }`.
 
