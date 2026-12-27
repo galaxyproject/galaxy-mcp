@@ -190,6 +190,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   let reading = 0; // counts content reads, so a reply for a row the user has left is dropped
   let loading = false;
   let failure = null;
+  let unopened = null; // the address of a link the host did not open
   let origin = GALAXY;
   let galaxyAddress = ADDRESS;
 
@@ -197,10 +198,11 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     window.parent.postMessage(message, "*");
   }
 
-  function request(method, params) {
+  /** A request that "asks" is one the host may put to the user first, so it waits as long as they take. */
+  function request(method, params, asks = false) {
     const id = nextId++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const timer = asks ? undefined : setTimeout(() => {
         pending.delete(id);
         reject(new Error("The host did not answer."));
       }, 30000);
@@ -352,6 +354,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
 
   function closeRow() {
     opened = null;
+    unopened = null;
     content = null;
     reading++;
   }
@@ -513,8 +516,9 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       assistantNote(),
       el("div", { className: "actions" },
         el("button", { type: "button", className: "link", onclick: () => { closeRow(); render(); } }, "Back"),
-        page ? el("button", { type: "button", className: "link", onclick: () => openLink(page) }, "Open in Galaxy") : null,
+        page ? el("button", { type: "button", className: "link", onclick: () => { openLink(page); } }, "Open in Galaxy") : null,
       ),
+      unopened ? el("p", { className: "message" }, "The link was not opened. The address is " + unopened) : null,
       el("b", { className: "opened" }, numbered(row), row.name),
       el("dl", {}, ...row.detail.filter(([, value]) => value !== "" && value !== undefined && value !== null).flatMap(([label, value]) => [el("dt", {}, label), el("dd", {}, String(value))])),
       // Pointing only to a link the card shows.
@@ -523,9 +527,15 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     ];
   }
 
-  function openLink(url) {
-    // The host may ask the user first; when they say no there is nothing to undo.
-    request("ui/open-link", { url }).catch(() => {});
+  /** Asks the host to open the row's page. When it does not, the row shows the address. */
+  async function openLink(url) {
+    const row = opened;
+    const was = view;
+    unopened = null;
+    render();
+    const answer = await request("ui/open-link", { url }, true).catch(() => ({ isError: true }));
+    if (answer?.isError && view === was && opened === row) unopened = url;
+    render();
   }
 
   function contentOf() {

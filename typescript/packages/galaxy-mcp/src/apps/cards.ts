@@ -44,6 +44,7 @@ const showDataset = `(data, args) => {
   if (data?.dataset_id !== args.dataset_id || data.dataset?.id !== args.dataset_id) throw new Error("Galaxy's answer was not for this dataset.");
   const preview = data.preview;
   const said = (text) => el("p", { className: "message" }, text);
+  if (data.dataset.purged) return [said("This dataset was permanently deleted, so it has no content.")];
   if (!preview) return [said("Galaxy has no preview of this dataset while it is " + data.dataset.state + ".")];
   // A datatype Galaxy has no text preview for comes with Galaxy's flag; a read that failed, without.
   if (preview.lines === null && !("content_truncated_by_galaxy" in preview)) throw new Error(preview.error);

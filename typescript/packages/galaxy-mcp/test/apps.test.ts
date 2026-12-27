@@ -207,9 +207,16 @@ describe("an opened dataset's page in Galaxy", () => {
     const card = await opened(cardPage(historyCard, "galaxy.example", "https://galaxy.example/sub/"), true);
     await card.click("Open in Galaxy");
     expect(card.sent.at(-1)).toMatchObject({ method: "ui/open-link", params: { url: "https://galaxy.example/sub/datasets/d1/preview" } });
-    // A host that will not open it changes nothing in the card.
-    await card.deliver({ id: card.sent.at(-1)!.id, error: { message: "The user declined" } });
-    expect(card.root.text).not.toContain("declined");
+    // A host refuses with an error or with isError; the user then has the address to copy.
+    const said = "The link was not opened. The address is https://galaxy.example/sub/datasets/d1/preview";
+    for (const refusal of [{ error: { message: "The user declined" } }, { result: { isError: true } }]) {
+      await card.click("Open in Galaxy");
+      expect(card.root.text).not.toContain(said);
+      await card.deliver({ id: card.sent.at(-1)!.id, ...refusal });
+      expect(card.root.text).toContain(said);
+    }
+    await card.click("Back");
+    expect(card.root.text).not.toContain(said);
 
     expect((await opened(cardPage(historyCard, "galaxy.example", "https://galaxy.example/"), false)).button("Open in Galaxy")).toBeUndefined();
     expect((await opened(cardPage(historyCard, "galaxy.example"), true)).button("Open in Galaxy")).toBeUndefined();
@@ -535,6 +542,13 @@ describe("an opened dataset", () => {
     await openRow(card, 0);
     await card.deliver({ id: card.sent.at(-1)!.id, result: toolResult(preview("")) });
     expect(card.root.text).toContain("The dataset is empty.");
+    await card.click("Back");
+    // Galaxy keeps a purged dataset's record, and answers for its text as for a datatype with none.
+    await openRow(card, 0);
+    const none = preview(null, { error: "No text preview: Galaxy previews text datatypes only" });
+    await card.deliver({ id: card.sent.at(-1)!.id, result: toolResult({ ...none, dataset: { ...none.dataset, purged: true } }) });
+    expect(card.root.text).toContain("This dataset was permanently deleted, so it has no content.");
+    expect(card.root.text).not.toContain("No text preview");
     await card.click("Back");
     await openRow(card, 0);
     const failed = card.sent.at(-1)!;

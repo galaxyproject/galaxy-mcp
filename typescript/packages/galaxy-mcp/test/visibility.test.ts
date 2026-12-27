@@ -6,7 +6,7 @@ import { createGalaxyContext } from "@galaxyproject/galaxy-ops";
 import { buildServer, checkToolFilter, toolNames, type ServerOptions } from "../src/server";
 import { hiddenTools, TOOL_TAGS, toolFilterFromEnv } from "../src/visibility";
 import { cardPage } from "../src/apps/card-page";
-import { HISTORY_CARD_URI, historyCard } from "../src/apps/cards";
+import { DATASETS_CARD_URI, HISTORY_CARD_URI, historyCard } from "../src/apps/cards";
 import { loadManifest } from "./parity/surfaces";
 
 /** The Python server's tools and their tags, from the contract it generates. */
@@ -125,13 +125,14 @@ describe("hiding tools by name", () => {
   });
 
   it("lets a card's rows open to their detail alone when get_dataset_details is hidden", async () => {
-    const { client, names } = await listed({ apps: true, excludeTags: ["datasets"] });
-    expect(names).toContain("show_history");
+    const { client, names } = await listed({ apps: true, excludeTools: ["get_dataset_details"] });
+    expect(names).toEqual(expect.arrayContaining(["show_history", "show_datasets"]));
     expect(names).not.toContain("get_dataset_details");
     expect(() => checkToolFilter({ apps: true, excludeTools: ["get_dataset_details"] })).not.toThrow();
-    const { contents } = await client.readResource({ uri: HISTORY_CARD_URI });
-    const page = (contents[0] as { text: string }).text;
-    expect(page).toContain('const CONTENT_TOOL = null;');
+    for (const uri of [HISTORY_CARD_URI, DATASETS_CARD_URI]) {
+      const { contents } = await client.readResource({ uri });
+      expect((contents[0] as { text: string }).text).toContain('const CONTENT_TOOL = null;');
+    }
     expect(cardPage(historyCard)).toContain('const CONTENT_TOOL = "get_dataset_details";');
   });
 

@@ -127,16 +127,17 @@ open into their details within the card, and Full screen appears where the host 
 
 An opened dataset in the ok state also shows what `get_dataset_details` previews of it:
 
-- text as its first 20 lines. Reading more is the agent's job.
+- text as up to its first 20 lines. Reading more is the agent's job.
 - for a datatype with no text preview, such as BAM, Galaxy's reason. A preview Galaxy failed to read
   can be retried.
 
 A dataset of datatype `html` is not read: the card says it is an HTML report, and points to Open in
 Galaxy where that link is shown. Other datatypes built on HTML, such as `ludwig_report.html`, are
-read as text: their first 20 lines.
+read as text: up to their first 20 lines.
 
 Open in Galaxy opens the dataset's page where the host opens links, at the address
-`get_galaxy_connections` shows; a Galaxy whose address is not shown gets no link.
+`get_galaxy_connections` shows; a Galaxy whose address is not shown gets no link. When the host does
+not open the link, the card shows its address.
 
 A card is a self-contained page with no external resources. It reads only through tool calls the
 host relays, so it never holds a Galaxy credential, and the server declares that it may call only
