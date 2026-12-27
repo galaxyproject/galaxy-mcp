@@ -7,16 +7,13 @@ import {
   redirectTarget,
 } from "@galaxyproject/galaxy-ops";
 import type { Connection } from "../config";
-import { exitCodeFor, EX_UNAVAILABLE } from "../exit";
+import { exitCodeFor, EX_UNAVAILABLE, EX_INTERRUPTED } from "../exit";
 import type { Debug } from "../auth/debug";
 import { colourEnabled, paintMarks } from "../auth/marks";
 import { describeNetworkError } from "../auth/network";
 import { sanitize } from "../auth/sanitize";
 import { proxyHint } from "../auth/commands/common";
 import { ApiArgError, buildApiRequest, parseApiArgs, type FieldArg, type Readers } from "./request";
-
-/** 128 + SIGINT, as for `auth` and `doctor`. */
-export const EX_INTERRUPTED = 130;
 
 /** The longest piece of Galaxy's `err_msg` quoted on stderr: the whole body is on stdout. */
 const MAX_ERR_MSG = 300;

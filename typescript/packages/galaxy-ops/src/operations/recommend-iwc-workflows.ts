@@ -81,7 +81,7 @@ const emptyReason = envelopeFact<EmptyReason>("recommend_iwc_workflows.empty_rea
 async function run(i: In, ctx: GalaxyContext): Promise<Recommendations> {
   const limit = i.limit ?? DEFAULT_LIMIT;
   validatePagination(limit, 0, { maxLimit: MAX_LIMIT, pageable: false });
-  const workflows = await fetchIwcWorkflows();
+  const workflows = await fetchIwcWorkflows(ctx.signal);
   const empty = (total: number): Recommendations => ({
     items: [],
     pagination: recommendationSummary(total, 0, limit),

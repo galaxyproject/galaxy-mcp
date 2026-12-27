@@ -11,6 +11,7 @@ import { fail, wantsJson, formatTimeLeft, maskToken, describeStorage, sanitize }
 import { untilAborted } from "../abort";
 import { colourEnabled, paintMarks } from "../marks";
 import { configDir } from "../paths";
+import { EX_INTERRUPTED } from "../../exit";
 
 export interface StatusOptions {
   host?: string;
@@ -23,8 +24,6 @@ export interface StatusOptions {
 }
 
 const CHECK_TIMEOUT_MS = 10_000;
-/** 128 + SIGINT, which is what a shell reports for a process that Ctrl-C ended. */
-const EX_INTERRUPTED = 130;
 
 /** `unavailable`: the record is there but its token cannot be read (keyring down, secret gone). */
 type State = "ok" | "expired" | "invalid" | "error" | "unavailable";

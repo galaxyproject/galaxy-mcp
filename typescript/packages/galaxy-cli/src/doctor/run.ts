@@ -1,14 +1,11 @@
 import { normalizeBaseUrl } from "../auth/base-url";
 import { sanitize } from "../auth/sanitize";
 import { AuthError } from "../auth/types";
-import { EX_USAGE } from "../exit";
+import { EX_USAGE, EX_INTERRUPTED } from "../exit";
 import { checkConfig, checkLogins, checkNode, checkPermissions, checkTarget, idFor, type Ctx } from "./checks";
 import { readOnceStore } from "./store";
 import type { DoctorDeps, DoctorOptions, Finding } from "./types";
 import { scrub, secs, tilde } from "./util";
-
-/** 128 + SIGINT, as for `auth status`. */
-const EX_INTERRUPTED = 130;
 
 const MARK = { ok: "✓", warn: "!", fail: "✗", skip: "-" } as const;
 

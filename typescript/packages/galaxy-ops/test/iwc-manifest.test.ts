@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   fetchIwcWorkflows,
   enrichWorkflowResult,
@@ -8,6 +8,13 @@ import {
   __setIwcCacheForTest,
   type IwcWorkflow,
 } from "../src/iwc-manifest";
+import { DEFAULT_POLL, type GalaxyContext } from "../src/context";
+import { getIwcWorkflows } from "../src/operations/get-iwc-workflows";
+import { getIwcWorkflowDetails } from "../src/operations/get-iwc-workflow-details";
+import { importWorkflowFromIwc } from "../src/operations/import-workflow-from-iwc";
+import { recommendIwcWorkflows } from "../src/operations/recommend-iwc-workflows";
+import { searchIwcWorkflows } from "../src/operations/search-iwc-workflows";
+import { mockClient } from "./util/mock-client";
 
 // ---------------------------------------------------------------------------
 // Fixture
@@ -275,5 +282,31 @@ describe("fetchIwcWorkflows", () => {
 
     await fetchIwcWorkflows();
     expect(called).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The ops that read the manifest -- cancellation
+// ---------------------------------------------------------------------------
+
+describe("the manifest fetch for each IWC op", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  // A cancel ends this request as it ends a Galaxy one.
+  it.each<[string, (ctx: GalaxyContext) => Promise<unknown>]>([
+    ["get_iwc_workflows", (ctx) => getIwcWorkflows({}, ctx)],
+    ["search_iwc_workflows", (ctx) => searchIwcWorkflows({ query: "rna" }, ctx)],
+    ["get_iwc_workflow_details", (ctx) => getIwcWorkflowDetails({ trsId: FIXTURE_WF_1.trsID }, ctx)],
+    ["recommend_iwc_workflows", (ctx) => recommendIwcWorkflows({ intent: "rna" }, ctx)],
+    ["import_workflow_from_iwc", (ctx) => importWorkflowFromIwc({ trsId: FIXTURE_WF_1.trsID }, ctx)],
+  ])("%s carries the context's signal", async (_name, call) => {
+    const signals: (AbortSignal | null | undefined)[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
+      signals.push(init?.signal);
+      return { ok: true, json: async () => MANIFEST_ENTRIES };
+    });
+    const ac = new AbortController();
+    await call({ client: mockClient({}), poll: DEFAULT_POLL, signal: ac.signal }).catch(() => {});
+    expect(signals).toEqual([ac.signal]);
   });
 });

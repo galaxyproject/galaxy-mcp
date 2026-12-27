@@ -73,11 +73,14 @@ const MANIFEST_URL = "https://iwc.galaxyproject.org/workflow_manifest.json";
 /**
  * Fetch (and memoize for the process lifetime) the full flattened IWC
  * workflow list.  Mirrors Python `_fetch_iwc_workflows`.
+ *
+ * `signal` is the caller's context's, so a cancel ends this request as it
+ * ends a Galaxy one.
  */
-export async function fetchIwcWorkflows(): Promise<IwcWorkflow[]> {
+export async function fetchIwcWorkflows(signal?: AbortSignal): Promise<IwcWorkflow[]> {
   if (_cached !== null) return _cached;
 
-  const resp = await globalThis.fetch(MANIFEST_URL);
+  const resp = await globalThis.fetch(MANIFEST_URL, { signal });
   if (!resp.ok) {
     // The other server fetches this with requests and checks it with raise_for_status, so
     // every tool that reads the manifest quotes requests' own text for a refusal. The facts

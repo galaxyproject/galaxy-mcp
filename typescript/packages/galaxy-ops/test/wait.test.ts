@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { waitForJob } from "../src/wait";
 import { mockClient } from "./util/mock-client";
-import { DEFAULT_POLL } from "../src/context";
+import { createGalaxyContext, DEFAULT_POLL } from "../src/context";
 import { JobFailedError } from "../src/errors";
 import type { GalaxyContext } from "../src/context";
 
@@ -44,6 +44,28 @@ describe("waitForJob", () => {
     const ac = new AbortController();
     ac.abort();
     const ctx: GalaxyContext = { client: jobStates(["new"]), poll: fastPoll, signal: ac.signal };
+    await expect(waitForJob("j1", ctx)).rejects.toThrow(/abort/i);
+  });
+
+  // Ctrl-C while the job's state is being read: the request is ended, so the wait cannot go on
+  // to report the state Galaxy would have answered with.
+  it("ends a request in flight when the signal aborts", async () => {
+    const ac = new AbortController();
+    const fetchImpl = (async (req: Request) => {
+      ac.abort();
+      await new Promise<void>((resolve, reject) => {
+        if (req.signal.aborted) return reject(req.signal.reason);
+        setTimeout(resolve, 10);
+      });
+      return Response.json({ id: "j1", state: "ok" });
+    }) as unknown as typeof fetch;
+    const ctx = createGalaxyContext({
+      baseUrl: "https://g.example",
+      apiKey: "K",
+      poll: fastPoll,
+      signal: ac.signal,
+      fetchImpl,
+    });
     await expect(waitForJob("j1", ctx)).rejects.toThrow(/abort/i);
   });
 

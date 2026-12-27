@@ -23,11 +23,11 @@ const input = {
 };
 type In = { query: string; limit?: number; offset?: number };
 
-async function run(i: In, _ctx: GalaxyContext): Promise<Paged<EnrichedIwcWorkflow>> {
+async function run(i: In, ctx: GalaxyContext): Promise<Paged<EnrichedIwcWorkflow>> {
   const limit = i.limit ?? DEFAULT_LIMIT;
   const offset = i.offset ?? 0;
   validatePagination(limit, offset, { maxLimit: MAX_LIMIT });
-  const workflows = await fetchIwcWorkflows();
+  const workflows = await fetchIwcWorkflows(ctx.signal);
   // The other server's `lower()`; this runtime's reads a newer edition of Unicode and
   // answers differently about what to fold and about where a word ends.
   const q = pyLower(i.query);

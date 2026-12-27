@@ -8,7 +8,7 @@ import { envCommand, SHELLS, type EnvOptions } from "./commands/env";
 import { headersCommand, type HeadersOptions } from "./commands/headers";
 import { logoutCommand, type LogoutOptions } from "./commands/logout";
 import { FORMATS } from "./commands/common";
-import { EX_SOFTWARE, EX_USAGE } from "../exit";
+import { EX_SOFTWARE, EX_USAGE, EX_INTERRUPTED } from "../exit";
 import { exitQuietlyOnEpipe } from "./epipe";
 
 /**
@@ -22,9 +22,6 @@ export function parseScopes(value: string, previous: string[] = []): string[] {
 }
 
 const INTERRUPT_SIGNALS = { SIGINT: 2, SIGTERM: 15, SIGHUP: 1 } as const;
-
-/** What a shell reports for a process that a signal ended: 128 plus its number. */
-const EX_INTERRUPTED = 130;
 
 /**
  * Run `fn` with one signal that aborts when the process is asked to end: Ctrl-C, a `timeout` or CI
