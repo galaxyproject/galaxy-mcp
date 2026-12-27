@@ -90,6 +90,7 @@ describe("choosing a Galaxy for a call", () => {
     const described = (defaultName?: string) =>
       (serverShape({ names: ["us", "eu"], notConnected: new Map([["eu", {}]]), ...(defaultName && { defaultName }) })[contract.parameter.name] as { description?: string }).description;
     expect(described()).toBe(fill(parameter));
+    expect(described("eu")).toBe(fill(parameter));
     expect(described("us")).toBe(fill(parameter_with_default));
   });
 
