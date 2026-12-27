@@ -271,6 +271,15 @@ describe("the card page", () => {
     }
     await card.open({}, things(1, 5), null);
     expect(card.root.text).not.toContain("The link was not opened");
+
+    // A click nothing answers leaves the button to click again, and its late answer opens nothing.
+    void card.click("Manage connections");
+    const unanswered = card.sent.at(-1)!.id;
+    expect(card.button("Manage connections")!.disabled).toBe(false);
+    void card.click("Manage connections");
+    const sent = card.sent.length;
+    await card.deliver({ id: unanswered, result: { structuredContent: { url: "https://example.org/old" } } });
+    expect(card.sent).toHaveLength(sent);
   });
 
   it("waits for the embedder's link as long as the user takes to allow it", async () => {

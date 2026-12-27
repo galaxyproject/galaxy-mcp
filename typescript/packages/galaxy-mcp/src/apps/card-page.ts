@@ -112,7 +112,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   .title { font-size: 1.02rem; font-weight: 600; letter-spacing: -.025em; line-height: 1.25; overflow-wrap: anywhere; }
   .origin { margin-top: 1px; color: var(--secondary); font-size: .76rem; overflow-wrap: anywhere; }
   .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .status, .message { margin-top: 10px; color: var(--secondary); font-size: .82rem; line-height: 1.4; }
+  .status, .message { margin-top: 10px; color: var(--secondary); font-size: .82rem; line-height: 1.4; overflow-wrap: anywhere; }
   .note { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--row); font-size: .82rem; line-height: 1.4; }
   .note b { margin-right: 8px; font-weight: 600; }
   ul { margin: 10px 0 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
@@ -130,7 +130,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   .state.ok { color: var(--good); }
   .state.running, .state.setting_metadata, .state.upload { color: var(--busy); }
   .state.error, .state.failed, .state.failed_metadata, .state.discarded { color: var(--bad); }
-  p.error { margin-top: 10px; color: var(--bad); font-size: .82rem; line-height: 1.4; }
+  p.error { margin-top: 10px; color: var(--bad); font-size: .82rem; line-height: 1.4; overflow-wrap: anywhere; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .actions.paging { justify-content: center; }
   button.link { min-height: 28px; padding: 3px 10px; border: 1px solid var(--strong); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: .78rem; font-weight: 500; cursor: pointer; }
@@ -181,7 +181,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   let opened = null; // index of the row whose detail is open
   let loading = false;
   let failure = null;
-  let linking = false;
+  let linkClicks = 0;
   let linkFailure = null;
   let origin = GALAXY;
 
@@ -373,13 +373,17 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     }
   }
 
-  /** The embedder's button: its tool makes the link, and the host opens it. */
+  /**
+   * The embedder's button: its tool makes the link, and the host opens it. Either can wait on the
+   * user, or never answer, so the button stays usable and only its latest click counts.
+   */
   async function followLink() {
-    linking = true;
+    const click = ++linkClicks;
     linkFailure = null;
     render();
     try {
       const result = await request("tools/call", { name: LINK.tool, arguments: {} }, true);
+      if (click !== linkClicks) return;
       if (result?.isError) throw new Error(result.content?.[0]?.text || "The link could not be made.");
       if (!URL.canParse(result?.structuredContent?.url)) throw new Error("The tool did not answer with a link.");
       const url = new URL(result.structuredContent.url);
@@ -387,9 +391,8 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       const answer = await request("ui/open-link", { url: url.href }, true).catch(() => ({ isError: true }));
       if (answer?.isError) throw new Error("The link was not opened. The address is " + url.href);
     } catch (error) {
+      if (click !== linkClicks) return;
       linkFailure = error.message;
-    } finally {
-      linking = false;
       render();
     }
   }
@@ -415,7 +418,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       ),
       el("div", { className: "header-actions" },
         LINK && canCallTools && canOpenLinks
-          ? el("button", { type: "button", className: "link", disabled: linking, onclick: followLink }, linking ? "Opening\\u2026" : LINK.label)
+          ? el("button", { type: "button", className: "link", onclick: followLink }, LINK.label)
           : null,
         displayModes.includes("fullscreen")
           ? el("button", { type: "button", className: "link", onclick: toggleFullscreen }, displayMode === "fullscreen" ? "Exit full screen" : "Full screen")
