@@ -41,6 +41,8 @@ function numberOf(value: unknown): unknown {
 function declaredDefault(p: Record<string, unknown>): unknown {
   const ptype = p["type"] as string;
   let value = p["value"];
+  // Galaxy reports the first build of its list here, not the param's default: none.
+  if (ptype === "genomebuild" && flag(p, "optional")) return null;
   if (value == null || (value === "" && !["text", "select", "hidden"].includes(ptype))) return null;
   if (flag(p, "multiple") && !Array.isArray(value)) {
     value = ptype === "data_column" ? String(value).split(",") : [value];

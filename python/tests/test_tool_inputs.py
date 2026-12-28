@@ -187,7 +187,8 @@ def test_template_section_flattens():
         # Before 26.2 Galaxy gives these two the other way round.
         ({"type": "select", "multiple": True, "value": "b"}, ["b"]),
         ({"type": "drill_down", "multiple": False, "value": ["a"]}, "a"),
-        ({"type": "genomebuild", "multiple": True, "value": "?"}, ["?"]),
+        ({"type": "genomebuild", "optional": False, "value": "?"}, "?"),
+        ({"type": "genomebuild", "optional": True, "multiple": True, "value": "?"}, None),
         ({"type": "group_tag", "multiple": "True", "optional": "false"}, ["<value>"]),
         # Preselected choices, not the first one listed.
         (

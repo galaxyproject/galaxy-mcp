@@ -113,6 +113,8 @@ describe("buildInputTemplate", () => {
     ["a choice named by an empty text", { type: "select", value: "" }, ""],
     ["an optional dataset", { type: "data", optional: true }, null],
     ["an optional collection", { type: "data_collection", optional: true }, null],
+    ["a required genome build", { type: "genomebuild", optional: false, value: "?" }, "?"],
+    ["an optional genome build", { type: "genomebuild", optional: true, value: "?" }, null],
     ["no color", { type: "color", optional: true, value: "" }, null],
     ["one choice of several, before 26.2", { type: "select", multiple: true, value: "b" }, ["b"]],
     ["the one choice of a tree, before 26.2", { type: "drill_down", multiple: false, value: ["a"] }, "a"],

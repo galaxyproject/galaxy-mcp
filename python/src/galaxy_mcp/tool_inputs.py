@@ -551,6 +551,9 @@ def _declared_default(p: dict[str, Any]) -> Any:
     """
     ptype = p.get("type")
     value = p.get("value")
+    if ptype == "genomebuild" and _flag(p, "optional"):
+        # Galaxy reports the first build of its list here, not the param's default: none.
+        return None
     if value is None or (value == "" and ptype not in ("text", "select", "hidden")):
         return None
     if _flag(p, "multiple") and not isinstance(value, list):
