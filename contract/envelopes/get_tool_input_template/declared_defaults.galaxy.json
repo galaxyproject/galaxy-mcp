@@ -98,6 +98,26 @@
             ]
           },
           {
+            "name": "adapters",
+            "type": "repeat",
+            "min": 0,
+            "default": 0,
+            "inputs": [
+              {
+                "name": "adapter",
+                "type": "select",
+                "value": "TGTAGGCC",
+                "options": [
+                  [
+                    "Small RNA",
+                    "TGTAGGCC",
+                    true
+                  ]
+                ]
+              }
+            ]
+          },
+          {
             "name": "seed",
             "type": "integer",
             "optional": true,

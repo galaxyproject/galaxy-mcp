@@ -28,6 +28,7 @@ const TOOL_INPUTS = [
   {
     name: "adapters",
     type: "repeat",
+    min: 1,
     inputs: [{ name: "seq", type: "data" }],
   },
   // section with two children
@@ -146,7 +147,7 @@ describe("buildInputTemplate", () => {
   });
 
   it.each([
-    [{ min: 0, default: 0 }, { "pair_0|n": 1 }],
+    [{ min: 0, default: 0 }, {}],
     [{ min: 2, default: 2 }, { "pair_0|n": 1, "pair_1|n": 1 }],
     [{ min: 0, default: 2 }, { "pair_0|n": 1, "pair_1|n": 1 }],
   ])("gives a repeat the instances it starts with: %j", (counts, shown) => {

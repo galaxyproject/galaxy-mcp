@@ -2491,8 +2491,8 @@ def get_tool_input_template(tool_id: str) -> GalaxyResult:
     Call this before run_tool when you are unsure how to shape ``inputs``. Replace
     every placeholder (e.g. ``<dataset_id>``) with a real value. Everything else is the
     tool's own default; null leaves an optional parameter unset, a dataset included. A
-    repeat shows one instance (``name_0|...``), or as many as the tool starts with: add
-    more with the next number, or delete the shown one if the tool requires none. The
+    repeat shows only the instances the tool starts with, often none: to add one, take
+    its params from ``parameters`` and number it next, from ``name_0|...``. The
     flattened-key convention is ``section|param``, ``cond|selector``,
     ``repeat_0|param``.
     """

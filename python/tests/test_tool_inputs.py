@@ -53,6 +53,7 @@ BUILD_LIST_SCHEMA = {
         {
             "name": "datasets",
             "type": "repeat",
+            "min": 1,
             "inputs": [
                 {"name": "input", "type": "data", "optional": False},
                 {
@@ -123,7 +124,12 @@ CAT1_SCHEMA = {
     "id": "cat1",
     "inputs": [
         {"name": "input1", "type": "data", "optional": False},
-        {"name": "queries", "type": "repeat", "inputs": [{"name": "input2", "type": "data"}]},
+        {
+            "name": "queries",
+            "type": "repeat",
+            "min": 1,
+            "inputs": [{"name": "input2", "type": "data"}],
+        },
     ],
 }
 
@@ -227,7 +233,7 @@ def test_template_takes_the_declared_default(param, expected):
 
 @pytest.mark.parametrize(
     ("counts", "shown"),
-    [({"min": 0, "default": 0}, 1), ({"min": 2, "default": 2}, 2), ({"min": 0, "default": 2}, 2)],
+    [({"min": 0, "default": 0}, 0), ({"min": 2, "default": 2}, 2), ({"min": 0, "default": 2}, 2)],
 )
 def test_template_gives_a_repeat_the_instances_it_starts_with(counts, shown):
     schema = {

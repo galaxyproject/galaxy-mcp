@@ -2731,8 +2731,8 @@ def tool_input_template_cases(add: AddCase) -> None:
                             "name": "datasets",
                             "type": "repeat",
                             "title": "Dataset",
-                            "min": 0,
-                            "default": 0,
+                            "min": 1,
+                            "default": 1,
                             "inputs": [
                                 {"name": "input", "type": "data", "optional": False},
                                 {
@@ -2832,6 +2832,20 @@ def tool_input_template_cases(add: AddCase) -> None:
                             "min": 2,
                             "default": 2,
                             "inputs": [{"name": "weight", "type": "float", "value": "0.5"}],
+                        },
+                        {
+                            "name": "adapters",
+                            "type": "repeat",
+                            "min": 0,
+                            "default": 0,
+                            "inputs": [
+                                {
+                                    "name": "adapter",
+                                    "type": "select",
+                                    "value": "TGTAGGCC",
+                                    "options": [["Small RNA", "TGTAGGCC", True]],
+                                }
+                            ],
                         },
                         {"name": "seed", "type": "integer", "optional": True, "value": None},
                         {"name": "cutoff", "type": "float", "optional": False, "value": None},

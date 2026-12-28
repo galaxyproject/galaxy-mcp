@@ -560,10 +560,8 @@ class TestToolOperations:
         with patch.dict(galaxy_state, {"connected": True, "gi": mock_galaxy_instance}):
             result = get_tool_input_template_fn("cat1")
         assert result.success is True
-        tmpl = result.data["inputs_template"]
-        assert tmpl["input1"] == {"src": "hda", "id": "<dataset_id>"}
-        assert tmpl["queries_0|input2"] == {"src": "hda", "id": "<dataset_id>"}
-        assert result.data["parameters"][0]["name"] == "input1"
+        assert result.data["inputs_template"] == {"input1": {"src": "hda", "id": "<dataset_id>"}}
+        assert [p["name"] for p in result.data["parameters"]] == ["input1", "queries"]
 
 
 class TestRunToolInputPreflight:

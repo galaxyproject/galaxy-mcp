@@ -543,7 +543,7 @@
     },
     {
       "id": "tools.input_template.cat1",
-      "note": "The template uses the legacy flat keys run_tool takes (a repeat as name_0|param), with dataset placeholders, and the compact schema describes the same parameters.",
+      "note": "The template has a dataset placeholder and leaves out the repeat, which the tool starts without; the compact schema describes both, with the flat key a repeat instance takes (name_0|param).",
       "requires": {"tools": ["cat1"]},
       "steps": [
         {
@@ -551,7 +551,7 @@
           "args": {"tool_id": "cat1"},
           "expect": [
             {"path": "data.tool_id", "equals": "cat1"},
-            {"path": "data.inputs_template", "keys_equal": ["input1", "queries_0|input2"]},
+            {"path": "data.inputs_template", "keys_equal": ["input1"]},
             {"path": "data.inputs_template.input1", "equals": {"src": "hda", "id": "<dataset_id>"}},
             {"path": "data.parameters", "has_item": {"name": "input1", "type": "data", "optional": false}},
             {"path": "data.parameters", "has_item": {"name": "queries", "type": "repeat", "repeat_key_hint": "queries_0|<param>"}},

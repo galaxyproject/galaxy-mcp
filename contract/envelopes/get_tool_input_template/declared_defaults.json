@@ -80,6 +80,20 @@
         ]
       },
       {
+        "name": "adapters",
+        "type": "repeat",
+        "repeat_key_hint": "adapters_0|<param>",
+        "children": [
+          {
+            "name": "adapter",
+            "type": "select",
+            "choices": [
+              "TGTAGGCC"
+            ]
+          }
+        ]
+      },
+      {
         "name": "seed",
         "type": "integer",
         "optional": true

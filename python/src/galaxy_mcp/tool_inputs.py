@@ -599,8 +599,10 @@ def _fill_param(p: dict[str, Any], prefix: str, out: dict[str, Any]) -> None:
     key = f"{prefix}{name}"
     ptype = p.get("type")
     if ptype == "repeat":
-        # /api/jobs refuses a list shorter than min, and does not add up to default.
-        for i in range(max(1, _as_index(p.get("min")), _as_index(p.get("default")))):
+        # Only what the tool starts with: another instance, filled with defaults, would look
+        # like a choice someone made. /api/jobs refuses a list shorter than min, and does
+        # not add up to default.
+        for i in range(max(_as_index(p.get("min")), _as_index(p.get("default")))):
             for child in p.get("inputs", []):
                 _fill_param(child, prefix=f"{key}_{i}|", out=out)
     elif ptype == "section":
@@ -626,8 +628,8 @@ def build_input_template(tool_info: dict[str, Any]) -> dict[str, Any]:
     /api/tools take, else ``None`` when optional and a placeholder when required
     (``{"src": "hda", "id": "<dataset_id>"}``, ``"<choice>"``, ``"<value>"``);
     conditionals -> the selector + the default (else the first) case's params;
-    repeats -> one ``name_0|...`` instance, or as many as the tool starts with (add
-    more with the next number); sections -> ``name|...``.
+    repeats -> the ``name_0|...``, ``name_1|...`` instances the tool starts with, often
+    none; sections -> ``name|...``.
     """
     out: dict[str, Any] = {}
     if not isinstance(tool_info, dict):

@@ -181,7 +181,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that both `POST /api/tools` and the stricter `POST /api/jobs` take: numbers and columns as
   numbers, several choices as a list. (Galaxy 24.1 and older refuse a single column given
   as a number: write it as text there.) An optional parameter without a default, a dataset
-  included, is `null` (unset); a required one is a placeholder to be filled in.
+  included, is `null` (unset); a required one is a placeholder to be filled in. A repeat
+  shows only the instances the tool starts with, often none, instead of always one:
+  `parameters` has the keys for adding one.
 - `search_tools_by_name`, when it matches the tool listing (Galaxy's search index
   failed), also returns, after its substring matches, the tools whose name, ID
   and description hold every word of the query between them. A phrase that is no
