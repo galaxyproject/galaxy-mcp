@@ -72,7 +72,8 @@ than its own, or was refused. Defaults have the shape that both `POST /api/tools
 24.1 and older refuse a single column given as a number: write it as text there.) An optional
 parameter without a default, a dataset included, is `null` (unset); a required one is a placeholder
 to be filled in. A repeat shows only the instances the tool starts with, often none, instead of
-always one: `parameters` has the keys for adding one. The same change as the Python server's, held to the same golden envelopes.
+always one: `parameters` describes the params for adding one. The same change as the Python server's,
+held to the same golden envelopes.
 
 ### `create_collection`: datasets in a history, as one collection
 
