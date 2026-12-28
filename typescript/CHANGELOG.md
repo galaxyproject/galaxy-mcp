@@ -9,7 +9,7 @@ entry covers all three; where something only affects one surface, it says which.
 ### `run_tool` says that Galaxy ignores misnamed inputs
 
 Its description now says that Galaxy silently replaces misnamed inputs with defaults, and that
-`params` in `get_job_details` shows the values a run used.
+`params` and `inputs` in `get_job_details` show what a run used.
 
 ### `gxy api` reads any Galaxy API path with your login
 
