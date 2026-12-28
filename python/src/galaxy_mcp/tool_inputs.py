@@ -525,22 +525,62 @@ def _options_truncated(p: dict[str, Any]) -> bool:
     return len(p.get("options") or []) > _MAX_OPTIONS
 
 
-def _default_or_placeholder(p: dict[str, Any]) -> Any:
-    # io_details carries a param's declared default as `value`, already in the form
-    # /api/tools reads, so it is passed on as it came. Without one, null leaves an
-    # optional or hidden param unset; a required one gets a placeholder Galaxy refuses for a
-    # choice, number or column, rather than a setting nobody chose.
+_INTEGER_RE = re.compile(r"[+-]?\d+", re.ASCII)
+_DECIMAL_RE = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?", re.ASCII)
+
+
+def _flag(p: dict[str, Any], name: str) -> bool:
+    # A group_tag's flags are the XML's own text.
+    return str(p.get(name)).lower() == "true"
+
+
+def _number(value: Any) -> Any:
+    text = value.strip() if isinstance(value, str) else ""
+    if _INTEGER_RE.fullmatch(text):
+        return int(text)
+    return float(text) if _DECIMAL_RE.fullmatch(text) else value
+
+
+def _declared_default(p: dict[str, Any]) -> Any:
+    """A param's default in the shape both POST /api/jobs and POST /api/tools take.
+
+    io_details gives it as Galaxy's web form has it, which /api/jobs refuses in places:
+    a number as text, several columns as "1,2", "" for no column, color or directory,
+    and, before Galaxy 26.2, one choice of several without its list and the one choice
+    of a tree inside a list.
+    """
     ptype = p.get("type")
+    value = p.get("value")
+    if value is None or (value == "" and ptype not in ("text", "select", "hidden")):
+        return None
+    if _flag(p, "multiple") and not isinstance(value, list):
+        value = value.split(",") if ptype == "data_column" else [value]
+    elif not _flag(p, "multiple") and isinstance(value, list):
+        value = value[0] if value else None
+    if ptype in ("integer", "float", "data_column"):
+        return [_number(v) for v in value] if isinstance(value, list) else _number(value)
+    return value
+
+
+def _default_or_placeholder(p: dict[str, Any]) -> Any:
+    # Without a default, null leaves an optional param unset; a required one gets a
+    # placeholder Galaxy refuses for a choice, number or column, rather than a setting
+    # nobody chose.
+    ptype = p.get("type")
+    value = _declared_default(p)
+    if value is not None:
+        return value
+    if _flag(p, "optional"):
+        return None
     if ptype == "data":
         return {"src": "hda", "id": "<dataset_id>"}
     if ptype == "data_collection":
         return {"src": "hdca", "id": "<collection_id>"}
-    value = p.get("value")
-    if value is not None:
-        return value
-    if p.get("optional") or ptype == "hidden":
-        return None
-    return "<choice>" if ptype == "select" else "<value>"
+    if ptype == "hidden":
+        # Not the caller's to choose; /api/jobs refuses null here.
+        return ""
+    placeholder = "<choice>" if ptype == "select" else "<value>"
+    return [placeholder] if _flag(p, "multiple") else placeholder
 
 
 def _default_case(test_param: dict[str, Any], cases: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -559,8 +599,10 @@ def _fill_param(p: dict[str, Any], prefix: str, out: dict[str, Any]) -> None:
     key = f"{prefix}{name}"
     ptype = p.get("type")
     if ptype == "repeat":
-        for child in p.get("inputs", []):
-            _fill_param(child, prefix=f"{key}_0|", out=out)
+        # /api/jobs refuses a list shorter than min, and does not add up to default.
+        for i in range(max(1, _as_index(p.get("min")), _as_index(p.get("default")))):
+            for child in p.get("inputs", []):
+                _fill_param(child, prefix=f"{key}_{i}|", out=out)
     elif ptype == "section":
         for child in p.get("inputs", []):
             _fill_param(child, prefix=f"{key}|", out=out)
@@ -568,13 +610,9 @@ def _fill_param(p: dict[str, Any], prefix: str, out: dict[str, Any]) -> None:
         tp = p.get("test_param") or {}
         tp_name = tp.get("name")
         cases = p.get("cases", [])
-        case = _default_case(tp, cases)
-        selector = _default_or_placeholder(tp)
-        if case is None:
-            case = cases[0] if cases else {}
-            selector = case.get("value", "<choice>")
+        case = _default_case(tp, cases) or (cases[0] if cases else {})
         if tp_name:
-            out[f"{key}|{tp_name}"] = selector
+            out[f"{key}|{tp_name}"] = _default_or_placeholder(tp)
         for child in case.get("inputs", []):
             _fill_param(child, prefix=f"{key}|", out=out)
     else:
@@ -584,11 +622,12 @@ def _fill_param(p: dict[str, Any], prefix: str, out: dict[str, Any]) -> None:
 def build_input_template(tool_info: dict[str, Any]) -> dict[str, Any]:
     """Build a ready-to-fill flattened ``inputs`` skeleton from a tool schema.
 
-    Data params -> ``{"src": "hda", "id": "<dataset_id>"}``; other params -> the
-    default the tool declares, else ``None`` when optional or hidden and
-    ``"<choice>"`` or ``"<value>"`` when required; conditionals -> the default
-    case's selector + that branch's params; repeats -> one ``name_0|...`` instance
-    (duplicate with ``name_1|...`` to add more); sections -> ``name|...``.
+    Params -> the default the tool declares, in the shape both POST /api/jobs and POST
+    /api/tools take, else ``None`` when optional and a placeholder when required
+    (``{"src": "hda", "id": "<dataset_id>"}``, ``"<choice>"``, ``"<value>"``);
+    conditionals -> the selector + the default (else the first) case's params;
+    repeats -> one ``name_0|...`` instance, or as many as the tool starts with (add
+    more with the next number); sections -> ``name|...``.
     """
     out: dict[str, Any] = {}
     if not isinstance(tool_info, dict):

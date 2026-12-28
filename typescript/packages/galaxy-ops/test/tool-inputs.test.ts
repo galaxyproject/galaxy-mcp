@@ -76,7 +76,7 @@ describe("buildInputTemplate", () => {
     expect(tpl["format"]).toBe("fastq");
 
     expect(tpl["paired"]).toBe(true);
-    expect(tpl["threads"]).toBe("4");
+    expect(tpl["threads"]).toBe(4);
 
     // repeat child under name_0| prefix
     expect(tpl["adapters_0|seq"]).toEqual({ src: "hda", id: "<dataset_id>" });
@@ -84,13 +84,13 @@ describe("buildInputTemplate", () => {
     expect("adapters" in tpl).toBe(false);
 
     // section children under name| prefix
-    expect(tpl["advanced|min_length"]).toBe("20");
+    expect(tpl["advanced|min_length"]).toBe(20);
     expect(tpl["advanced|db"]).toEqual({ src: "hda", id: "<dataset_id>" });
     expect("advanced" in tpl).toBe(false);
 
     // conditional: selector key + the default case's children
     expect(tpl["quality_filter|method"]).toBe("solexa");
-    expect(tpl["quality_filter|score"]).toBe("0.5");
+    expect(tpl["quality_filter|score"]).toBe(0.5);
     // the other case's children NOT emitted
     expect("quality_filter|cutoff" in tpl).toBe(false);
     expect("quality_filter" in tpl).toBe(false);
@@ -103,14 +103,25 @@ describe("buildInputTemplate", () => {
     ["an optional param without a default", { type: "integer", optional: true, value: null }, null],
     ["a required number without a default", { type: "float", optional: false, value: null }, "<value>"],
     ["a required choice without a default", { type: "select", value: null, options: [["A", "a", false]] }, "<choice>"],
-    ["a hidden param without a default", { type: "hidden", optional: false, value: null }, null],
+    ["several required choices without a default", { type: "select", multiple: true, value: null }, ["<choice>"]],
+    ["a number", { type: "float", value: "1e-3" }, 0.001],
+    ["a column", { type: "data_column", multiple: false, value: "2" }, 2],
+    ["several columns", { type: "data_column", multiple: true, value: "1, 2" }, [1, 2]],
+    ["a choice named by an empty text", { type: "select", value: "" }, ""],
+    ["an optional dataset", { type: "data", optional: true }, null],
+    ["an optional collection", { type: "data_collection", optional: true }, null],
+    ["no color", { type: "color", optional: true, value: "" }, null],
+    ["one choice of several, before 26.2", { type: "select", multiple: true, value: "b" }, ["b"]],
+    ["the one choice of a tree, before 26.2", { type: "drill_down", multiple: false, value: ["a"] }, "a"],
+    ["a flag as the XML's text", { type: "group_tag", multiple: "True", optional: "false" }, ["<value>"]],
+    ["a hidden param without a default", { type: "hidden", optional: false, value: null }, ""],
   ])("%s", (_case, param, expected) => {
     expect(buildInputTemplate([{ name: "p", ...param }])).toEqual({ p: expected });
   });
 
   it.each([
-    [true, { "c|flag": true, "c|when_on": "1" }],
-    [false, { "c|flag": false, "c|when_off": "2" }],
+    [true, { "c|flag": true, "c|when_on": 1 }],
+    [false, { "c|flag": false, "c|when_off": 2 }],
   ])("a boolean selector of %s picks the case named by its truevalue or falsevalue", (value, expected) => {
     const tpl = buildInputTemplate([
       {
@@ -130,6 +141,27 @@ describe("buildInputTemplate", () => {
       },
     ]);
     expect(tpl).toEqual(expected);
+  });
+
+  it.each([
+    [{ min: 0, default: 0 }, { "pair_0|n": 1 }],
+    [{ min: 2, default: 2 }, { "pair_0|n": 1, "pair_1|n": 1 }],
+    [{ min: 0, default: 2 }, { "pair_0|n": 1, "pair_1|n": 1 }],
+  ])("gives a repeat the instances it starts with: %j", (counts, shown) => {
+    const inputs = [{ name: "n", type: "integer", value: "1" }];
+    expect(buildInputTemplate([{ name: "pair", type: "repeat", ...counts, inputs }])).toEqual(shown);
+  });
+
+  it("asks for the choice of a conditional without a default, and shows its first case", () => {
+    const cases = [
+      { value: "a", inputs: [{ name: "x", type: "text", value: "1" }] },
+      { value: "b", inputs: [] },
+    ];
+    const test_param = { name: "s", type: "select", value: null };
+    expect(buildInputTemplate([{ name: "c", type: "conditional", test_param, cases }])).toEqual({
+      "c|s": "<choice>",
+      "c|x": "1",
+    });
   });
 
   it("unknown type gets <value> placeholder", () => {

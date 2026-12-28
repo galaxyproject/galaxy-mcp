@@ -2731,6 +2731,8 @@ def tool_input_template_cases(add: AddCase) -> None:
                             "name": "datasets",
                             "type": "repeat",
                             "title": "Dataset",
+                            "min": 0,
+                            "default": 0,
                             "inputs": [
                                 {"name": "input", "type": "data", "optional": False},
                                 {
@@ -2814,6 +2816,22 @@ def tool_input_template_cases(add: AddCase) -> None:
                                 ["Words", "words", True],
                                 ["Characters", "characters", True],
                             ],
+                        },
+                        {
+                            "name": "format",
+                            "type": "select",
+                            "optional": False,
+                            "multiple": True,
+                            "value": "pdf",
+                            "options": [["PDF", "pdf", True], ["PNG", "png", False]],
+                        },
+                        {"name": "color", "type": "color", "optional": True, "value": ""},
+                        {
+                            "name": "tables",
+                            "type": "repeat",
+                            "min": 2,
+                            "default": 2,
+                            "inputs": [{"name": "weight", "type": "float", "value": "0.5"}],
                         },
                         {"name": "seed", "type": "integer", "optional": True, "value": None},
                         {"name": "cutoff", "type": "float", "optional": False, "value": None},

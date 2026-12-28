@@ -60,6 +60,44 @@
             ]
           },
           {
+            "name": "format",
+            "type": "select",
+            "optional": false,
+            "multiple": true,
+            "value": "pdf",
+            "options": [
+              [
+                "PDF",
+                "pdf",
+                true
+              ],
+              [
+                "PNG",
+                "png",
+                false
+              ]
+            ]
+          },
+          {
+            "name": "color",
+            "type": "color",
+            "optional": true,
+            "value": ""
+          },
+          {
+            "name": "tables",
+            "type": "repeat",
+            "min": 2,
+            "default": 2,
+            "inputs": [
+              {
+                "name": "weight",
+                "type": "float",
+                "value": "0.5"
+              }
+            ]
+          },
+          {
             "name": "seed",
             "type": "integer",
             "optional": true,

@@ -177,9 +177,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `get_tool_input_template` gives the defaults the tool declares, and the conditional branch
   that is its default. Before, every number was `0`, every boolean `false`, every select its
   first choice and every conditional its first branch, so passing the template to `run_tool`
-  ran the tool with other settings than its own, or was refused. An optional or
-  hidden parameter without a default is `null` (unset); a required one is `<value>` or
-  `<choice>`, to be filled in.
+  ran the tool with other settings than its own, or was refused. Defaults have the shape
+  that both `POST /api/tools` and the stricter `POST /api/jobs` take: numbers and columns as
+  numbers, several choices as a list. (Galaxy 24.1 and older refuse a single column given
+  as a number: write it as text there.) An optional parameter without a default, a dataset
+  included, is `null` (unset); a required one is a placeholder to be filled in.
 - `search_tools_by_name`, when it matches the tool listing (Galaxy's search index
   failed), also returns, after its substring matches, the tools whose name, ID
   and description hold every word of the query between them. A phrase that is no

@@ -26,6 +26,8 @@
             "name": "datasets",
             "type": "repeat",
             "title": "Dataset",
+            "min": 0,
+            "default": 0,
             "inputs": [
               {
                 "name": "input",

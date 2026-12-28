@@ -21,19 +21,52 @@ function optionsTruncated(p: Record<string, unknown>): boolean {
   return options.length > MAX_OPTIONS;
 }
 
+/** A group_tag's flags are the XML's own text. */
+const flag = (p: Record<string, unknown>, name: string) =>
+  String(p[name]).toLowerCase() === "true";
+
+function numberOf(value: unknown): unknown {
+  const text = typeof value === "string" ? value.trim() : "";
+  return /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(text) ? Number(text) : value;
+}
+
 /**
- * io_details carries a param's declared default as `value`, already in the form
- * /api/tools reads, so it is passed on as it came. Without one, null leaves an
- * optional or hidden param unset; a required one gets a placeholder Galaxy refuses for a
- * choice, number or column, rather than a setting nobody chose.
+ * A param's default in the shape both POST /api/jobs and POST /api/tools take.
+ *
+ * io_details gives it as Galaxy's web form has it, which /api/jobs refuses in places:
+ * a number as text, several columns as "1,2", "" for no column, color or directory,
+ * and, before Galaxy 26.2, one choice of several without its list and the one choice
+ * of a tree inside a list.
+ */
+function declaredDefault(p: Record<string, unknown>): unknown {
+  const ptype = p["type"] as string;
+  let value = p["value"];
+  if (value == null || (value === "" && !["text", "select", "hidden"].includes(ptype))) return null;
+  if (flag(p, "multiple") && !Array.isArray(value)) {
+    value = ptype === "data_column" ? String(value).split(",") : [value];
+  } else if (!flag(p, "multiple") && Array.isArray(value)) {
+    value = value[0] ?? null;
+  }
+  if (!["integer", "float", "data_column"].includes(ptype)) return value;
+  return Array.isArray(value) ? value.map(numberOf) : numberOf(value);
+}
+
+/**
+ * Without a default, null leaves an optional param unset; a required one gets a
+ * placeholder Galaxy refuses for a choice, number or column, rather than a setting
+ * nobody chose.
  */
 function defaultOrPlaceholder(p: Record<string, unknown>): unknown {
   const ptype = p["type"] as string | undefined;
+  const value = declaredDefault(p);
+  if (value != null) return value;
+  if (flag(p, "optional")) return null;
   if (ptype === "data") return { src: "hda", id: "<dataset_id>" };
   if (ptype === "data_collection") return { src: "hdca", id: "<collection_id>" };
-  if (p["value"] != null) return p["value"];
-  if (p["optional"] || ptype === "hidden") return null;
-  return ptype === "select" ? "<choice>" : "<value>";
+  // Not the caller's to choose; /api/jobs refuses null here.
+  if (ptype === "hidden") return "";
+  const text = ptype === "select" ? "<choice>" : "<value>";
+  return flag(p, "multiple") ? [text] : text;
 }
 
 /**
@@ -59,7 +92,11 @@ function fillParam(p: Record<string, unknown>, prefix: string, out: Record<strin
 
   if (ptype === "repeat") {
     const children = (p["inputs"] as Record<string, unknown>[] | undefined) ?? [];
-    for (const child of children) fillParam(child, `${key}_0|`, out);
+    // /api/jobs refuses a list shorter than min, and does not add up to default.
+    const count = Math.max(1, Number(p["min"] ?? 0), Number(p["default"] ?? 0));
+    for (let i = 0; i < count; i++) {
+      for (const child of children) fillParam(child, `${key}_${i}|`, out);
+    }
   } else if (ptype === "section") {
     const children = (p["inputs"] as Record<string, unknown>[] | undefined) ?? [];
     for (const child of children) fillParam(child, `${key}|`, out);
@@ -67,11 +104,8 @@ function fillParam(p: Record<string, unknown>, prefix: string, out: Record<strin
     const tp = (p["test_param"] as Record<string, unknown> | undefined) ?? {};
     const tpName = tp["name"] as string | undefined;
     const cases = (p["cases"] as Record<string, unknown>[] | undefined) ?? [];
-    const chosen = defaultCase(tp, cases);
-    const shown = chosen ?? cases[0];
-    if (tpName) {
-      out[`${key}|${tpName}`] = chosen ? defaultOrPlaceholder(tp) : (shown?.["value"] ?? "<choice>");
-    }
+    const shown = defaultCase(tp, cases) ?? cases[0];
+    if (tpName) out[`${key}|${tpName}`] = defaultOrPlaceholder(tp);
     const children = (shown?.["inputs"] as Record<string, unknown>[] | undefined) ?? [];
     for (const child of children) fillParam(child, `${key}|`, out);
   } else {
@@ -82,10 +116,11 @@ function fillParam(p: Record<string, unknown>, prefix: string, out: Record<strin
 /**
  * Build a ready-to-fill flattened `inputs` skeleton from a tool's `inputs` array.
  *
- * Data params -> `{"src": "hda", "id": "<dataset_id>"}`, other params -> the
- * default the tool declares, else null when optional or hidden and `<choice>` or `<value>`
- * when required, conditionals -> the default case's selector + that branch's
- * params, repeats -> one `name_0|...` instance, sections -> `name|...`.
+ * Params -> the default the tool declares, in the shape both POST /api/jobs and POST
+ * /api/tools take, else null when optional and a placeholder when required
+ * (`{"src": "hda", "id": "<dataset_id>"}`, `<choice>`, `<value>`), conditionals -> the
+ * selector + the default (else the first) case's params, repeats -> one `name_0|...`
+ * instance, or as many as the tool starts with, sections -> `name|...`.
  */
 export function buildInputTemplate(inputs: unknown[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};

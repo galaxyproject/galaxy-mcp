@@ -67,9 +67,11 @@ a single invocation. The exit-code table that `gxy skill` prints has been update
 The template carries the defaults the tool declares, and the conditional branch that is its default.
 Before, every number was `0`, every boolean `false`, every select its first choice and every
 conditional its first branch, so passing the template to `run_tool` ran the tool with other settings
-than its own, or was refused. An optional or hidden parameter without a default is `null` (unset); a
-required one is `<value>` or `<choice>`, to be filled in. The same change as the Python server's, held
-to the same golden envelopes.
+than its own, or was refused. Defaults have the shape that both `POST /api/tools` and the stricter
+`POST /api/jobs` take: numbers and columns as numbers, several choices as a list. (Galaxy
+24.1 and older refuse a single column given as a number: write it as text there.) An optional
+parameter without a default, a dataset included, is `null` (unset); a required one is a placeholder
+to be filled in. The same change as the Python server's, held to the same golden envelopes.
 
 ### `create_collection`: datasets in a history, as one collection
 

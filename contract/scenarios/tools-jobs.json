@@ -563,7 +563,7 @@
     },
     {
       "id": "tools.input_template.declared_defaults",
-      "note": "The template carries the defaults the tool declares, in the form run_tool sends them back: Show beginning1 keeps its 10 lines, and the job it starts returns them.",
+      "note": "The template gives lineNum the default the tool declares, 10; running the tool with it returns the first 10 lines.",
       "requires": {"tools": ["Show beginning1"]},
       "fixtures": [
         {"as": "h", "history": {"name": "${run.tag}-tools-jobs"}},
@@ -574,7 +574,7 @@
           "call": "get_tool_input_template",
           "args": {"tool_id": "Show beginning1"},
           "expect": [
-            {"path": "data.inputs_template.lineNum", "equals": "10"},
+            {"path": "data.inputs_template.lineNum", "equals": 10},
             {"path": "data.inputs_template.input", "equals": {"src": "hda", "id": "<dataset_id>"}}
           ],
           "save": {"lines": "data.inputs_template.lineNum"},
