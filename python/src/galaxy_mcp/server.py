@@ -2706,6 +2706,8 @@ def run_tool(
     4. Call this function with properly formatted inputs
     5. Monitor job: get_job_details() or check history contents
 
+    Galaxy silently replaces misnamed inputs with defaults; check `params` in get_job_details.
+
     Args:
         history_id: Galaxy history ID (a 16-character hex string).
                     Get from create_history() or get_histories().

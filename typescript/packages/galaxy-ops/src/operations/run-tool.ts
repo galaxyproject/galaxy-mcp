@@ -159,7 +159,8 @@ export const runToolOp: Operation<typeof input, ToolSubmission> = {
     "Run a Galaxy tool. Inputs are Galaxy's legacy format: flat 'section|param' keys, not " +
     "nested objects. This queues the run and " +
     "answers with the jobs and output datasets Galaxy created, in their starting state -- " +
-    "it does not wait for them; poll the jobs with get_job_details.",
+    "it does not wait for them; poll the jobs with get_job_details. " +
+    "Galaxy silently replaces misnamed inputs with defaults; check `params` in get_job_details.",
   input,
   readOnly: false, // executes a tool -- not a read
   run,
