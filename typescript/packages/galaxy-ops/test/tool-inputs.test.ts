@@ -105,6 +105,8 @@ describe("buildInputTemplate", () => {
     ["a required choice without a default", { type: "select", value: null, options: [["A", "a", false]] }, "<choice>"],
     ["several required choices without a default", { type: "select", multiple: true, value: null }, ["<choice>"]],
     ["a number", { type: "float", value: "1e-3" }, 0.001],
+    ["a negative integer", { type: "integer", value: "-1" }, -1],
+    ["a negative decimal", { type: "float", value: "-1.5" }, -1.5],
     ["a column", { type: "data_column", multiple: false, value: "2" }, 2],
     ["several columns", { type: "data_column", multiple: true, value: "1, 2" }, [1, 2]],
     ["a choice named by an empty text", { type: "select", value: "" }, ""],

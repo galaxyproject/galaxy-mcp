@@ -165,6 +165,8 @@ def test_template_section_flattens():
     [
         ({"type": "integer", "value": "10"}, 10),
         ({"type": "integer", "value": "0"}, 0),
+        ({"type": "integer", "value": "-1"}, -1),
+        ({"type": "float", "value": "-1.5"}, -1.5),
         ({"type": "float", "value": "1e-3"}, 0.001),
         ({"type": "boolean", "value": True}, True),
         ({"type": "boolean", "value": False}, False),
