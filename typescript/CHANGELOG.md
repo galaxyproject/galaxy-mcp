@@ -62,6 +62,15 @@ and a malformed history id for `list_jobs`. Lookups by job or invocation id stil
 400 as `not_found` and exit 66, such as `get_job_details`, `get_job_logs` and `get_invocations` for
 a single invocation. The exit-code table that `gxy skill` prints has been updated.
 
+### `get_tool_input_template` gives the tool's own defaults
+
+The template carries the defaults the tool declares, and the conditional branch that is its default.
+Before, every number was `0`, every boolean `false`, every select its first choice and every
+conditional its first branch, so passing the template to `run_tool` ran the tool with other settings
+than its own, or was refused. An optional or hidden parameter without a default is `null` (unset); a
+required one is `<value>` or `<choice>`, to be filled in. The same change as the Python server's, held
+to the same golden envelopes.
+
 ### `create_collection`: datasets in a history, as one collection
 
 A new write operation on both servers over `POST /api/histories/{id}/contents`, the request

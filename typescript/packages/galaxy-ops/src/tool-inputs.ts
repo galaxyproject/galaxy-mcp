@@ -21,18 +21,34 @@ function optionsTruncated(p: Record<string, unknown>): boolean {
   return options.length > MAX_OPTIONS;
 }
 
-function placeholder(p: Record<string, unknown>): unknown {
+/**
+ * io_details carries a param's declared default as `value`, already in the form
+ * /api/tools reads, so it is passed on as it came. Without one, null leaves an
+ * optional or hidden param unset; a required one gets a placeholder Galaxy refuses for a
+ * choice, number or column, rather than a setting nobody chose.
+ */
+function defaultOrPlaceholder(p: Record<string, unknown>): unknown {
   const ptype = p["type"] as string | undefined;
   if (ptype === "data") return { src: "hda", id: "<dataset_id>" };
   if (ptype === "data_collection") return { src: "hdca", id: "<collection_id>" };
-  if (ptype === "select") {
-    const choices = optionValues(p);
-    return choices.length > 0 ? choices[0] : "<choice>";
-  }
-  if (ptype === "boolean") return false;
-  if (ptype === "integer") return 0;
-  if (ptype === "float") return 0;
-  return "<value>";
+  if (p["value"] != null) return p["value"];
+  if (p["optional"] || ptype === "hidden") return null;
+  return ptype === "select" ? "<choice>" : "<value>";
+}
+
+/**
+ * A boolean selector's value is true/false, while its cases are named after its
+ * truevalue and falsevalue (Conditional.get_current_case).
+ */
+function defaultCase(
+  testParam: Record<string, unknown>,
+  cases: Record<string, unknown>[],
+): Record<string, unknown> | undefined {
+  const value =
+    testParam["type"] === "boolean"
+      ? testParam[testParam["value"] ? "truevalue" : "falsevalue"]
+      : testParam["value"];
+  return cases.find((c) => c["value"] === value);
 }
 
 function fillParam(p: Record<string, unknown>, prefix: string, out: Record<string, unknown>): void {
@@ -51,24 +67,25 @@ function fillParam(p: Record<string, unknown>, prefix: string, out: Record<strin
     const tp = (p["test_param"] as Record<string, unknown> | undefined) ?? {};
     const tpName = tp["name"] as string | undefined;
     const cases = (p["cases"] as Record<string, unknown>[] | undefined) ?? [];
-    const first = cases[0] ?? null;
-    const selValue = first != null ? (first["value"] as unknown) : "<choice>";
-    if (tpName) out[`${key}|${tpName}`] = selValue;
-    if (first) {
-      const firstInputs = (first["inputs"] as Record<string, unknown>[] | undefined) ?? [];
-      for (const child of firstInputs) fillParam(child, `${key}|`, out);
+    const chosen = defaultCase(tp, cases);
+    const shown = chosen ?? cases[0];
+    if (tpName) {
+      out[`${key}|${tpName}`] = chosen ? defaultOrPlaceholder(tp) : (shown?.["value"] ?? "<choice>");
     }
+    const children = (shown?.["inputs"] as Record<string, unknown>[] | undefined) ?? [];
+    for (const child of children) fillParam(child, `${key}|`, out);
   } else {
-    out[key] = placeholder(p);
+    out[key] = defaultOrPlaceholder(p);
   }
 }
 
 /**
  * Build a ready-to-fill flattened `inputs` skeleton from a tool's `inputs` array.
  *
- * Data params -> `{"src": "hda", "id": "<dataset_id>"}`, selects -> first choice,
- * conditionals -> first-case selector + that branch's params, repeats -> one
- * `name_0|...` instance, sections -> `name|...`.
+ * Data params -> `{"src": "hda", "id": "<dataset_id>"}`, other params -> the
+ * default the tool declares, else null when optional or hidden and `<choice>` or `<value>`
+ * when required, conditionals -> the default case's selector + that branch's
+ * params, repeats -> one `name_0|...` instance, sections -> `name|...`.
  */
 export function buildInputTemplate(inputs: unknown[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};

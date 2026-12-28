@@ -525,22 +525,31 @@ def _options_truncated(p: dict[str, Any]) -> bool:
     return len(p.get("options") or []) > _MAX_OPTIONS
 
 
-def _placeholder(p: dict[str, Any]) -> Any:
+def _default_or_placeholder(p: dict[str, Any]) -> Any:
+    # io_details carries a param's declared default as `value`, already in the form
+    # /api/tools reads, so it is passed on as it came. Without one, null leaves an
+    # optional or hidden param unset; a required one gets a placeholder Galaxy refuses for a
+    # choice, number or column, rather than a setting nobody chose.
     ptype = p.get("type")
     if ptype == "data":
         return {"src": "hda", "id": "<dataset_id>"}
     if ptype == "data_collection":
         return {"src": "hdca", "id": "<collection_id>"}
-    if ptype == "select":
-        choices = _option_values(p)
-        return choices[0] if choices else "<choice>"
-    if ptype == "boolean":
-        return False
-    if ptype == "integer":
-        return 0
-    if ptype == "float":
-        return 0.0
-    return "<value>"
+    value = p.get("value")
+    if value is not None:
+        return value
+    if p.get("optional") or ptype == "hidden":
+        return None
+    return "<choice>" if ptype == "select" else "<value>"
+
+
+def _default_case(test_param: dict[str, Any], cases: list[dict[str, Any]]) -> dict[str, Any] | None:
+    # A boolean selector's value is true/false, while its cases are named after its
+    # truevalue and falsevalue (Conditional.get_current_case).
+    value = test_param.get("value")
+    if test_param.get("type") == "boolean":
+        value = test_param.get("truevalue" if value else "falsevalue")
+    return next((case for case in cases if case.get("value") == value), None)
 
 
 def _fill_param(p: dict[str, Any], prefix: str, out: dict[str, Any]) -> None:
@@ -559,24 +568,27 @@ def _fill_param(p: dict[str, Any], prefix: str, out: dict[str, Any]) -> None:
         tp = p.get("test_param") or {}
         tp_name = tp.get("name")
         cases = p.get("cases", [])
-        first = cases[0] if cases else None
-        sel_value = first.get("value") if first else "<choice>"
+        case = _default_case(tp, cases)
+        selector = _default_or_placeholder(tp)
+        if case is None:
+            case = cases[0] if cases else {}
+            selector = case.get("value", "<choice>")
         if tp_name:
-            out[f"{key}|{tp_name}"] = sel_value
-        if first:
-            for child in first.get("inputs", []):
-                _fill_param(child, prefix=f"{key}|", out=out)
+            out[f"{key}|{tp_name}"] = selector
+        for child in case.get("inputs", []):
+            _fill_param(child, prefix=f"{key}|", out=out)
     else:
-        out[key] = _placeholder(p)
+        out[key] = _default_or_placeholder(p)
 
 
 def build_input_template(tool_info: dict[str, Any]) -> dict[str, Any]:
     """Build a ready-to-fill flattened ``inputs`` skeleton from a tool schema.
 
-    Data params -> ``{"src": "hda", "id": "<dataset_id>"}``; selects -> a valid
-    choice; conditionals -> the first case's selector + that branch's params;
-    repeats -> one ``name_0|...`` instance (duplicate with ``name_1|...`` to add
-    more); sections -> ``name|...``.
+    Data params -> ``{"src": "hda", "id": "<dataset_id>"}``; other params -> the
+    default the tool declares, else ``None`` when optional or hidden and
+    ``"<choice>"`` or ``"<value>"`` when required; conditionals -> the default
+    case's selector + that branch's params; repeats -> one ``name_0|...`` instance
+    (duplicate with ``name_1|...`` to add more); sections -> ``name|...``.
     """
     out: dict[str, Any] = {}
     if not isinstance(tool_info, dict):

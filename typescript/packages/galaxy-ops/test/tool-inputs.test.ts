@@ -14,6 +14,7 @@ const TOOL_INPUTS = [
   {
     name: "format",
     type: "select",
+    value: "fastq",
     options: [
       ["FASTQ", "fastq", true],
       ["FASTA", "fasta", false],
@@ -21,8 +22,8 @@ const TOOL_INPUTS = [
     ],
   },
   // boolean and integer
-  { name: "paired", type: "boolean" },
-  { name: "threads", type: "integer" },
+  { name: "paired", type: "boolean", value: true },
+  { name: "threads", type: "integer", value: "4" },
   // repeat with one child
   {
     name: "adapters",
@@ -34,20 +35,21 @@ const TOOL_INPUTS = [
     name: "advanced",
     type: "section",
     inputs: [
-      { name: "min_length", type: "integer" },
+      { name: "min_length", type: "integer", value: "20" },
       { name: "db", type: "data" },
     ],
   },
-  // conditional: test_param is a select; first case has one child
+  // conditional: test_param is a select; its default is the second case
   {
     name: "quality_filter",
     type: "conditional",
     test_param: {
       name: "method",
       type: "select",
+      value: "solexa",
       options: [
-        ["Phred", "phred", true],
-        ["Solexa", "solexa", false],
+        ["Phred", "phred", false],
+        ["Solexa", "solexa", true],
       ],
     },
     cases: [
@@ -57,7 +59,7 @@ const TOOL_INPUTS = [
       },
       {
         value: "solexa",
-        inputs: [{ name: "score", type: "float" }],
+        inputs: [{ name: "score", type: "float", value: "0.5" }],
       },
     ],
   },
@@ -70,14 +72,11 @@ describe("buildInputTemplate", () => {
     // data
     expect(tpl["input_file"]).toEqual({ src: "hda", id: "<dataset_id>" });
 
-    // select -> first option value
+    // select, boolean, integer -> the declared default
     expect(tpl["format"]).toBe("fastq");
 
-    // boolean -> false
-    expect(tpl["paired"]).toBe(false);
-
-    // integer -> 0
-    expect(tpl["threads"]).toBe(0);
+    expect(tpl["paired"]).toBe(true);
+    expect(tpl["threads"]).toBe("4");
 
     // repeat child under name_0| prefix
     expect(tpl["adapters_0|seq"]).toEqual({ src: "hda", id: "<dataset_id>" });
@@ -85,21 +84,52 @@ describe("buildInputTemplate", () => {
     expect("adapters" in tpl).toBe(false);
 
     // section children under name| prefix
-    expect(tpl["advanced|min_length"]).toBe(0);
+    expect(tpl["advanced|min_length"]).toBe("20");
     expect(tpl["advanced|db"]).toEqual({ src: "hda", id: "<dataset_id>" });
     expect("advanced" in tpl).toBe(false);
 
-    // conditional: selector key + first case children
-    expect(tpl["quality_filter|method"]).toBe("phred");
-    expect(tpl["quality_filter|cutoff"]).toBe(0);
-    // second case children NOT emitted
-    expect("quality_filter|score" in tpl).toBe(false);
+    // conditional: selector key + the default case's children
+    expect(tpl["quality_filter|method"]).toBe("solexa");
+    expect(tpl["quality_filter|score"]).toBe("0.5");
+    // the other case's children NOT emitted
+    expect("quality_filter|cutoff" in tpl).toBe(false);
     expect("quality_filter" in tpl).toBe(false);
   });
 
-  it("float placeholder is 0 (matching Python 0.0)", () => {
-    const tpl = buildInputTemplate([{ name: "x", type: "float" }]);
-    expect(tpl["x"]).toBe(0);
+  it.each([
+    ["a false default", { type: "boolean", value: false }, false],
+    ["an empty default", { type: "text", value: "" }, ""],
+    ["preselected choices", { type: "select", multiple: true, value: ["b"], options: [["A", "a", false], ["B", "b", true]] }, ["b"]],
+    ["an optional param without a default", { type: "integer", optional: true, value: null }, null],
+    ["a required number without a default", { type: "float", optional: false, value: null }, "<value>"],
+    ["a required choice without a default", { type: "select", value: null, options: [["A", "a", false]] }, "<choice>"],
+    ["a hidden param without a default", { type: "hidden", optional: false, value: null }, null],
+  ])("%s", (_case, param, expected) => {
+    expect(buildInputTemplate([{ name: "p", ...param }])).toEqual({ p: expected });
+  });
+
+  it.each([
+    [true, { "c|flag": true, "c|when_on": "1" }],
+    [false, { "c|flag": false, "c|when_off": "2" }],
+  ])("a boolean selector of %s picks the case named by its truevalue or falsevalue", (value, expected) => {
+    const tpl = buildInputTemplate([
+      {
+        name: "c",
+        type: "conditional",
+        test_param: {
+          name: "flag",
+          type: "boolean",
+          value,
+          truevalue: "--on",
+          falsevalue: "--off",
+        },
+        cases: [
+          { value: "--on", inputs: [{ name: "when_on", type: "integer", value: "1" }] },
+          { value: "--off", inputs: [{ name: "when_off", type: "integer", value: "2" }] },
+        ],
+      },
+    ]);
+    expect(tpl).toEqual(expected);
   });
 
   it("unknown type gets <value> placeholder", () => {

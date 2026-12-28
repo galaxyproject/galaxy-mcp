@@ -270,7 +270,7 @@ should ever become primary is a question for after the live suite exists and Loo
    refreshes the built-in snapshot, so recorded parity cannot quietly go stale.
 2. **Make the ratchet mechanically one-way** (compare against the merge base) instead of
    reviewer-enforced.
-3. **More golden cases where coverage is thin**, starting with `get_tool_input_template` (3
+3. **More golden cases where coverage is thin**, starting with `get_tool_input_template` (4
    cases). The envelope replay already does what #118 proposed one level up: every tool that uses
    a ported helper (templates, workflow-input normalisation, search ranking, paging) is replayed
    through both surfaces.

@@ -96,7 +96,7 @@
               {
                 "name": "threshold",
                 "type": "integer",
-                "value": 5
+                "value": "5"
               }
             ]
           }

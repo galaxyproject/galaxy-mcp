@@ -42,7 +42,7 @@ export const getToolInputTemplateOp: Operation<typeof input, ToolInputTemplateRe
   name: "get_tool_input_template",
   domain: "tools",
   summary:
-    "Return a ready-to-fill inputs skeleton for a Galaxy tool, plus a compact parameter summary. Call before run_tool when unsure how to shape inputs.",
+    "Return a ready-to-fill inputs skeleton for a Galaxy tool, plus a compact parameter summary. Values that are not <placeholders> are the tool's own defaults; null leaves an optional parameter unset. A repeat shows one instance (name_0|...): delete its keys if you need none. Call before run_tool when unsure how to shape inputs.",
   input,
   run,
   project: (out, i) => ({

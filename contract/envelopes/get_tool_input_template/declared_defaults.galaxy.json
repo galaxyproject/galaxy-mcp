@@ -1,0 +1,173 @@
+{
+  "$comment": "Canned Galaxy replies -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. Matched by method and path; where a route declares a query, every declared parameter must match, and the most specific matching route wins.",
+  "baseUrl": "https://galaxy.example/",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/tools/defaults",
+      "query": {},
+      "status": 200,
+      "headers": {},
+      "body": {
+        "id": "defaults",
+        "name": "Defaults",
+        "version": "1.0.0",
+        "inputs": [
+          {
+            "name": "lines",
+            "type": "integer",
+            "optional": false,
+            "value": "10"
+          },
+          {
+            "name": "header",
+            "type": "boolean",
+            "optional": false,
+            "value": true
+          },
+          {
+            "name": "columns",
+            "type": "data_column",
+            "optional": false,
+            "multiple": true,
+            "value": "1,2"
+          },
+          {
+            "name": "report",
+            "type": "select",
+            "optional": true,
+            "multiple": true,
+            "value": [
+              "words",
+              "characters"
+            ],
+            "options": [
+              [
+                "Lines",
+                "lines",
+                false
+              ],
+              [
+                "Words",
+                "words",
+                true
+              ],
+              [
+                "Characters",
+                "characters",
+                true
+              ]
+            ]
+          },
+          {
+            "name": "seed",
+            "type": "integer",
+            "optional": true,
+            "value": null
+          },
+          {
+            "name": "cutoff",
+            "type": "float",
+            "optional": false,
+            "value": null
+          },
+          {
+            "name": "hashes",
+            "type": "select",
+            "optional": false,
+            "multiple": true,
+            "value": null,
+            "options": [
+              [
+                "MD5",
+                "md5",
+                false
+              ],
+              [
+                "SHA1",
+                "sha1",
+                false
+              ]
+            ]
+          },
+          {
+            "name": "marker",
+            "type": "hidden",
+            "optional": false,
+            "value": null
+          },
+          {
+            "name": "reference",
+            "type": "conditional",
+            "test_param": {
+              "name": "source",
+              "type": "select",
+              "value": "cached",
+              "options": [
+                [
+                  "From history",
+                  "user",
+                  false
+                ],
+                [
+                  "Built-in",
+                  "cached",
+                  true
+                ]
+              ]
+            },
+            "cases": [
+              {
+                "value": "user",
+                "inputs": [
+                  {
+                    "name": "file",
+                    "type": "data",
+                    "optional": false
+                  }
+                ]
+              },
+              {
+                "value": "cached",
+                "inputs": [
+                  {
+                    "name": "build",
+                    "type": "text",
+                    "value": "hg38"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "name": "filter",
+            "type": "conditional",
+            "test_param": {
+              "name": "enabled",
+              "type": "boolean",
+              "value": false,
+              "truevalue": "--filter",
+              "falsevalue": ""
+            },
+            "cases": [
+              {
+                "value": "--filter",
+                "inputs": [
+                  {
+                    "name": "min",
+                    "type": "integer",
+                    "value": "3"
+                  }
+                ]
+              },
+              {
+                "value": "",
+                "inputs": []
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

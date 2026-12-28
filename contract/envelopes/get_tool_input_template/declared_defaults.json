@@ -1,0 +1,135 @@
+{
+  "data": {
+    "tool_id": "defaults",
+    "inputs_template": {
+      "lines": "10",
+      "header": true,
+      "columns": "1,2",
+      "report": [
+        "words",
+        "characters"
+      ],
+      "seed": null,
+      "cutoff": "<value>",
+      "hashes": "<choice>",
+      "marker": null,
+      "reference|source": "cached",
+      "reference|build": "hg38",
+      "filter|enabled": false
+    },
+    "parameters": [
+      {
+        "name": "lines",
+        "type": "integer",
+        "optional": false
+      },
+      {
+        "name": "header",
+        "type": "boolean",
+        "optional": false
+      },
+      {
+        "name": "columns",
+        "type": "data_column",
+        "optional": false
+      },
+      {
+        "name": "report",
+        "type": "select",
+        "optional": true,
+        "choices": [
+          "lines",
+          "words",
+          "characters"
+        ]
+      },
+      {
+        "name": "seed",
+        "type": "integer",
+        "optional": true
+      },
+      {
+        "name": "cutoff",
+        "type": "float",
+        "optional": false
+      },
+      {
+        "name": "hashes",
+        "type": "select",
+        "optional": false,
+        "choices": [
+          "md5",
+          "sha1"
+        ]
+      },
+      {
+        "name": "marker",
+        "type": "hidden",
+        "optional": false
+      },
+      {
+        "name": "reference",
+        "type": "conditional",
+        "selector": {
+          "name": "source",
+          "type": "select",
+          "choices": [
+            "user",
+            "cached"
+          ],
+          "key_hint": "reference|source"
+        },
+        "cases": [
+          {
+            "when": "user",
+            "params": [
+              {
+                "name": "file",
+                "type": "data",
+                "optional": false
+              }
+            ]
+          },
+          {
+            "when": "cached",
+            "params": [
+              {
+                "name": "build",
+                "type": "text"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "filter",
+        "type": "conditional",
+        "selector": {
+          "name": "enabled",
+          "type": "boolean",
+          "choices": [],
+          "key_hint": "filter|enabled"
+        },
+        "cases": [
+          {
+            "when": "--filter",
+            "params": [
+              {
+                "name": "min",
+                "type": "integer"
+              }
+            ]
+          },
+          {
+            "when": "",
+            "params": []
+          }
+        ]
+      }
+    ]
+  },
+  "success": true,
+  "message": "Built an input template for tool 'defaults'. Replace placeholders (e.g. <dataset_id>) and pass the result as `inputs` to run_tool.",
+  "count": null,
+  "pagination": null
+}
