@@ -147,6 +147,7 @@ export { revertPageRevisionOp, revertPageRevision } from "./operations/revert-pa
 export { contentHash, malformedObjectIds } from "./operations/pages-common";
 export type {
   PageSummary,
+  Linked,
   PageDetail,
   HashedPage,
   PageRevisionSummary,

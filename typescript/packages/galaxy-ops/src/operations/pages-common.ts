@@ -76,7 +76,8 @@ export type Linked<P> = P & { url: string | null };
  * opens one sees it only if Galaxy lets them see the page.
  */
 export function linkPage<P extends Pick<PageSummary, "id" | "history_id">>(page: P, ctx: GalaxyContext): Linked<P> {
-  const galaxy = shownUrl(ctx.baseUrl);
+  // As the requests go out: without the slashes the address was configured with.
+  const galaxy = shownUrl(ctx.baseUrl?.replace(/\/+$/, ""));
   const path = page.history_id
     ? `histories/${encodeURIComponent(page.history_id)}/pages/${encodeURIComponent(page.id)}?displayOnly=true`
     : `published/page?id=${encodeURIComponent(page.id)}`;
