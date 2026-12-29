@@ -282,8 +282,11 @@ describe("a figure in an opened row", () => {
    */
   async function openPdf(pdf: string, change = (library: typeof globalThis & Record<string, any>, _card: ReturnType<typeof runCard>) => library.pdfjsLib) {
     const card = await open({ extension: "pdf", file_size: pdf.length });
-    const { createCanvas } = createRequire(createRequire(import.meta.url).resolve("pdfjs-dist/package.json"))("@napi-rs/canvas");
+    const { createCanvas, DOMMatrix, Path2D } = createRequire(createRequire(import.meta.url).resolve("pdfjs-dist/package.json"))("@napi-rs/canvas");
     const world = globalThis as typeof globalThis & Record<string, any>;
+    // A browser has these. In Node, PDF.js looks for a canvas package of its own, which it finds, or
+    // finds in another install, depending on how the tests are started.
+    Object.assign(world, { DOMMatrix, Path2D });
     // One realm for the page and PDF.js, as in a browser.
     card.page.Uint8Array = Uint8Array;
     const create = (card.page.document as { createElement: (tag: string) => Node }).createElement;
