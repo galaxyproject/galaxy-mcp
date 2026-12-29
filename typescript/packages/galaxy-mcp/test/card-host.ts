@@ -61,7 +61,7 @@ export function runCard(html: string) {
   const parent = { postMessage: (message: Record<string, any>) => sent.push(message) };
   const listeners: ((event: { source: unknown; data: unknown }) => void)[] = [];
   const script = html.match(/<script>([\s\S]*)<\/script>/)![1]!;
-  runInNewContext(script, {
+  const page: Record<string, unknown> = {
     window: { parent, addEventListener: (type: string, f: (typeof listeners)[number]) => type === "message" && listeners.push(f) },
     document: {
       getElementById: () => root,
@@ -79,10 +79,13 @@ export function runCard(html: string) {
     clearTimeout,
     atob,
     btoa,
-  });
+  };
+  runInNewContext(script, page);
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
   const card = {
     root,
+    /** The page's globals. */
+    page,
     sent,
     deliver: async (data: Record<string, unknown>) => {
       for (const listener of listeners) listener({ source: parent, data: { jsonrpc: "2.0", ...data } });
