@@ -69,9 +69,8 @@ function message({ datasets, missing, more }: DatasetsWait): string {
   }
   if (!asked) {
     return (
-      "No dataset in this history is processing now. That does not show that a run finished: " +
-      "one that just started may not have created its datasets yet. Look for them with " +
-      "get_history_contents."
+      "No dataset in this history is processing now. A run that just started may not have " +
+      "created its datasets yet; for a workflow, read its outcome with get_invocations."
     );
   }
   if (ready + missing.length < asked) absent += " The rest will not change by themselves.";

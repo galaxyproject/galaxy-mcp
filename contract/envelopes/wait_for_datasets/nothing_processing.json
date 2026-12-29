@@ -5,7 +5,7 @@
     "missing": []
   },
   "success": true,
-  "message": "No dataset in this history is processing now. That does not show that a run finished: one that just started may not have created its datasets yet. Look for them with get_history_contents.",
+  "message": "No dataset in this history is processing now. A run that just started may not have created its datasets yet; for a workflow, read its outcome with get_invocations.",
   "count": null,
   "pagination": null
 }
