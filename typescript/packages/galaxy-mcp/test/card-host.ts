@@ -4,8 +4,8 @@
  */
 import { runInNewContext } from "node:vm";
 
-export const toolResult = (data: unknown, pagination: Record<string, unknown> | null = null) => ({
-  content: [{ type: "text", text: JSON.stringify({ success: true, data, pagination }) }],
+export const toolResult = (data: unknown, pagination: Record<string, unknown> | null = null, server?: string) => ({
+  content: [{ type: "text", text: JSON.stringify({ success: true, data, pagination, server }) }],
 });
 
 /** The few DOM pieces the page uses. Text is kept as plain strings among the children. */
@@ -28,8 +28,16 @@ export class Node {
   addEventListener(type: string, listener: () => unknown) {
     this.listeners[type] = listener;
   }
-  /** An image's: nothing here can be broken. */
-  async decode() {}
+  /** An image's. One whose bytes start with "broken" cannot be decoded. */
+  src = "";
+  naturalWidth = 100;
+  async decode() {
+    if (atob(this.src.split(",")[1] ?? "").startsWith("broken")) throw new Error("The source image cannot be decoded.");
+  }
+  style = { setProperty() {} };
+  set textContent(text: string) {
+    this.children = [text];
+  }
   setAttribute(name: string, value: string) {
     this.attributes[name] = value;
   }
@@ -82,9 +90,9 @@ export function runCard(html: string) {
     },
     initialize: (hostContext: Record<string, unknown> = {}) =>
       card.deliver({ id: sent[0]!.id, result: { hostCapabilities: { serverTools: {} }, hostContext } }),
-    open: async (args: Record<string, unknown>, data: unknown, pagination: Record<string, unknown> | null) => {
+    open: async (args: Record<string, unknown>, data: unknown, pagination: Record<string, unknown> | null, server?: string) => {
       await card.deliver({ method: "ui/notifications/tool-input", params: { arguments: args } });
-      await card.deliver({ method: "ui/notifications/tool-result", params: toolResult(data, pagination) });
+      await card.deliver({ method: "ui/notifications/tool-result", params: toolResult(data, pagination, server) });
     },
     button: (label: string) => root.all((n) => n.tag === "button" && n.text === label)[0],
     click: async (label: string) => {

@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createGalaxyContext } from "@galaxyproject/galaxy-ops";
 import { cardPage } from "../src/apps/card-page";
-import { datasetsCard } from "../src/apps/cards";
+import { datasetsCard, historyCard } from "../src/apps/cards";
 import { buildServer } from "../src/server";
 import { runCard } from "./card-host";
 
@@ -51,6 +51,13 @@ describe("the read behind a card's figures", () => {
     expect((await whole(several, "read_dataset_bytes", { dataset_id: "d1", extension: "png", server: "eu" })).equals(file)).toBe(true);
   });
 
+  it("refuses a file whose size Galaxy does not say", async () => {
+    const unsized = createGalaxyContext({ baseUrl: "http://galaxy.invalid", apiKey: "k", fetchImpl: async () => new Response("abc", { status: 200 }) });
+    const refused = await (await connect(unsized)).callTool({ name: "read_dataset_bytes", arguments: { dataset_id: "d1", extension: "png" } });
+    expect(refused.isError).toBe(true);
+    expect(JSON.stringify(refused.content)).toContain("did not say how large");
+  });
+
   it("says why a file could not be read", async () => {
     const refused = await (await connect(at("http://galaxy.invalid"))).callTool({ name: "read_dataset_bytes", arguments: { dataset_id: "gone", extension: "png" } });
     expect(refused.isError).toBe(true);
@@ -59,10 +66,10 @@ describe("the read behind a card's figures", () => {
 });
 
 describe("a figure in an opened row", () => {
-  const open = async (dataset: Record<string, unknown>) => {
+  const open = async (dataset: Record<string, unknown>, server?: string) => {
     const card = runCard(cardPage(datasetsCard));
     await card.initialize();
-    await card.open({}, { selected: [{ id: "d1", status: "available", dataset: { id: "d1", hid: 1, name: "plot", state: "ok", file_size: 9, ...dataset } }], available: 1 }, null);
+    await card.open({}, { selected: [{ id: "d1", status: "available", dataset: { id: "d1", hid: 1, name: "plot", state: "ok", file_size: 9, ...dataset } }], available: 1 }, null, server);
     return card;
   };
   const calls = (card: ReturnType<typeof runCard>) => card.sent.filter((m) => m.method === "tools/call");
@@ -82,13 +89,16 @@ describe("a figure in an opened row", () => {
     expect(image.alt).toBe("plot");
   });
 
-  it("is not read when it is too large, not ready, purged, or of a format browsers do not show", async () => {
+  it("is not read when it is too large, empty, not ready, purged, not the user's to see, or of a format browsers do not show", async () => {
     const large = await open({ extension: "png", file_size: 50 * 1024 * 1024 });
-    expect(large.root.text).toContain("This figure is 50.0 MB, too large to show here.");
-    for (const card of [large, await open({ extension: "png", state: "running" }), await open({ extension: "tiff" })]) {
+    expect(large.root.text).toContain("This file is 50.0 MB, too large to show here.");
+    const empty = await open({ extension: "png", file_size: 0 });
+    expect(empty.root.text).toContain("The dataset is empty.");
+    const others = [{ state: "running" }, { purged: true }, { accessible: false }, { extension: "tiff" }];
+    for (const card of [large, empty, ...(await Promise.all(others.map((other) => open({ extension: "png", ...other }))))]) {
       expect(calls(card).filter((m) => m.params.name === "read_dataset_bytes")).toEqual([]);
+      expect(card.button("Retry")).toBeUndefined();
     }
-    expect(calls(await open({ extension: "png", purged: true })).filter((m) => m.params.name === "read_dataset_bytes")).toEqual([]);
   });
 
   it("asks for no more once a piece has failed, or once the file turns out to be too large", async () => {
@@ -104,6 +114,72 @@ describe("a figure in an opened row", () => {
     await large.deliver({ id: calls(large)[0]!.id, result: { content: [], structuredContent: { bytes: "AAAA", offset: 0, total: 50 * 1024 * 1024 } } });
     expect(calls(large)).toHaveLength(1);
     expect(large.root.text).toContain("too large to show here");
+  });
+
+  it("opens in a history card too, in every format browsers show", async () => {
+    const formats = { png: "png", jpg: "jpeg", jpeg: "jpeg", gif: "gif", webp: "webp", bmp: "bmp", svg: "svg+xml" };
+    const card = runCard(cardPage(historyCard));
+    await card.initialize();
+    const contents = Object.keys(formats).map((extension, n) => ({ id: extension, hid: n + 1, name: extension, history_content_type: "dataset", extension, state: "ok", accessible: true }));
+    for (const [n, [extension, type]] of Object.entries(formats).entries()) {
+      await card.open({ history_id: "h1" }, { history_id: "h1", contents: [contents[n]] }, null);
+      await card.root.all((node) => node.tag === "button" && node.text.includes(extension))[0]!.listeners.click!();
+      const call = calls(card).at(-1)!;
+      expect(call.params).toEqual({ name: "read_dataset_bytes", arguments: { dataset_id: extension, extension, offset: 0 } });
+      await card.deliver({ id: call.id, result: piece(0, 9) });
+      expect(card.root.all((node) => node.tag === "img").at(-1)!.src).toMatch(`data:image/${type};base64,`);
+    }
+  });
+
+  it("is read from the Galaxy the card came from, and from no other", async () => {
+    const card = await open({ extension: "png" }, "eu");
+    expect(calls(card)[0]!.params.arguments).toEqual({ dataset_id: "d1", extension: "png", offset: 0, server: "eu" });
+    await card.deliver({ id: calls(card)[0]!.id, result: piece(0, 9) });
+    expect(card.root.text).toContain("The answer came from another Galaxy.");
+  });
+
+  it("keeps the card's buttons while its pieces arrive, so a click on one is not lost", async () => {
+    const card = await open({ extension: "png" });
+    const back = card.button("Back");
+    await card.deliver({ id: calls(card)[0]!.id, result: piece(0, 3) });
+    await card.deliver({ id: calls(card)[1]!.id, result: piece(3, 6) });
+    expect(card.root.text).toContain("Loading\u2026 67%");
+    expect(card.button("Back")).toBe(back);
+  });
+
+  it("is not shown with a part missing, and offers no retry for a file that is no image", async () => {
+    const short = await open({ extension: "png" });
+    await short.deliver({ id: calls(short)[0]!.id, result: piece(0, 4) });
+    await short.deliver({ id: calls(short)[1]!.id, result: piece(4, 6) });
+    expect(short.root.text).toContain("Part of the file is missing.");
+    expect(short.button("Retry")).toBeDefined();
+
+    const broken = await open({ extension: "png" });
+    const bytes = Buffer.from("broken image");
+    await broken.deliver({ id: calls(broken)[0]!.id, result: { content: [], structuredContent: { bytes: bytes.toString("base64"), offset: 0, total: bytes.length } } });
+    expect(broken.root.text).toContain("This image could not be shown.");
+    expect(broken.button("Retry")).toBeUndefined();
+  });
+
+  it("zooms in and out", async () => {
+    const card = await open({ extension: "png" });
+    await card.deliver({ id: calls(card)[0]!.id, result: piece(0, 9) });
+    const box = () => card.root.all((node) => node.className.startsWith("figure"))[0]!.className;
+    await card.click("Zoom in");
+    expect(box()).toBe("figure zoomed");
+    await card.click("Zoom out");
+    expect(box()).toBe("figure");
+  });
+
+  it("reaches the card whole through the server's own tool", async () => {
+    const client = await connect({ us: at("http://us.invalid"), eu: at("http://eu.invalid") });
+    const card = await open({ extension: "png", file_size: file.length }, "eu");
+    for (let answered = 0; answered < calls(card).length; answered++) {
+      const { id, params } = calls(card)[answered]!;
+      await card.deliver({ id, result: await client.callTool(params) });
+    }
+    expect(calls(card).length).toBeGreaterThan(2);
+    expect(card.root.all((node) => node.tag === "img")[0]!.src).toBe("data:image/png;base64," + file.toString("base64"));
   });
 
   it("says what went wrong and offers a retry, and stops reading once the user goes back", async () => {

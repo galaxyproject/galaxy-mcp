@@ -129,8 +129,8 @@ An opened dataset in the ok state also shows what it holds, from `get_dataset_de
 image, from its file:
 
 - text as up to its first 20 lines. Reading more is the agent's job.
-- a `png`, `jpg`, `gif`, `webp`, `bmp` or `svg` image of up to 10 MB as the image, on white in either
-  theme.
+- a `png`, `jpg`, `jpeg`, `gif`, `webp`, `bmp` or `svg` image of up to 10 MB as the image, on white
+  in either theme.
 - for a datatype with no text preview, such as BAM, Galaxy's reason. A preview Galaxy failed to read
   can be retried.
 
@@ -146,7 +146,8 @@ A card is a self-contained page with no external resources. It reads only throug
 host relays, so it never holds a Galaxy credential, and the server declares that it may call only
 the reads it pages through, `get_dataset_details` and `read_dataset_bytes`; hosts that honour
 `_meta.ui.visibility` enforce this. `read_dataset_bytes` is for the cards alone: it hands them an
-image's file in pieces of 96 KB, outside the text a model reads. Hiding it leaves the cards without
+image's file in pieces of 96 KB, as structured content, which hosts with MCP Apps keep out of the
+model's context. Hiding it leaves the cards without
 images. Hosts without MCP Apps just see the `show_*` tools' results.
 
 ## Hiding tools

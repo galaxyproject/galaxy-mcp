@@ -156,7 +156,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   .fullscreen .figure > * { max-height: max(560px, calc(100vh - 260px)); }
   .figure.zoomed { max-height: 560px; place-items: start; }
   .fullscreen .figure.zoomed { max-height: max(560px, calc(100vh - 260px)); }
-  .figure.zoomed > * { width: 200%; max-width: none; max-height: none; }
+  .figure.zoomed > * { width: 200%; max-width: var(--most, none); max-height: none; }
   .pages { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; color: var(--secondary); font-size: .78rem; font-variant-numeric: tabular-nums; }
   /* In a narrow frame the header's buttons drop under the title, and a row's end keeps each line whole. */
   @media (max-width: 520px) {
@@ -411,19 +411,13 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   async function readFigure(figure) {
     const ticket = ++reading;
     const current = () => ticket === reading;
-    if (figure.size > FIGURE_MAX) {
-      content = { nodes: [el("p", { className: "message" }, "This figure is " + bytes(figure.size) + ", too large to show here.")] };
-      return render();
-    }
-    const loading = { loading: true };
-    content = loading;
+    // The text alone: drawing the card again would take a button away under the user's pointer.
+    const loading = el("p", { className: "message" }, "Loading content\u2026");
+    const progress = (share) => { loading.textContent = "Loading\u2026 " + Math.round(share * 100) + "%"; };
+    content = { nodes: [loading] };
     render();
-    const progress = (share) => {
-      if (!current()) return;
-      loading.share = share;
-      render();
-    };
     try {
+      checkSize(figure.size);
       const { dataset_id, extension } = figure;
       const data = await readBytes(FIGURE_TOOL, { dataset_id, extension }, current, progress);
       if (!current()) return;
@@ -432,9 +426,17 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       content = { nodes };
     } catch (error) {
       if (!current()) return;
-      content = { error: error.message };
+      content = error.final ? { nodes: [el("p", { className: "message" }, error.message)] } : { error: error.message };
     }
     render();
+  }
+
+  /** What reading the file again would not change, so there is no Retry beside it. */
+  const final = (message) => Object.assign(new Error(message), { final: true });
+
+  function checkSize(size) {
+    if (size === 0) throw final("The dataset is empty.");
+    if (size > FIGURE_MAX) throw final("This file is " + bytes(size) + ", too large to show here.");
   }
 
   /** One file through a tool that answers a piece at a time: the first piece says how long it is. */
@@ -445,25 +447,26 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       const result = await request("tools/call", call);
       if (result?.isError) throw new Error(result.content?.[0]?.text || "Galaxy returned an error.");
       const answer = result?.structuredContent;
-      if (typeof answer?.bytes !== "string" || typeof answer.total !== "number") throw new Error("The figure did not reach the card.");
+      if (typeof answer?.bytes !== "string" || typeof answer.total !== "number") throw new Error("The file did not reach the card.");
       if (answer.server !== server) throw new Error("The answer came from another Galaxy.");
       return { total: answer.total, data: Uint8Array.from(atob(answer.bytes), (c) => c.charCodeAt(0)) };
     };
     const first = await piece(0);
-    if (first.total > FIGURE_MAX) throw new Error("This file is " + bytes(first.total) + ", too large to show here.");
+    checkSize(first.total);
+    const size = first.data.length;
+    if (size === 0 || size > first.total) throw new Error("Part of the file is missing.");
     const whole = new Uint8Array(first.total);
     whole.set(first.data);
-    const size = first.data.length;
     let next = size;
     let held = size;
     // A few at once: each waits on the host, the server and Galaxy in turn.
     await Promise.all(Array.from({ length: 4 }, async () => {
-      while (next < whole.length && size > 0 && current()) {
+      while (next < whole.length && current()) {
         const offset = next;
         next += size;
         // One piece that fails ends the read, so the others ask for no more.
         const { data } = await piece(offset).catch((error) => { next = whole.length; throw error; });
-        if (data.length !== Math.min(size, whole.length - offset)) throw new Error("Part of the figure is missing.");
+        if (data.length !== Math.min(size, whole.length - offset)) throw new Error("Part of the file is missing.");
         whole.set(data, offset);
         held += data.length;
         progress(held / whole.length);
@@ -488,7 +491,9 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     for (let at = 0; at < data.length; at += 32768) text += String.fromCharCode(...data.subarray(at, at + 32768));
     // As an image an SVG runs no script and loads nothing.
     const image = el("img", { alt: rowOf(view.items[opened]).name, src: "data:" + type + ";base64," + btoa(text) });
-    await image.decode().catch(() => { throw new Error("This image could not be shown."); });
+    await image.decode().catch(() => { throw final("This image could not be shown."); });
+    // Zoomed, up to twice its own size; an SVG has no size it is best at.
+    if (type !== "image/svg+xml") image.style.setProperty("--most", 2 * image.naturalWidth + "px");
     const { box, zoom } = figureBox(image);
     return [box, el("div", { className: "pages" }, zoom)];
   }
@@ -649,7 +654,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
 
   function contentOf() {
     if (!content) return [];
-    if (content.loading) return [el("p", { className: "message" }, content.share === undefined ? "Loading content\u2026" : "Loading\u2026 " + Math.round(content.share * 100) + "%")];
+    if (content.loading) return [el("p", { className: "message" }, "Loading content\u2026")];
     if (content.error !== undefined) {
       return [
         el("p", { className: "error" }, content.error),
