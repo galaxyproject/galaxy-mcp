@@ -17,7 +17,11 @@ const input = {
   content: z
     .string()
     .nullish()
-    .describe("New Galaxy-flavored markdown, with ENCODED ids in directives. Omit to leave unchanged"),
+    .describe(
+      "New Galaxy-flavored markdown, with ENCODED ids in directives. Omit to leave unchanged. Each directive " +
+        "goes alone in a fenced block opened with ```galaxy; a bare one outside is saved as plain text. " +
+        "create_page lists the common ones",
+    ),
   title: z.string().min(1).nullish().describe("New title. Omit to leave unchanged"),
   sectionHeading: z
     .string()

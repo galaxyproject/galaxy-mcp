@@ -6,6 +6,12 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### create_page and update_page say how to show a dataset
+
+`create_page`'s `content` names the common directives and that each goes alone in a `galaxy` block, and
+`update_page`'s repeats the block. Galaxy saves a bare directive written outside one as plain text, without
+an error.
+
 ### `gxy api` reads any Galaxy API path with your login
 
 `gxy api <path>` (also `galaxy-cli api`) makes one GET request to the Galaxy API and prints the body
