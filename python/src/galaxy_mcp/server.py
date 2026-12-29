@@ -7013,11 +7013,11 @@ def create_page(
     (lowercase/digits/hyphens).
 
     Content is Galaxy-flavored markdown. To show a dataset, put one directive with
-    the ENCODED id alone in a fenced block opened with ```galaxy:
+    the ENCODED id alone in a fenced block opened with ```galaxy. Use
     `history_dataset_as_image(history_dataset_id=ID)` for an image,
     `history_dataset_as_table(history_dataset_id=ID, title="...")` for a tabular
-    dataset, `history_dataset_display(history_dataset_id=ID)` for anything else, a PDF
-    or HTML figure included,
+    dataset, `history_dataset_display(history_dataset_id=ID)` for any other dataset, a
+    PDF or HTML figure included, or
     `history_dataset_collection_display(history_dataset_collection_id=ID)` for a
     collection. A bare directive outside such a block is saved as plain text.
     Get encoded ids from get_history_contents / get_dataset_details.
@@ -7091,11 +7091,13 @@ def update_page(
     Content is Galaxy-flavored markdown using ENCODED ids in directives
     (e.g. `history_dataset_id=<encoded-dataset-id>`) -- never raw integer ids or
     HIDs. Get encoded ids from get_history_contents / get_dataset_details.
-    Each directive goes alone in a fenced block opened with ```galaxy, such as
+    Each directive goes alone in a fenced block opened with ```galaxy. Use
     `history_dataset_as_image(history_dataset_id=ID)` for an image,
-    `history_dataset_as_table(history_dataset_id=ID)` for a tabular dataset or
-    `history_dataset_display(history_dataset_id=ID)` for anything else; a bare one
-    outside is saved as plain text.
+    `history_dataset_as_table(history_dataset_id=ID, title="...")` for a tabular dataset,
+    `history_dataset_display(history_dataset_id=ID)` for any other dataset, a PDF or
+    HTML figure included, or
+    `history_dataset_collection_display(history_dataset_collection_id=ID)` for a
+    collection. A bare directive outside such a block is saved as plain text.
     Edits made through this tool are recorded with edit_source="agent". This does
     not change the page's content_format, so editing a page originally authored
     as HTML with markdown content can mislabel it.

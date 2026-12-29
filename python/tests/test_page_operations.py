@@ -342,10 +342,13 @@ class TestUpdatePageHelpers:
 @pytest.mark.parametrize("tool", [create_page_fn, update_page_fn])
 def test_the_tools_that_write_a_page_say_how_to_show_a_dataset(tool):
     """Galaxy saves a directive outside a galaxy block as text, without an error to learn from."""
+    said = " ".join(tool.__doc__.split())
     for words in (
-        "```galaxy",
-        "history_dataset_as_image(",
-        "history_dataset_as_table(",
-        "history_dataset_display(",
+        "alone in a fenced block opened with ```galaxy. ",
+        "`history_dataset_as_image(history_dataset_id=ID)` for an image",
+        '`history_dataset_as_table(history_dataset_id=ID, title="...")` for a tabular dataset',
+        "`history_dataset_display(history_dataset_id=ID)` for any other dataset",
+        "`history_dataset_collection_display(history_dataset_collection_id=ID)` for a collection",
+        "A bare directive outside such a block is saved as plain text",
     ):
-        assert words in tool.__doc__
+        assert words in said
