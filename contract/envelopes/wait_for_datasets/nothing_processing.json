@@ -5,7 +5,7 @@
     "missing": []
   },
   "success": true,
-  "message": "No dataset in this history is processing.",
+  "message": "No dataset in this history is processing now. That does not show that a run finished: one that just started may not have created its datasets yet. Look for them with get_history_contents.",
   "count": null,
   "pagination": null
 }

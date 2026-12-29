@@ -67,7 +67,13 @@ function message({ datasets, missing, more }: DatasetsWait): string {
       "Call wait_for_datasets again to wait for those."
     );
   }
-  if (!asked) return "No dataset in this history is processing.";
+  if (!asked) {
+    return (
+      "No dataset in this history is processing now. That does not show that a run finished: " +
+      "one that just started may not have created its datasets yet. Look for them with " +
+      "get_history_contents."
+    );
+  }
   if (ready + missing.length < asked) absent += " The rest will not change by themselves.";
   return `${ready} of ${asked} datasets are ready.${absent}`;
 }

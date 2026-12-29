@@ -3666,7 +3666,11 @@ def _wait_message(asked: int, processing: int, ready: int, missing: int, more: b
             "Call wait_for_datasets again to wait for those."
         )
     if not asked:
-        return "No dataset in this history is processing."
+        return (
+            "No dataset in this history is processing now. That does not show that a run finished: "
+            "one that just started may not have created its datasets yet. Look for them with "
+            "get_history_contents."
+        )
     if ready + missing < asked:
         absent += " The rest will not change by themselves."
     return f"{ready} of {asked} datasets are ready.{absent}"
