@@ -429,14 +429,14 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     const current = () => ticket === reading;
     // The text alone: drawing the card again would take a button away under the user's pointer.
     const loading = el("p", { className: "message" }, "Loading content\u2026");
-    const progress = (share) => { loading.textContent = share === undefined ? "Too many requests at once. Going on shortly\u2026" : "Loading\u2026 " + Math.round(share * 100) + "%"; };
+    const progress = (share) => { loading.textContent = share === undefined ? "Too many requests at once. Going on shortly\u2026" : share < 1 ? "Loading\u2026 " + Math.round(share * 100) + "%" : "Loading content\u2026"; };
     content = { nodes: [loading] };
     render();
     try {
       checkSize(figure.size);
       const pdf = figure.type === PDF;
       const { dataset_id, extension } = figure;
-      const [data] = await Promise.all([readBytes(FIGURE_TOOL, { dataset_id, extension }, current, progress), pdf ? loadPdfLibrary() : null]);
+      const [data] = await Promise.all([readBytes(FIGURE_TOOL, { dataset_id, extension }, current, progress), pdf ? loadPdfLibrary(progress) : null]);
       if (!current()) return;
       const drawn = pdf ? await pdfFigure(data) : { nodes: await imageFigure(data, figure.type) };
       if (!current()) return drawn.close?.();
@@ -540,9 +540,11 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
    * the card allows it. Its worker runs in the page, because a frame may not start one.
    */
   let pdfLibrary = null;
-  function loadPdfLibrary() {
+  let libraryWaits = null; // tells the row now open, which may have joined a load another began
+  function loadPdfLibrary(progress) {
+    if (progress) libraryWaits = progress;
     pdfLibrary ??= (async () => {
-      const packed = await readBytes(PDF_TOOL, {});
+      const packed = await readBytes(PDF_TOOL, {}, undefined, (share) => { if (share === undefined) libraryWaits(); });
       const { scripts, fonts } = await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
       for (const script of scripts) document.head.append(el("script", { type: "module", textContent: script }));
       for (let waited = 0; !(globalThis.pdfjsLib && globalThis.pdfjsWorker); waited += 50) {
