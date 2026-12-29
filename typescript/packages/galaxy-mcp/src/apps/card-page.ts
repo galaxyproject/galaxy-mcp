@@ -429,7 +429,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     const current = () => ticket === reading;
     // The text alone: drawing the card again would take a button away under the user's pointer.
     const loading = el("p", { className: "message" }, "Loading content\u2026");
-    const progress = (share) => { loading.textContent = "Loading\u2026 " + Math.round(share * 100) + "%"; };
+    const progress = (share) => { loading.textContent = share === undefined ? "Too many requests at once. Going on shortly\u2026" : "Loading\u2026 " + Math.round(share * 100) + "%"; };
     content = { nodes: [loading] };
     render();
     try {
@@ -460,7 +460,24 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   async function readBytes(tool, args, current = () => true, progress = () => {}) {
     // The library is this server's own; a figure is on the Galaxy the card's result came from.
     const server = tool === PDF_TOOL ? undefined : kept.server;
+    let limited = false;
+    // A host or a Galaxy may allow only so many calls at a time, which a few large figures reach.
+    // The read then waits, a little longer each time, and goes on with one call at a time.
     const piece = async (offset) => {
+      for (let wait = 2000; ; wait *= 2) {
+        try {
+          return await askFor(offset);
+        } catch (error) {
+          if (!/\\b429\\b|too many requests|rate limit/i.test(error.message) || wait > 32000) throw error;
+          limited = true;
+          progress();
+          // Not all at the same moment, where several cards wait.
+          await new Promise((resolve) => setTimeout(resolve, wait * (1 + Math.random() / 2)));
+          if (!current()) throw error;
+        }
+      }
+    };
+    const askFor = async (offset) => {
       const call = { name: tool, arguments: { ...args, offset, ...(server !== undefined && { server }) } };
       const result = await request("tools/call", call);
       if (result?.isError) throw new Error(result.content?.[0]?.text || "Galaxy returned an error.");
@@ -478,8 +495,8 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     let next = size;
     let held = size;
     // A few at once: each waits on the host, the server and Galaxy in turn.
-    await Promise.all(Array.from({ length: 4 }, async () => {
-      while (next < whole.length && current()) {
+    await Promise.all(Array.from({ length: 4 }, async (_, lane) => {
+      while (next < whole.length && current() && !(limited && lane > 0)) {
         const offset = next;
         next += size;
         // One piece that fails ends the read, so the others ask for no more.

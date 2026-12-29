@@ -198,6 +198,57 @@ describe("a figure in an opened row", () => {
     expect(card.root.all((node) => node.tag === "img")[0]!.src).toBe("data:image/png;base64," + file.toString("base64"));
   });
 
+  it("waits when a host allows no more calls for now, and goes on one call at a time", async () => {
+    const card = await open({ extension: "png" });
+    const waits: { ms: number; go: () => void }[] = [];
+    card.page.setTimeout = (go: () => void, ms: number) => {
+      if (ms !== 30_000) waits.push({ ms, go });
+      return 0;
+    };
+    const refusal = { error: { code: -32603, message: "Error calling tool 'read_dataset_bytes': HTTP 429" } };
+    await card.deliver({ id: calls(card)[0]!.id, result: piece(0, 1) });
+    // Four pieces were asked for at once. Two arrive, two are refused, one of those twice.
+    await card.deliver({ id: calls(card)[1]!.id, ...refusal });
+    await card.deliver({ id: calls(card)[2]!.id, ...refusal });
+    expect(card.root.text).toContain("Too many requests at once. Going on shortly\u2026");
+    expect(card.button("Retry")).toBeUndefined();
+    await card.deliver({ id: calls(card)[3]!.id, result: piece(3, 4) });
+    await card.deliver({ id: calls(card)[4]!.id, result: piece(4, 5) });
+    expect(calls(card)).toHaveLength(5);
+    waits[0]!.go();
+    await card.deliver({});
+    expect(calls(card).at(-1)!.params.arguments.offset).toBe(1);
+    await card.deliver({ id: calls(card).at(-1)!.id, ...refusal });
+    expect(waits[2]!.ms).toBeGreaterThanOrEqual(2 * 2000);
+    waits[1]!.go();
+    waits[2]!.go();
+    await card.deliver({});
+    for (let answered = 6; answered < calls(card).length; answered++) {
+      const { id, params } = calls(card)[answered]!;
+      await card.deliver({ id, result: piece(params.arguments.offset, params.arguments.offset + 1) });
+    }
+    expect(card.root.all((n) => n.tag === "img")[0]!.src).toBe("data:image/png;base64," + file.subarray(0, 9).toString("base64"));
+
+    // Back ends the wait too, and a refusal that lasts is said in the end.
+    const left = await open({ extension: "png" });
+    left.page.setTimeout = card.page.setTimeout;
+    await left.deliver({ id: calls(left)[0]!.id, ...refusal });
+    await left.click("Back");
+    waits.at(-1)!.go();
+    await left.deliver({});
+    expect(calls(left)).toHaveLength(1);
+    const lasting = await open({ extension: "png" });
+    lasting.page.setTimeout = card.page.setTimeout;
+    for (let tries = 0; tries < 6; tries++) {
+      await lasting.deliver({ id: calls(lasting).at(-1)!.id, ...refusal });
+      waits.at(-1)!.go();
+      await lasting.deliver({});
+    }
+    expect(calls(lasting)).toHaveLength(6);
+    expect(lasting.root.text).toContain("HTTP 429");
+    expect(lasting.button("Retry")).toBeDefined();
+  });
+
   it("says what went wrong and offers a retry, and stops reading once the user goes back", async () => {
     const card = await open({ extension: "png" });
     await card.deliver({ id: calls(card)[0]!.id, result: { isError: true, content: [{ type: "text", text: "Galaxy is down" }] } });
