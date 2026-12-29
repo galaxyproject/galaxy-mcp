@@ -337,3 +337,15 @@ class TestUpdatePageHelpers:
     )
     def test_malformed_object_ids(self, content, malformed):
         assert _malformed_object_ids(content) == malformed
+
+
+@pytest.mark.parametrize("tool", [create_page_fn, update_page_fn])
+def test_the_tools_that_write_a_page_say_how_to_show_a_dataset(tool):
+    """Galaxy saves a directive outside a galaxy block as text, without an error to learn from."""
+    for words in (
+        "```galaxy",
+        "history_dataset_as_image(",
+        "history_dataset_as_table(",
+        "history_dataset_display(",
+    ):
+        assert words in tool.__doc__

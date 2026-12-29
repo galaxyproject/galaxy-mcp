@@ -11,9 +11,9 @@ const input = {
   title: z.string().min(1).nullish().describe('Page title. A notebook left untitled is named "Untitled Notebook"'),
   content: z.string().nullish().describe(
     "Initial Galaxy-flavored markdown, with ENCODED ids in directives. To show a dataset, put one directive " +
-      "alone in a fenced block opened with ```galaxy: history_dataset_as_image(history_dataset_id=ID) for a figure, " +
-      'history_dataset_as_table(history_dataset_id=ID, title="...") for a table, ' +
-      "history_dataset_display(history_dataset_id=ID) for anything else, " +
+      "alone in a fenced block opened with ```galaxy: history_dataset_as_image(history_dataset_id=ID) for an image, " +
+      'history_dataset_as_table(history_dataset_id=ID, title="...") for a tabular dataset, ' +
+      "history_dataset_display(history_dataset_id=ID) for anything else, a PDF or HTML figure included, " +
       "history_dataset_collection_display(history_dataset_collection_id=ID) for a collection. " +
       "A bare directive outside such a block is saved as plain text",
   ),

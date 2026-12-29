@@ -1320,7 +1320,7 @@ Pages are Galaxy-flavored markdown documents: a history-attached page is a
 "Notebook", a standalone page a "Report". Manage them with `list_pages`,
 `get_page`, `create_page`, and `update_page`; inspect edit history via
 `list_page_revisions` / `get_page_revision` / `revert_page_revision`. Page
-content embeds datasets through directives that use ENCODED ids (e.g.
+content embeds datasets through directives in ```galaxy blocks that use ENCODED ids (e.g.
 `history_dataset_display(history_dataset_id=<encoded-dataset-id>)`), which you get
 from `get_history_contents` / `get_dataset_details`.
 """
@@ -7014,9 +7014,10 @@ def create_page(
 
     Content is Galaxy-flavored markdown. To show a dataset, put one directive with
     the ENCODED id alone in a fenced block opened with ```galaxy:
-    `history_dataset_as_image(history_dataset_id=ID)` for a figure,
-    `history_dataset_as_table(history_dataset_id=ID, title="...")` for a table,
-    `history_dataset_display(history_dataset_id=ID)` for anything else,
+    `history_dataset_as_image(history_dataset_id=ID)` for an image,
+    `history_dataset_as_table(history_dataset_id=ID, title="...")` for a tabular
+    dataset, `history_dataset_display(history_dataset_id=ID)` for anything else, a PDF
+    or HTML figure included,
     `history_dataset_collection_display(history_dataset_collection_id=ID)` for a
     collection. A bare directive outside such a block is saved as plain text.
     Get encoded ids from get_history_contents / get_dataset_details.
@@ -7089,9 +7090,12 @@ def update_page(
 
     Content is Galaxy-flavored markdown using ENCODED ids in directives
     (e.g. `history_dataset_id=<encoded-dataset-id>`) -- never raw integer ids or
-    HIDs. Each directive goes alone in a fenced block opened with ```galaxy; a bare
-    one outside is saved as plain text. create_page lists the common ones. Get encoded
-    ids from get_history_contents / get_dataset_details.
+    HIDs. Get encoded ids from get_history_contents / get_dataset_details.
+    Each directive goes alone in a fenced block opened with ```galaxy, such as
+    `history_dataset_as_image(history_dataset_id=ID)` for an image,
+    `history_dataset_as_table(history_dataset_id=ID)` for a tabular dataset or
+    `history_dataset_display(history_dataset_id=ID)` for anything else; a bare one
+    outside is saved as plain text.
     Edits made through this tool are recorded with edit_source="agent". This does
     not change the page's content_format, so editing a page originally authored
     as HTML with markdown content can mislabel it.

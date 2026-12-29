@@ -130,7 +130,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `create_page` and `update_page` say that each directive goes alone in a `galaxy` fenced
-  block, and `create_page` names the common ones. Galaxy saves a bare directive written outside
+  block, and name the common ones. Galaxy saves a bare directive written outside
   one as plain text, without an error.
 - `search_tools_by_name` returns what Galaxy's own search index (`GET /api/tools?q=`,
   which also reads help text and EDAM terms) finds for the query, in Galaxy's order, so a
