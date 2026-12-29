@@ -26,6 +26,7 @@
     "edit_source": "agent",
     "generate_time": null,
     "generate_version": null,
+    "url": "https://galaxy.example/histories/h0000/pages/pg000003?displayOnly=true",
     "content_hash": "862b1e76"
   },
   "success": true,

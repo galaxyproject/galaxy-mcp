@@ -3,7 +3,7 @@ import type { GalaxyContext } from "../context";
 import { httpError } from "../errors";
 import { envelopeFact, readFact, recordFact } from "./envelope-facts";
 import { paginationInfo, wirePagination } from "./pagination";
-import type { PageSummary } from "./pages-common";
+import { linkPage, type Linked, type PageSummary } from "./pages-common";
 import { register, runOperation } from "./registry";
 import type { AnyOperation, InputOf, Operation } from "./types";
 
@@ -36,7 +36,7 @@ type In = {
  */
 const totalMatches = envelopeFact<number>("list_pages.total_matches");
 
-async function run(i: In, ctx: GalaxyContext): Promise<PageSummary[]> {
+async function run(i: In, ctx: GalaxyContext): Promise<Linked<PageSummary>[]> {
   const { data, error, response } = await ctx.client.GET("/api/pages", {
     params: {
       query: {
@@ -64,14 +64,15 @@ async function run(i: In, ctx: GalaxyContext): Promise<PageSummary[]> {
   const header = response.headers.get("total_matches");
   const total = header === null ? Number.NaN : Number(header);
   recordFact(ctx, totalMatches, Number.isInteger(total) ? total : pages.length);
-  return pages;
+  return pages.map((page) => linkPage(page, ctx));
 }
 
-export const listPagesOp: Operation<typeof input, PageSummary[]> = {
+export const listPagesOp: Operation<typeof input, Linked<PageSummary>[]> = {
   name: "list_pages",
   domain: "pages",
   summary:
     "List Galaxy pages (markdown notebooks and reports) the user can see. " +
+    "Each has `url`, the page in Galaxy, to give the user. " +
     "Pass historyId to list only that history's notebooks. The history filter is what needs " +
     "26.1: an older server ignores it and answers with every page instead of that history's.",
   input,

@@ -24,7 +24,8 @@
     "annotation": "for the paper",
     "edit_source": "user",
     "generate_time": null,
-    "generate_version": null
+    "generate_version": null,
+    "url": "https://galaxy.example/published/page?id=pg000004"
   },
   "success": true,
   "message": "Created page 'pg000004'",

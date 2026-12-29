@@ -28,6 +28,17 @@ describe("get_page", () => {
     expect("content" in out).toBe(false);
   });
 
+  it.each([
+    ["https://galaxy.example/sub/", "h1", "https://galaxy.example/sub/histories/h1/pages/p1?displayOnly=true"],
+    ["https://galaxy.example", null, "https://galaxy.example/published/page?id=p1"],
+    // Never the login or the query an address may carry.
+    ["https://me:secret@galaxy.example/?api_key=k", null, "https://galaxy.example/published/page?id=p1"],
+    ["https://galaxy.example/a%20b", "h1", null],
+  ])("links to the page in the Galaxy at %s, of history %s", async (baseUrl, history_id, url) => {
+    const client = mockClient({ GET: () => ({ data: { id: "p1", history_id }, response: { status: 200 } }) });
+    expect((await getPage({ pageId: "p1" }, { ...ctxWith(client), baseUrl })).url).toBe(url);
+  });
+
   it("hashes code points, not UTF-16 code units", async () => {
     // Galaxy's client walks code units and would say 65861004 here; the other server says this.
     const emoji = { id: "page3", content_editor: "# \u{1F9EC} genes" };
