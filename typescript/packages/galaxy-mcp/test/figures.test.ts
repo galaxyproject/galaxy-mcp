@@ -249,6 +249,22 @@ describe("a figure in an opened row", () => {
     expect(lasting.button("Retry")).toBeDefined();
   });
 
+  it("does not go on with a waiting piece once another has failed", async () => {
+    const card = await open({ extension: "png" });
+    const waits: (() => void)[] = [];
+    card.page.setTimeout = (go: () => void, ms: number) => {
+      if (ms !== 30_000) waits.push(go);
+      return 0;
+    };
+    await card.deliver({ id: calls(card)[0]!.id, result: piece(0, 1) });
+    await card.deliver({ id: calls(card)[1]!.id, error: { code: -32603, message: "HTTP 429" } });
+    await card.deliver({ id: calls(card)[2]!.id, result: { isError: true, content: [{ type: "text", text: "Galaxy is down" }] } });
+    waits[0]!();
+    await card.deliver({});
+    expect(calls(card)).toHaveLength(5);
+    expect(card.root.text).toContain("Galaxy is down");
+  });
+
   it("says what went wrong and offers a retry, and stops reading once the user goes back", async () => {
     const card = await open({ extension: "png" });
     await card.deliver({ id: calls(card)[0]!.id, result: { isError: true, content: [{ type: "text", text: "Galaxy is down" }] } });

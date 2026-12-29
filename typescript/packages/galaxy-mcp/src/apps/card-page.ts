@@ -443,6 +443,8 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       content = drawn;
     } catch (error) {
       if (!current()) return;
+      // Whatever is still being read, or waits to be, is of no use now.
+      reading++;
       content = error.final ? { nodes: [el("p", { className: "message" }, error.message)] } : { error: error.message };
     }
     render();
