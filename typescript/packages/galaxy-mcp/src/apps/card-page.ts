@@ -177,7 +177,9 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   const STEP = ${STEP};
   const FIGURE_MAX = ${FIGURE_MAX};
   const PDF = "application/pdf";
-  const PDF_PIXELS = 2000; // a page's longer side: sharp on a phone's screen and when zoomed
+  // How large a page is drawn: sharp on a phone's screen and when zoomed, a long one too.
+  const PDF_PIXELS = 4_000_000;
+  const PDF_SIDE = 8000;
   const FETCH = ${FETCH};
   const PAGE_TOOL = ${JSON.stringify(card.pageTool ?? null)};
   const OPEN_TOOL = ${JSON.stringify(card.openTool ?? null)};
@@ -534,6 +536,9 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   }
 
   async function pdfFigure(data) {
+    // Taken now: by the time they are used the user may have gone back.
+    const { name } = rowOf(view.items[opened]);
+    const elsewhere = inGalaxy();
     const fonts = await loadPdfLibrary();
     let missing = false;
     const task = pdfjsLib.getDocument({
@@ -557,7 +562,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     });
     const file = await task.promise.catch((error) => {
       void task.destroy();
-      throw final(error.name === "PasswordException" ? "This PDF needs a password." + inGalaxy() : "This PDF could not be opened: " + error.message);
+      throw final(error.name === "PasswordException" ? "This PDF needs a password." + elsewhere : "This PDF could not be opened: " + error.message);
     });
     const { box, zoom } = figureBox(el("canvas"));
     const place = el("span");
@@ -570,8 +575,8 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       try {
         const page = await file.getPage(at);
         const { width, height } = page.getViewport({ scale: 1 });
-        const viewport = page.getViewport({ scale: PDF_PIXELS / Math.max(width, height) });
-        const canvas = el("canvas", { width: Math.ceil(viewport.width), height: Math.ceil(viewport.height), role: "img", aria: { label: rowOf(view.items[opened]).name + ", page " + at } });
+        const viewport = page.getViewport({ scale: Math.min(Math.sqrt(PDF_PIXELS / (width * height)), PDF_SIDE / Math.max(width, height)) });
+        const canvas = el("canvas", { width: Math.ceil(viewport.width), height: Math.ceil(viewport.height), role: "img", aria: { label: name + ", page " + at } });
         await page.render({ canvas, viewport }).promise;
         page.cleanup();
         drawn = canvas;
@@ -580,7 +585,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       }
       box.replaceChildren(...(drawn ? [drawn] : []));
       place.textContent = "Page " + at + " of " + file.numPages;
-      note.textContent = !drawn ? "This page could not be drawn." + inGalaxy() : missing ? "Parts of this PDF could not be drawn here." + inGalaxy() : "";
+      note.textContent = !drawn ? "This page could not be drawn." + elsewhere : missing ? "Parts of this PDF could not be drawn here." + elsewhere : "";
       previous.disabled = at === 1;
       next.disabled = at === file.numPages;
     };

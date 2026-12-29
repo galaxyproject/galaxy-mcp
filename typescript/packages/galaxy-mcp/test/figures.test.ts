@@ -213,7 +213,7 @@ describe("a figure in an opened row", () => {
    * A PDF opened with the PDF.js this package carries: `head` runs a module script as a browser
    * would, and a canvas is a real one. The card asks for both files, the library first or second.
    */
-  async function openPdf(pdf: string, change = (library: typeof globalThis & Record<string, any>) => library.pdfjsLib) {
+  async function openPdf(pdf: string, change = (library: typeof globalThis & Record<string, any>, _card: ReturnType<typeof runCard>) => library.pdfjsLib) {
     const card = await open({ extension: "pdf", file_size: pdf.length });
     const { createCanvas } = createRequire(createRequire(import.meta.url).resolve("pdfjs-dist/package.json"))("@napi-rs/canvas");
     const world = globalThis as typeof globalThis & Record<string, any>;
@@ -231,7 +231,7 @@ describe("a figure in an opened row", () => {
       writeFileSync(file, text);
       void import(/* @vite-ignore */ pathToFileURL(file).href).then(() => {
         card.page.pdfjsWorker = world.pdfjsWorker;
-        card.page.pdfjsLib = world.pdfjsLib && change(world);
+        card.page.pdfjsLib = world.pdfjsLib && change(world, card);
       });
     };
     const library = await connect(at("http://galaxy.invalid"));
@@ -279,6 +279,22 @@ describe("a figure in an opened row", () => {
     expect(card.root.text).not.toContain("could not be drawn");
     await card.click("Back");
     expect(closed).toBe(1);
+  }, 20_000);
+
+  it("lets go of a PDF whose row was left while it was opening", async () => {
+    let closed = 0;
+    let left: Promise<void> | undefined;
+    const card = await openPdf(pdf([bars]), ({ pdfjsLib }, opening) => ({
+      getDocument: (from: unknown) => {
+        const task = pdfjsLib.getDocument(from);
+        const destroy = task.destroy.bind(task);
+        void task.promise.then(() => { left = opening.click("Back"); });
+        return Object.assign(task, { destroy: () => (closed++, destroy()) });
+      },
+    }));
+    await left;
+    await vi.waitFor(() => expect(closed).toBe(1));
+    expect(card.rows()).toEqual(["plot"]);
   }, 20_000);
 
   it("says when parts of a PDF cannot be drawn, or a page cannot, and still turns to the others", async () => {
