@@ -6,6 +6,12 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### galaxy-mcp cards show images
+
+An opened `png`, `jpg`, `gif`, `webp`, `bmp` or `svg` dataset of up to 10 MB is shown as an image in
+the card, with a button to enlarge it. With the cards on there is one more tool, `read_dataset_bytes`,
+for the cards alone (`_meta.ui.visibility` is `["app"]`). With the cards off nothing changes.
+
 ### galaxy-mcp cards show an opened dataset
 
 Opening a dataset in the `show_history` or `show_datasets` card now reads it with

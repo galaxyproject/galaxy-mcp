@@ -1,7 +1,7 @@
 /**
  * Made-up results for looking at the cards without a Galaxy: enough histories and items to page
  * through, one item in each state a card treats differently, names a card must show as text, and
- * the content of a text and a table to open.
+ * the content of a text, a table and an image to open.
  *
  * `answer` stands in for the server. It returns the envelope a read would, cut to the page that
  * was asked for, so "Show more" on a previewed card fetches a real second page.
@@ -78,6 +78,7 @@ export const contents = [
   collection(22, "HISAT2 alignments", "list", 6),
   dataset(23, "featureCounts summary", "tabular", "ok"),
   dataset(24, "MultiQC report", "html", "running"),
+  dataset(25, "Volcano plot", "svg", "ok"),
 ];
 
 const reads = (name: string) =>
@@ -96,6 +97,26 @@ const texts: Record<string, string> = {
   d23: "Status\treads_R1.bam\nAssigned\t812345\nUnassigned_Unmapped\t40211\nUnassigned_NoFeatures\t90117\nUnassigned_Ambiguity\t11023\n",
 };
 
+const points = Array.from({ length: 160 }, (_, n) => {
+  const fold = Math.sin(n * 12.9) * 5;
+  const y = 250 - Math.abs(fold) * 38 * Math.abs(Math.sin(n * 4.7));
+  return `<circle cx="${(200 + fold * 34).toFixed(1)}" cy="${y.toFixed(1)}" r="3" fill="${y < 190 ? (fold > 0 ? "#c0392b" : "#2c6fbb") : "#999"}"/>`;
+});
+
+/** The files behind the figures. */
+const files: Record<string, string> = {
+  d25: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="800" height="600" font-family="sans-serif" font-size="12"><path d="M30 10V255H390" fill="none" stroke="#333"/>${points.join("")}<text x="170" y="280">log2 fold change</text></svg>`,
+};
+
+/** What `read_dataset_bytes` reads, for a dataset that has a file here. */
+export function piece(args: Record<string, unknown>) {
+  const file = files[String(args.dataset_id)];
+  if (file === undefined) return undefined;
+  const offset = typeof args.offset === "number" ? args.offset : 0;
+  const whole = Buffer.from(file);
+  return { bytes: whole.subarray(offset, offset + 4096), offset, total: whole.length };
+}
+
 /** The call that opens each card, as a host would hand it over. */
 export const openings: Record<string, { tool: string; args: Record<string, unknown> }> = {
   histories: { tool: "show_histories", args: { limit: 10 } },
@@ -105,6 +126,7 @@ export const openings: Record<string, { tool: string; args: Record<string, unkno
     args: { history_id: "h1", dataset_ids: ["d24", "d23", "d7", "not-in-this-history", "d-private"], caption: "The reports from today's run, and the read that failed" },
   },
   dataset: { tool: "show_datasets", args: { history_id: "h1", dataset_ids: ["d8"] } },
+  figure: { tool: "show_datasets", args: { history_id: "h1", dataset_ids: ["d25"] } },
 };
 
 interface Envelope {

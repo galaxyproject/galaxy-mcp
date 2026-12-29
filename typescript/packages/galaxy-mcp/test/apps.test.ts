@@ -19,6 +19,7 @@ const detailed = [
   { id: "d1", hid: 1, name: "reads.fastq", history_content_type: "dataset", extension: "fastqsanger", state: "ok", accessible: true, file_size: 2048 },
   { id: "d2", hid: 5, name: "counts.tsv", history_content_type: "dataset", extension: "tabular", state: "ok", accessible: true, file_size: 4096 },
 ];
+const FIGURE_READS = ["read_dataset_bytes"];
 const reads = "@r1\nACGT\n+\nIIII\n@r2\nTTGA\n+\nIIII\n";
 // A Galaxy that only knows its history list, one history's contents and one dataset's text.
 const ctx = createGalaxyContext({
@@ -64,9 +65,9 @@ describe("MCP Apps cards", () => {
   it("add a show_* tool beside each read, pointing at its card, and change nothing else", async () => {
     const off = (await (await connect(false)).listTools()).tools;
     const { tools } = await (await connect(true)).listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual([...toolNames(), "show_datasets", "show_histories", "show_history"].sort());
+    expect(tools.map((t) => t.name).sort()).toEqual([...toolNames(), "show_datasets", "show_histories", "show_history", ...FIGURE_READS].sort());
     // The one difference: tools the cards do not call are kept to the model (see the next test).
-    const withoutVisibility = tools.filter((t) => !t.name.startsWith("show_")).map(({ _meta, ...rest }) => {
+    const withoutVisibility = tools.filter((t) => !t.name.startsWith("show_") && !FIGURE_READS.includes(t.name)).map(({ _meta, ...rest }) => {
       const { visibility: _v, ...ui } = ((_meta?.ui ?? {}) as Record<string, unknown>);
       return Object.keys(ui).length ? { ...rest, _meta: { ...(_meta as object), ui } } : rest;
     });
@@ -93,7 +94,9 @@ describe("MCP Apps cards", () => {
     // Those four are what the cards' own definitions name, which is where the server reads them from.
     const named = [historiesCard, historyCard, datasetsCard].flatMap((card) => [card.pageTool, card.openTool, card.content?.tool]).filter(Boolean);
     expect([...new Set(named)].sort()).toEqual(callable);
-    for (const tool of tools.filter((t) => !callable.includes(t.name))) {
+    // The figure reads are the cards' alone.
+    for (const name of FIGURE_READS) expect(visibility(name), name).toEqual(["app"]);
+    for (const tool of tools.filter((t) => !callable.includes(t.name) && !FIGURE_READS.includes(t.name))) {
       expect(visibility(tool.name), tool.name).toEqual(["model"]);
     }
     expect(visibility("run_tool")).toEqual(["model"]);

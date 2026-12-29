@@ -37,6 +37,21 @@ const datasetContent = `item.state === "ok" && item.accessible !== false && (ite
   ? { dataset_id: item.id, include_preview: true, preview_lines: ${PREVIEW_LINES} }
   : undefined`;
 
+/**
+ * The images a card shows itself, by Galaxy's datatype. TIFF and other formats most browsers
+ * cannot show stay with Galaxy.
+ */
+const FIGURES = {
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",
+  bmp: "image/bmp", svg: "image/svg+xml",
+};
+
+const datasetFigure = `item.state === "ok" && item.accessible !== false && !item.purged && Object.hasOwn(${JSON.stringify(FIGURES)}, item.extension)
+  ? { dataset_id: item.id, extension: item.extension, type: ${JSON.stringify(FIGURES)}[item.extension], size: item.file_size }
+  : undefined`;
+
+const readFigure = { tool: "read_dataset_bytes" };
+
 // What an opened HTML report says in place of its content.
 const datasetElsewhere = `item.state === "ok" && item.extension === "html" && !item.purged ? "An HTML report." : undefined`;
 
@@ -118,10 +133,12 @@ export const historyCard: CardSpec = {
         state: item.state,
         detail: ${datasetDetail},
         content: ${datasetContent},
+        figure: ${datasetFigure},
         page: ${datasetPage},
         elsewhere: ${datasetElsewhere},
       }`,
   content: readDataset,
+  figure: readFigure,
   empty: "Nothing in this history matches.",
 };
 
@@ -147,9 +164,10 @@ export const datasetsCard: CardSpec = {
     // A dash where the datatype would be, so these rows line up with the ones Galaxy returned.
     if (entry.status === "unavailable") return { name, number: item.hid, kind: "\\u2013", meta: ["Not available in this history"], state: "" };
     if (entry.status === "inaccessible") return { name, number: item.hid, kind: "\\u2013", meta: ["You do not have access to this dataset"], state: "" };
-    return { name: name + (item.name_truncated ? "\\u2026" : ""), number: item.hid, kind: kindOf(item.extension), meta: [item.extension, bytes(item.file_size)], state: item.state, detail: ${datasetDetail}, content: ${datasetContent}, page: ${datasetPage}, elsewhere: ${datasetElsewhere} };
+    return { name: name + (item.name_truncated ? "\\u2026" : ""), number: item.hid, kind: kindOf(item.extension), meta: [item.extension, bytes(item.file_size)], state: item.state, detail: ${datasetDetail}, content: ${datasetContent}, figure: ${datasetFigure}, page: ${datasetPage}, elsewhere: ${datasetElsewhere} };
   }`,
   content: readDataset,
+  figure: readFigure,
   openSingle: true,
   empty: "No datasets were selected.",
 };

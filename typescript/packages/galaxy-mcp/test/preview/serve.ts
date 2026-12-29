@@ -6,15 +6,16 @@
 import { createServer } from "node:http";
 import { cardPage } from "../../src/apps/card-page";
 import { datasetsCard, historiesCard, historyCard } from "../../src/apps/cards";
-import { toolResult } from "../../src/server";
+import { pieceResult, toolResult } from "../../src/server";
 import { hostPage } from "./host";
-import { answer, openings } from "./sample";
+import { answer, openings, piece } from "./sample";
 
 const cards = {
   histories: { card: historiesCard, label: "show_histories" },
   history: { card: historyCard, label: "show_history" },
   datasets: { card: datasetsCard, label: "show_datasets" },
   dataset: { card: datasetsCard, label: "show_datasets, one dataset" },
+  figure: { card: datasetsCard, label: "show_datasets, one image" },
 };
 
 const port = Number(process.env.PORT ?? 5179);
@@ -34,7 +35,8 @@ createServer(async (request, response) => {
     let body = "";
     for await (const chunk of request) body += chunk;
     const { name, arguments: args } = JSON.parse(body) as { name: string; arguments?: Record<string, unknown> };
-    send(200, "application/json", JSON.stringify(toolResult(name, answer(name, args ?? {}))));
+    const part = name === "read_dataset_bytes" ? piece(args ?? {}) : undefined;
+    send(200, "application/json", JSON.stringify(part ? pieceResult(part) : toolResult(name, answer(name, args ?? {}))));
   } else {
     send(404, "text/plain", "Not found");
   }

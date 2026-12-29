@@ -6,7 +6,8 @@
  * more" first reveals rows it already has, then asks the host to call the card's read tool for
  * the next page (from the result's `next_offset`, with the arguments the card was opened with).
  * Opening a row asks the host the same way for what the row holds, where the card has a read
- * for it. The page has no external scripts, styles or images.
+ * for it. The page has no external scripts, styles or images: a figure's bytes come through
+ * the host like everything else.
  *
  * Protocol: https://github.com/modelcontextprotocol/ext-apps (`ui/initialize`,
  * `ui/notifications/tool-input` and `tool-result`, `tools/call`, `ui/request-display-mode`,
@@ -49,6 +50,11 @@ export interface CardSpec {
    * `content`, the detail is all there is.
    */
   content?: { tool: string; show: string };
+  /**
+   * How an opened row shows a figure. A row whose `figure` is `{ dataset_id, extension, type, size }`
+   * is read whole through `tool`, in pieces, and drawn in place of its `content`.
+   */
+  figure?: { tool: string };
   /** Open the row of a result that holds only one, rather than list it. */
   openSingle?: boolean;
   empty: string;
@@ -56,6 +62,8 @@ export interface CardSpec {
 
 const STEP = 5;
 const FETCH = 20;
+/** The largest figure a card reads: it all passes through the host, a piece at a time. */
+const FIGURE_MAX = 10 * 1024 * 1024;
 
 /**
  * A Galaxy's address as a card shows it: the host, and any path the Galaxy is served under.
@@ -142,6 +150,14 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   /* An opened row's content: its own box, scrolled within the card. */
   .content { max-height: 360px; margin: 10px 0 0; padding: 8px 10px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--row); font-size: .78rem; line-height: 1.4; }
   pre.content { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
+  /* A figure on white, as it was made to be read, whatever the theme. Zoomed, it scrolls in its box. */
+  .figure { display: grid; place-items: center; margin-top: 10px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  .figure > * { display: block; max-width: 100%; max-height: 560px; }
+  .fullscreen .figure > * { max-height: max(560px, calc(100vh - 260px)); }
+  .figure.zoomed { max-height: 560px; place-items: start; }
+  .fullscreen .figure.zoomed { max-height: max(560px, calc(100vh - 260px)); }
+  .figure.zoomed > * { width: 200%; max-width: none; max-height: none; }
+  .pages { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; color: var(--secondary); font-size: .78rem; font-variant-numeric: tabular-nums; }
   /* In a narrow frame the header's buttons drop under the title, and a row's end keeps each line whole. */
   @media (max-width: 520px) {
     body { padding: 4px; }
@@ -156,6 +172,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
 <main class="card" id="card"></main>
 <script>
   const STEP = ${STEP};
+  const FIGURE_MAX = ${FIGURE_MAX};
   const FETCH = ${FETCH};
   const PAGE_TOOL = ${JSON.stringify(card.pageTool ?? null)};
   const OPEN_TOOL = ${JSON.stringify(card.openTool ?? null)};
@@ -168,6 +185,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   const ADDRESSES = new Map(Object.entries(${JSON.stringify(typeof address === "object" ? address : {})}));
   const EMPTY = ${JSON.stringify(card.empty)};
   const CONTENT_TOOL = ${JSON.stringify(card.content?.tool ?? null)};
+  const FIGURE_TOOL = ${JSON.stringify(card.figure?.tool ?? null)};
   const OPEN_SINGLE = ${JSON.stringify(card.openSingle === true)};
   const read = ${card.read};
   const rowOf = ${card.row};
@@ -361,7 +379,8 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
 
   /** Reads what the open row holds, where the card has a read for it and the host relays calls. */
   async function readContent() {
-    const args = rowOf(view.items[opened]).content;
+    const { content: args, figure } = rowOf(view.items[opened]);
+    if (FIGURE_TOOL && figure && canCallTools) return readFigure(figure);
     if (!CONTENT_TOOL || !args || !canCallTools) return;
     const ticket = ++reading;
     content = { loading: true };
@@ -386,6 +405,92 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       content = { error: error.message };
     }
     render();
+  }
+
+  /** Reads the open row's figure whole and draws it. */
+  async function readFigure(figure) {
+    const ticket = ++reading;
+    const current = () => ticket === reading;
+    if (figure.size > FIGURE_MAX) {
+      content = { nodes: [el("p", { className: "message" }, "This figure is " + bytes(figure.size) + ", too large to show here.")] };
+      return render();
+    }
+    const loading = { loading: true };
+    content = loading;
+    render();
+    const progress = (share) => {
+      if (!current()) return;
+      loading.share = share;
+      render();
+    };
+    try {
+      const { dataset_id, extension } = figure;
+      const data = await readBytes(FIGURE_TOOL, { dataset_id, extension }, current, progress);
+      if (!current()) return;
+      const nodes = await imageFigure(data, figure.type);
+      if (!current()) return;
+      content = { nodes };
+    } catch (error) {
+      if (!current()) return;
+      content = { error: error.message };
+    }
+    render();
+  }
+
+  /** One file through a tool that answers a piece at a time: the first piece says how long it is. */
+  async function readBytes(tool, args, current, progress) {
+    const server = kept.server;
+    const piece = async (offset) => {
+      const call = { name: tool, arguments: { ...args, offset, ...(server !== undefined && { server }) } };
+      const result = await request("tools/call", call);
+      if (result?.isError) throw new Error(result.content?.[0]?.text || "Galaxy returned an error.");
+      const answer = result?.structuredContent;
+      if (typeof answer?.bytes !== "string" || typeof answer.total !== "number") throw new Error("The figure did not reach the card.");
+      if (answer.server !== server) throw new Error("The answer came from another Galaxy.");
+      return { total: answer.total, data: Uint8Array.from(atob(answer.bytes), (c) => c.charCodeAt(0)) };
+    };
+    const first = await piece(0);
+    if (first.total > FIGURE_MAX) throw new Error("This file is " + bytes(first.total) + ", too large to show here.");
+    const whole = new Uint8Array(first.total);
+    whole.set(first.data);
+    const size = first.data.length;
+    let next = size;
+    let held = size;
+    // A few at once: each waits on the host, the server and Galaxy in turn.
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      while (next < whole.length && size > 0 && current()) {
+        const offset = next;
+        next += size;
+        // One piece that fails ends the read, so the others ask for no more.
+        const { data } = await piece(offset).catch((error) => { next = whole.length; throw error; });
+        if (data.length !== Math.min(size, whole.length - offset)) throw new Error("Part of the figure is missing.");
+        whole.set(data, offset);
+        held += data.length;
+        progress(held / whole.length);
+      }
+    }));
+    return whole;
+  }
+
+  /** The figure in its box, and the button that enlarges it. */
+  function figureBox(node) {
+    const box = el("div", { className: "figure", tabIndex: 0, onscroll: () => { box.scrolled = [box.scrollTop, box.scrollLeft]; } }, node);
+    const zoom = el("button", { type: "button", className: "link", onclick: () => {
+      const zoomed = box.className === "figure";
+      box.className = zoomed ? "figure zoomed" : "figure";
+      zoom.textContent = zoomed ? "Zoom out" : "Zoom in";
+    } }, "Zoom in");
+    return { box, zoom };
+  }
+
+  async function imageFigure(data, type) {
+    let text = "";
+    for (let at = 0; at < data.length; at += 32768) text += String.fromCharCode(...data.subarray(at, at + 32768));
+    // As an image an SVG runs no script and loads nothing.
+    const image = el("img", { alt: rowOf(view.items[opened]).name, src: "data:" + type + ";base64," + btoa(text) });
+    await image.decode().catch(() => { throw new Error("This image could not be shown."); });
+    const { box, zoom } = figureBox(image);
+    return [box, el("div", { className: "pages" }, zoom)];
   }
 
   async function reopen() {
@@ -438,6 +543,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   }
 
   function render() {
+    root.className = displayMode === "fullscreen" ? "card fullscreen" : "card";
     const header = el("header", {},
       el("div", { className: "brand" },
         mark(),
@@ -511,6 +617,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
 
   function detail() {
     const row = rowOf(view.items[opened]);
+    const figure = FIGURE_TOOL && row.figure;
     const page = row.page && galaxyAddress && canOpenLinks ? galaxyAddress + row.page : null;
     return [
       assistantNote(),
@@ -520,10 +627,12 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
       ),
       rowUnopened ? el("p", { className: "message" }, "The link was not opened. The address is " + rowUnopened) : null,
       el("b", { className: "opened" }, numbered(row), row.name),
+      // A figure is what the row was opened for, so it goes above the detail; text goes under it.
+      ...(figure ? contentOf() : []),
       el("dl", {}, ...row.detail.filter(([, value]) => value !== "" && value !== undefined && value !== null).flatMap(([label, value]) => [el("dt", {}, label), el("dd", {}, String(value))])),
       // Pointing only to a link the card shows.
       row.elsewhere ? el("p", { className: "message" }, row.elsewhere + (page ? " Open it in Galaxy to see it." : "")) : null,
-      ...contentOf(),
+      ...(figure ? [] : contentOf()),
     ];
   }
 
@@ -540,7 +649,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
 
   function contentOf() {
     if (!content) return [];
-    if (content.loading) return [el("p", { className: "message" }, "Loading content\u2026")];
+    if (content.loading) return [el("p", { className: "message" }, content.share === undefined ? "Loading content\u2026" : "Loading\u2026 " + Math.round(content.share * 100) + "%")];
     if (content.error !== undefined) {
       return [
         el("p", { className: "error" }, content.error),

@@ -23,7 +23,7 @@ describe("the preview's sample results", () => {
     expect(active).not.toContain(17);
     expect(shown({ deleted: true })).toEqual([...active, 16].sort((a, b) => a - b));
     expect(shown({ visible: false })).toEqual([...active, 17].sort((a, b) => a - b));
-    expect(shown({ order: "hid-dsc" })[0]).toBe(24);
+    expect(shown({ order: "hid-dsc" })[0]).toBe(25);
     expect(answer("get_history_contents", { history_id: "elsewhere" }).success).toBe(false);
   });
 
@@ -36,7 +36,7 @@ describe("the preview's sample results", () => {
   });
 
   it("open each card as a host would, with every kind of selected dataset", async () => {
-    for (const [name, card] of Object.entries({ histories: historiesCard, history: historyCard, datasets: datasetsCard, dataset: datasetsCard })) {
+    for (const [name, card] of Object.entries({ histories: historiesCard, history: historyCard, datasets: datasetsCard, dataset: datasetsCard, figure: datasetsCard })) {
       const { tool, args } = openings[name]!;
       const shown = runCard(cardPage(card));
       await shown.initialize();

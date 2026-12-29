@@ -7,6 +7,7 @@ import {
   getHistoryName,
   getSelectedDatasets,
   MAX_SELECTED_DATASETS,
+  readDatasetBytes,
   runWithEnvelope,
   type GalaxyContext,
 } from "@galaxyproject/galaxy-ops";
@@ -155,6 +156,18 @@ export interface ServerOptions extends ToolFilter {
   serverParameter?: "auto" | "always";
 }
 
+/**
+ * How much of a file one call carries to a card. As base64 this stays under the 150,000
+ * characters past which Claude may set a tool's result aside instead of passing it on.
+ */
+const PIECE = 96 * 1024;
+
+/** A piece of a file for a card's frame: the bytes beside the text, where a model does not read them. */
+export const pieceResult = ({ bytes, offset, total }: { bytes: Uint8Array; offset: number; total: number }) => ({
+  content: [{ type: "text" as const, text: `${bytes.length} bytes from ${offset} of ${total}` }],
+  structuredContent: { bytes: Buffer.from(bytes).toString("base64"), offset, total } as Record<string, unknown>,
+});
+
 /** What a show_* tool adds to its read's `data` for the card, from the operation's own input. */
 type Also = (input: Record<string, unknown>, ctx: GalaxyContext) => Promise<Record<string, unknown>>;
 
@@ -204,7 +217,11 @@ const cardNeeds = (card: CardSpec): string[] =>
   [card.pageTool, card.openTool].filter((tool): tool is string => tool !== undefined);
 
 /** Every tool a card's frame calls: those it needs, and the read an opened row shows. */
-const cardCalls = (card: CardSpec): string[] => [...cardNeeds(card), ...(card.content ? [card.content.tool] : [])];
+const cardCalls = (card: CardSpec): string[] => [
+  ...cardNeeds(card),
+  ...(card.content ? [card.content.tool] : []),
+  ...(card.figure ? [card.figure.tool] : []),
+];
 
 /**
  * A card as this server serves it. An opened row reads its content only while that read is
@@ -212,9 +229,12 @@ const cardCalls = (card: CardSpec): string[] => [...cardNeeds(card), ...(card.co
  * hiding it costs the card nothing else.
  */
 function servedCard(card: CardSpec, hidden: Set<string>): CardSpec {
-  if (!card.content || !hidden.has(card.content.tool)) return card;
-  const { content: _hidden, ...rest } = card;
-  return rest;
+  const { content, figure, ...rest } = card;
+  return {
+    ...rest,
+    ...(content && !hidden.has(content.tool) && { content }),
+    ...(figure && !hidden.has(figure.tool) && { figure }),
+  };
 }
 
 /**
@@ -394,6 +414,38 @@ export function buildServer(
             return toolResult("show_datasets", from(answer, galaxy.server));
           } catch (error) {
             return toolResult("show_datasets", { success: false, message: `Failed to show datasets: ${(error as Error).message}` });
+          }
+        },
+      );
+    }
+  }
+  if (apps) {
+    // The read behind a card's figures. It answers the card's frame and is no use to a model,
+    // so it is kept from it.
+    const forCards = { annotations: annotationsFor({}), _meta: { ui: { visibility: ["app"] } } };
+    const offset = z.number().int().min(0).default(0).describe("The byte to read from");
+    if (callable.has("read_dataset_bytes") && !hidden.has("read_dataset_bytes")) {
+      const shape = {
+        dataset_id: z.string().describe("Encoded dataset id"),
+        extension: z.string().describe("The dataset's datatype, as Galaxy names it"),
+        offset,
+        ...serverParam,
+      };
+      shapes.set("read_dataset_bytes", shape);
+      server.registerTool(
+        "read_dataset_bytes",
+        { description: "For the cards: a piece of a dataset's file, to draw a figure from.", inputSchema: z.object(shape).strict(), ...forCards },
+        async (args) => {
+          const { dataset_id, extension, offset } = args as { dataset_id: string; extension: string; offset: number };
+          const galaxy = galaxyFor("read_dataset_bytes", true, args as Record<string, unknown>);
+          if ("error" in galaxy) return toolResult("read_dataset_bytes", { success: false, message: galaxy.error });
+          try {
+            const { bytes, total } = await readDatasetBytes({ datasetId: dataset_id, extension, offset, length: PIECE }, galaxy.ctx);
+            if (total === null) throw new Error("Galaxy did not say how large the file is");
+            const answer = pieceResult({ bytes, offset, total });
+            return { ...answer, structuredContent: { ...answer.structuredContent, ...(galaxies.named && { [SERVER_PARAMETER]: galaxy.server }) } };
+          } catch (error) {
+            return toolResult("read_dataset_bytes", { success: false, message: (error as Error).message });
           }
         },
       );

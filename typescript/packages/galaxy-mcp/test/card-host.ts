@@ -28,6 +28,8 @@ export class Node {
   addEventListener(type: string, listener: () => unknown) {
     this.listeners[type] = listener;
   }
+  /** An image's: nothing here can be broken. */
+  async decode() {}
   setAttribute(name: string, value: string) {
     this.attributes[name] = value;
   }
@@ -67,6 +69,8 @@ export function runCard(html: string) {
     },
     setTimeout,
     clearTimeout,
+    atob,
+    btoa,
   });
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
   const card = {
