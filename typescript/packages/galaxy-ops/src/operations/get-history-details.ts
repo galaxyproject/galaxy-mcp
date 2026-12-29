@@ -1,11 +1,11 @@
 import { z } from "zod";
 import type { GetJson } from "../bindings";
+import { WITH_STATS } from "../contents-stats";
 import type { GalaxyContext } from "../context";
 import { GalaxyConnectionError, httpError } from "../errors";
 import { pyFormatError } from "../python-failure";
 import { pyGet, pyStr } from "../python-values";
 import { envelopeFact, readFact, recordFact } from "./envelope-facts";
-import { WITH_STATS } from "./get-history-contents";
 import { register, runOperation } from "./registry";
 import type { AnyOperation, Operation } from "./types";
 
