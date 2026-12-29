@@ -33,7 +33,7 @@ describe("get_page", () => {
     ["https://galaxy.example", null, "https://galaxy.example/published/page?id=p1"],
     ["https://galaxy.example//", null, "https://galaxy.example/published/page?id=p1"],
     // Never the login or the query an address may carry.
-    ["https://me:secret@galaxy.example/?api_key=k", null, "https://galaxy.example/published/page?id=p1"],
+    ["https://me:secret@galaxy.example//?api_key=k", null, "https://galaxy.example/published/page?id=p1"],
     ["https://galaxy.example/a%20b", "h1", null],
   ])("links to the page in the Galaxy at %s, of history %s", async (baseUrl, history_id, url) => {
     const client = mockClient({ GET: () => ({ data: { id: "p1", history_id }, response: { status: 200 } }) });
