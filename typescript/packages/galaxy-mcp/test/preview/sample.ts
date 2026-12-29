@@ -1,7 +1,7 @@
 /**
  * Made-up results for looking at the cards without a Galaxy: enough histories and items to page
  * through, one item in each state a card treats differently, names a card must show as text, and
- * the content of a text, a table and an image to open.
+ * the content of a text, a table, an image and a PDF to open.
  *
  * `answer` stands in for the server. It returns the envelope a read would, cut to the page that
  * was asked for, so "Show more" on a previewed card fetches a real second page.
@@ -79,6 +79,7 @@ export const contents = [
   dataset(23, "featureCounts summary", "tabular", "ok"),
   dataset(24, "MultiQC report", "html", "running"),
   dataset(25, "Volcano plot", "svg", "ok"),
+  dataset(26, "DESeq2 plots", "pdf", "ok"),
 ];
 
 const reads = (name: string) =>
@@ -103,9 +104,32 @@ const points = Array.from({ length: 160 }, (_, n) => {
   return `<circle cx="${(200 + fold * 34).toFixed(1)}" cy="${y.toFixed(1)}" r="3" fill="${y < 190 ? (fold > 0 ? "#c0392b" : "#2c6fbb") : "#999"}"/>`;
 });
 
+/** A PDF of one drawing a page. */
+export function pdf(drawings: string[]) {
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Count ${drawings.length} /Kids [${drawings.map((_, n) => `${4 + n * 2} 0 R`).join(" ")}] >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ...drawings.flatMap((drawing, n) => [
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] /Contents ${5 + n * 2} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`,
+      `<< /Length ${drawing.length} >>\nstream\n${drawing}\nendstream`,
+    ]),
+  ];
+  let file = "%PDF-1.4\n";
+  const offsets = objects.map((object, n) => {
+    const at = file.length;
+    file += `${n + 1} 0 obj\n${object}\nendobj\n`;
+    return at;
+  });
+  const table = offsets.map((at) => `${String(at).padStart(10, "0")} 00000 n \n`).join("");
+  return `${file}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${table}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${file.length}\n%%EOF\n`;
+}
+
 /** The files behind the figures. */
 const files: Record<string, string> = {
   d25: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="800" height="600" font-family="sans-serif" font-size="12"><path d="M30 10V255H390" fill="none" stroke="#333"/>${points.join("")}<text x="170" y="280">log2 fold change</text></svg>`,
+  d26: pdf(["PCA", "Sample distances", "Dispersion estimates"].map((title, n) =>
+    `BT /F1 14 Tf 30 270 Td (${title}) Tj ET 30 250 m 30 30 l 380 30 l S 0.17 0.44 0.73 rg ${Array.from({ length: 9 }, (_, i) => `${60 + i * 34} 30 20 ${30 + ((i * 7 + n * 5) % 10) * 18} re f`).join(" ")}`)),
 };
 
 /** What `read_dataset_bytes` reads, for a dataset that has a file here. */
@@ -127,6 +151,7 @@ export const openings: Record<string, { tool: string; args: Record<string, unkno
   },
   dataset: { tool: "show_datasets", args: { history_id: "h1", dataset_ids: ["d8"] } },
   figure: { tool: "show_datasets", args: { history_id: "h1", dataset_ids: ["d25"] } },
+  pdf: { tool: "show_datasets", args: { history_id: "h1", dataset_ids: ["d26"] } },
 };
 
 interface Envelope {

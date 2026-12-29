@@ -19,7 +19,7 @@ const detailed = [
   { id: "d1", hid: 1, name: "reads.fastq", history_content_type: "dataset", extension: "fastqsanger", state: "ok", accessible: true, file_size: 2048 },
   { id: "d2", hid: 5, name: "counts.tsv", history_content_type: "dataset", extension: "tabular", state: "ok", accessible: true, file_size: 4096 },
 ];
-const FIGURE_READS = ["read_dataset_bytes"];
+const FIGURE_READS = ["read_dataset_bytes", "read_pdf_library"];
 const reads = "@r1\nACGT\n+\nIIII\n@r2\nTTGA\n+\nIIII\n";
 // A Galaxy that only knows its history list, one history's contents and one dataset's text.
 const ctx = createGalaxyContext({

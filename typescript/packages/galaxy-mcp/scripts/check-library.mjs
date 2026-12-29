@@ -1,7 +1,7 @@
 // Run after a build: imports this package by its own name, the way a program that installed it
 // would, and checks the entry it gets. Node resolves the name through package.json's `exports`,
 // so a missing file or a wrong path there fails here rather than for whoever installs the package.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
@@ -23,6 +23,9 @@ try {
   problems.push(...[...functions, ...strings, ...types].filter((name) => !new RegExp(`\\b${name}\\b`).test(declarations)).map((name) => `${name} is not declared in ${pkg.exports["."].types}`));
 } catch (error) {
   problems.push(`reading the declarations failed: ${error.message}`);
+}
+for (const file of ["pdf-library.json.gz", "pdf-library.LICENSE.txt"]) {
+  if (!existsSync(new URL(`../dist/${file}`, import.meta.url))) problems.push(`dist/${file} is missing`);
 }
 if (problems.length) {
   console.error(`${pkg.name} does not import as a library:\n  ${problems.join("\n  ")}`);

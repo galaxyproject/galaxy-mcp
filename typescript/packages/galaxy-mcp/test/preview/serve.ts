@@ -6,6 +6,7 @@
 import { createServer } from "node:http";
 import { cardPage } from "../../src/apps/card-page";
 import { datasetsCard, historiesCard, historyCard } from "../../src/apps/cards";
+import { pdfLibrary } from "../../src/apps/pdf-library";
 import { pieceResult, toolResult } from "../../src/server";
 import { hostPage } from "./host";
 import { answer, openings, piece } from "./sample";
@@ -16,6 +17,7 @@ const cards = {
   datasets: { card: datasetsCard, label: "show_datasets" },
   dataset: { card: datasetsCard, label: "show_datasets, one dataset" },
   figure: { card: datasetsCard, label: "show_datasets, one image" },
+  pdf: { card: datasetsCard, label: "show_datasets, one PDF" },
 };
 
 const port = Number(process.env.PORT ?? 5179);
@@ -35,7 +37,7 @@ createServer(async (request, response) => {
     let body = "";
     for await (const chunk of request) body += chunk;
     const { name, arguments: args } = JSON.parse(body) as { name: string; arguments?: Record<string, unknown> };
-    const part = name === "read_dataset_bytes" ? piece(args ?? {}) : undefined;
+    const part = name === "read_dataset_bytes" ? piece(args ?? {}) : name === "read_pdf_library" ? { bytes: await pdfLibrary(), offset: 0, total: (await pdfLibrary()).length } : undefined;
     send(200, "application/json", JSON.stringify(part ? pieceResult(part) : toolResult(name, answer(name, args ?? {}))));
   } else {
     send(404, "text/plain", "Not found");

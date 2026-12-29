@@ -1,11 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { gunzipSync } from "node:zlib";
+import { describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createGalaxyContext } from "@galaxyproject/galaxy-ops";
 import { cardPage } from "../src/apps/card-page";
 import { datasetsCard, historyCard } from "../src/apps/cards";
 import { buildServer } from "../src/server";
-import { runCard } from "./card-host";
+import { runCard, type Node } from "./card-host";
+import { pdf } from "./preview/sample";
 
 const file = Buffer.from(Uint8Array.from({ length: 250_000 }, (_, n) => (n * 7) % 256));
 const at = (baseUrl: string) => createGalaxyContext({
@@ -44,24 +51,31 @@ async function whole(client: Client, name: string, args: Record<string, unknown>
   return Buffer.concat(parts);
 }
 
-describe("the read behind a card's figures", () => {
-  it("hands over a dataset's file in pieces, from the Galaxy named", async () => {
+describe("the reads behind a card's figures", () => {
+  it("hand over a dataset's file in pieces, from the Galaxy named", async () => {
     expect((await whole(await connect(at("http://galaxy.invalid")), "read_dataset_bytes", { dataset_id: "d1", extension: "png" })).equals(file)).toBe(true);
     const several = await connect({ us: at("http://us.invalid"), eu: at("http://eu.invalid") });
     expect((await whole(several, "read_dataset_bytes", { dataset_id: "d1", extension: "png", server: "eu" })).equals(file)).toBe(true);
   });
 
-  it("refuses a file whose size Galaxy does not say", async () => {
+  it("refuse a file whose size Galaxy does not say", async () => {
     const unsized = createGalaxyContext({ baseUrl: "http://galaxy.invalid", apiKey: "k", fetchImpl: async () => new Response("abc", { status: 200 }) });
     const refused = await (await connect(unsized)).callTool({ name: "read_dataset_bytes", arguments: { dataset_id: "d1", extension: "png" } });
     expect(refused.isError).toBe(true);
     expect(JSON.stringify(refused.content)).toContain("did not say how large");
   });
 
-  it("says why a file could not be read", async () => {
+  it("say why a file could not be read", async () => {
     const refused = await (await connect(at("http://galaxy.invalid"))).callTool({ name: "read_dataset_bytes", arguments: { dataset_id: "gone", extension: "png" } });
     expect(refused.isError).toBe(true);
     expect(JSON.stringify(refused.content)).toContain("Not found");
+  });
+
+  it("hand over PDF.js, its worker and the symbol fonts", async () => {
+    const { scripts, fonts } = JSON.parse(gunzipSync(await whole(await connect(at("http://galaxy.invalid")), "read_pdf_library", {})).toString());
+    expect(scripts[0]).toContain("globalThis.pdfjsLib=");
+    expect(scripts[1]).toContain("globalThis.pdfjsWorker=");
+    expect(Object.keys(fonts)).toEqual(["FoxitSymbol.pfb", "FoxitDingbats.pfb"]);
   });
 });
 
@@ -191,5 +205,115 @@ describe("a figure in an opened row", () => {
     await card.deliver({ id: calls(card)[1]!.id, result: piece(0, 4) });
     expect(calls(card)).toHaveLength(2);
     expect(card.rows()).toEqual(["plot"]);
+  });
+
+  /**
+   * A PDF opened with the PDF.js this package carries: `head` runs a module script as a browser
+   * would, and a canvas is a real one. The card asks for both files, the library first or second.
+   */
+  async function openPdf(pdf: string, change = (library: typeof globalThis & Record<string, any>) => library.pdfjsLib) {
+    const card = await open({ extension: "pdf", file_size: pdf.length });
+    const { createCanvas } = createRequire(createRequire(import.meta.url).resolve("pdfjs-dist/package.json"))("@napi-rs/canvas");
+    const world = globalThis as typeof globalThis & Record<string, any>;
+    // One realm for the page and PDF.js, as in a browser.
+    card.page.Uint8Array = Uint8Array;
+    const create = (card.page.document as { createElement: (tag: string) => Node }).createElement;
+    (card.page.document as { createElement: unknown }).createElement = (tag: string) => {
+      const node = create(tag);
+      return tag === "canvas" ? Object.assign(createCanvas(1, 1), { tag, children: [], text: "", all: () => [], append() {}, setAttribute() {} }) : node;
+    };
+    card.head.append = (script) => {
+      const { type, text } = script as Node;
+      if (type !== "module") return;
+      const file = join(mkdtempSync(join(tmpdir(), "pdfjs-")), "script.mjs");
+      writeFileSync(file, text);
+      void import(/* @vite-ignore */ pathToFileURL(file).href).then(() => {
+        card.page.pdfjsWorker = world.pdfjsWorker;
+        card.page.pdfjsLib = world.pdfjsLib && change(world);
+      });
+    };
+    const library = await connect(at("http://galaxy.invalid"));
+    for (let answered = 0; answered < calls(card).length; answered++) {
+      const { id, params } = calls(card)[answered]!;
+      const { offset } = params.arguments;
+      const answer = params.name === "read_pdf_library"
+        ? await library.callTool(params)
+        : { content: [], structuredContent: { bytes: Buffer.from(pdf).subarray(offset).toString("base64"), offset, total: pdf.length } };
+      await card.deliver({ id, result: answer });
+    }
+    await vi.waitFor(() => expect(card.root.text).not.toContain("Loading"), 10_000);
+    return card;
+  }
+  /** How many of the drawn page's pixels are not white. */
+  const ink = (card: Awaited<ReturnType<typeof open>>) => {
+    const canvas = card.root.all((n) => n.tag === "canvas")[0] as unknown as { width: number; height: number; getContext(kind: "2d"): { getImageData(...box: number[]): { data: Uint8ClampedArray } } };
+    const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+    let count = 0;
+    for (let at = 0; at < data.length; at += 4) if (data[at + 3]! > 0 && data[at]! < 200) count++;
+    return count;
+  };
+  const bars = "1 0 0 rg 0 0 1 rg 50 50 100 100 re f";
+
+  it("is drawn from a PDF by the PDF.js this package carries, a page at a time", async () => {
+    let closed = 0;
+    const card = await openPdf(pdf([bars, "", bars]), ({ pdfjsLib }) => ({
+      getDocument: (from: unknown) => {
+        const task = pdfjsLib.getDocument(from);
+        const destroy = task.destroy.bind(task);
+        return Object.assign(task, { destroy: () => (closed++, destroy()) });
+      },
+    }));
+    // The library is this server's, whatever Galaxy the PDF is on.
+    expect(calls(card).filter((m) => m.params.name === "read_pdf_library").every((m) => !("server" in m.params.arguments))).toBe(true);
+    expect(card.root.text).toContain("Page 1 of 3");
+    expect(ink(card)).toBeGreaterThan(10_000);
+    expect(card.button("Previous")!.disabled).toBe(true);
+    await card.click("Next");
+    await vi.waitFor(() => expect(card.root.text).toContain("Page 2 of 3"));
+    expect(ink(card)).toBe(0);
+    await card.click("Next");
+    await vi.waitFor(() => expect(card.root.text).toContain("Page 3 of 3"));
+    expect(card.button("Next")!.disabled).toBe(true);
+    expect(card.root.text).not.toContain("could not be drawn");
+    await card.click("Back");
+    expect(closed).toBe(1);
+  }, 20_000);
+
+  it("says when parts of a PDF cannot be drawn, or a page cannot, and still turns to the others", async () => {
+    // An image compressed as faxes are, for which PDF.js needs a decoder that is not carried.
+    const fax = await openPdf(pdf(["q 200 0 0 200 50 50 cm BI /W 8 /H 8 /BPC 1 /CS /G /F /CCF /DP << /K -1 /Columns 8 >> ID \x00\x10\x01 EI Q"]));
+    expect(fax.root.text).toContain("Parts of this PDF could not be drawn here.");
+
+    const broken = await openPdf(pdf([bars, bars, bars]).replace("/Kids [4 0 R 6 0 R", "/Kids [4 0 R 5 0 R"));
+    await broken.click("Next");
+    await vi.waitFor(() => expect(broken.root.text).toContain("This page could not be drawn."));
+    expect(broken.root.all((n) => n.tag === "canvas")).toEqual([]);
+    await broken.click("Previous");
+    await vi.waitFor(() => expect(broken.root.text).toContain("Page 1 of"));
+    expect(broken.root.text).not.toContain("could not be drawn");
+    expect(ink(broken)).toBeGreaterThan(10_000);
+  }, 20_000);
+
+  it("says why a PDF cannot be opened, with no retry that could not help", async () => {
+    const card = await openPdf("not a PDF");
+    expect(card.root.text).toContain("This PDF could not be opened: Invalid PDF structure.");
+    expect(card.button("Retry")).toBeUndefined();
+  }, 20_000);
+
+  it("takes PDF.js again after it failed to arrive", async () => {
+    const card = await open({ extension: "pdf" });
+    const [figure, library] = calls(card);
+    await card.deliver({ id: library!.id, result: { isError: true, content: [{ type: "text", text: "This server was installed without PDF.js" }] } });
+    await card.deliver({ id: figure!.id, result: piece(0, 9) });
+    expect(card.root.text).toContain("This server was installed without PDF.js");
+    void card.click("Retry");
+    expect(calls(card).slice(2).map((m) => m.params.name)).toEqual(["read_dataset_bytes", "read_pdf_library"]);
+  });
+
+  it("is no PDF where PDF.js is hidden: the row shows what it would without figures", async () => {
+    const card = runCard(cardPage({ ...datasetsCard, figure: { tool: "read_dataset_bytes" } }));
+    await card.initialize();
+    await card.open({}, { selected: [{ id: "d1", status: "available", dataset: { id: "d1", name: "plot", state: "ok", extension: "pdf" } }], available: 1 }, null);
+    expect(calls(card).map((m) => m.params.name)).toEqual(["get_dataset_details"]);
   });
 });
