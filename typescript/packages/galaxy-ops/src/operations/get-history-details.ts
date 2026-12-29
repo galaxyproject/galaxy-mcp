@@ -51,7 +51,7 @@ async function run(i: In, ctx: GalaxyContext): Promise<HistoryDetail> {
   // A Galaxy without the stats media type answers with the bare page.
   if (typeof total !== "number") {
     throw new GalaxyConnectionError(
-      pyFormatError(ACTION, "Galaxy sent no count of the history's contents", null, failureContext(i)),
+      pyFormatError(ACTION, "Galaxy sent no count of the history's contents (needs Galaxy 22.05 or newer)", null, failureContext(i)),
       contents.response.status,
     );
   }

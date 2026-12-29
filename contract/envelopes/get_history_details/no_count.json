@@ -5,10 +5,10 @@
     "content": [
       {
         "type": "text",
-        "text": "Error calling tool 'get_history_details': Get history details failed: Galaxy sent no count of the history's contents. Context: history_id=h0000"
+        "text": "Error calling tool 'get_history_details': Get history details failed: Galaxy sent no count of the history's contents (needs Galaxy 22.05 or newer). Context: history_id=h0000"
       }
     ],
     "isError": true
   },
-  "sentence": "Get history details failed: Galaxy sent no count of the history's contents. Context: history_id=h0000"
+  "sentence": "Get history details failed: Galaxy sent no count of the history's contents (needs Galaxy 22.05 or newer). Context: history_id=h0000"
 }

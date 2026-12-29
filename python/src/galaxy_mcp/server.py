@@ -3436,7 +3436,9 @@ def get_history_details(history_id: str) -> GalaxyResult:
         body = _contents_index(gi, history_id, {"v": "dev", "limit": 1})
         # A Galaxy without the stats media type answers with the bare page.
         if not (isinstance(body, dict) and "stats" in body):
-            raise ValueError("Galaxy sent no count of the history's contents")
+            raise ValueError(
+                "Galaxy sent no count of the history's contents (needs Galaxy 22.05 or newer)"
+            )
         total_items = body["stats"]["total_matches"]
 
         return GalaxyResult(
