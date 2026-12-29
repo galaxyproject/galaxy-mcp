@@ -101,6 +101,8 @@ describe("a figure in an opened row", () => {
     const image = card.root.all((n) => n.tag === "img")[0] as unknown as { src: string; alt: string };
     expect(image.src).toBe("data:image/png;base64," + file.subarray(0, 9).toString("base64"));
     expect(image.alt).toBe("plot");
+    const order = card.root.all((n) => n.tag === "img" || n.tag === "dl").map((n) => n.tag);
+    expect(order).toEqual(["img", "dl"]);
   });
 
   it("is not read when it is too large, empty, not ready, purged, not the user's to see, or of a format browsers do not show", async () => {
