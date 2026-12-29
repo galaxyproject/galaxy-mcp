@@ -6,10 +6,14 @@
  *
  * Galaxy's display route answers byte ranges. A server or proxy in front of it may ignore the
  * header and send the whole file, so the reply is read as a stream: what comes before the range
- * is skipped and the rest is never downloaded.
+ * is skipped and the rest is never downloaded. Every piece then costs all that comes before it, so
+ * only a small file is read that way.
  */
 import type { GalaxyContext } from "./context";
 import { GalaxyValidationError, httpError } from "./errors";
+
+/** The largest file read in pieces from a server that sends it whole each time. */
+const WHOLE_MAX = 2 * 1024 * 1024;
 
 export interface DatasetBytesArgs {
   datasetId: string;
@@ -38,10 +42,19 @@ export async function readDatasetBytes({ datasetId, extension, offset, length }:
     headers: { Range: `bytes=${offset}-`, "Accept-Encoding": "identity" },
     parseAs: "stream",
   });
+  // How Galaxy answers any range of an empty file.
+  if (response.status === 416 && offset === 0) return { bytes: new Uint8Array(0), offset, total: 0 };
   if (!response.ok || error || !data) throw httpError(response, error);
 
   const partial = response.status === 206;
+  // A reply compressed all the same says how long it is compressed, not how long the file is.
+  const compressed = (response.headers.get("content-encoding") ?? "identity") !== "identity";
   const size = partial ? response.headers.get("content-range")?.split("/")[1] : response.headers.get("content-length");
+  const total = !compressed && size && /^\d+$/.test(size) ? Number(size) : null;
+  if (!partial && offset > 0 && (total === null || total > WHOLE_MAX)) {
+    await data.cancel().catch(() => undefined);
+    throw new Error("This Galaxy sends the file only whole, and it is too large to read in pieces that way");
+  }
   let skip = partial ? 0 : offset;
   const bytes = new Uint8Array(length);
   let filled = 0;
@@ -58,5 +71,5 @@ export async function readDatasetBytes({ datasetId, extension, offset, length }:
   } finally {
     await reader.cancel().catch(() => undefined);
   }
-  return { bytes: bytes.subarray(0, filled), offset, total: size && /^\d+$/.test(size) ? Number(size) : null };
+  return { bytes: bytes.subarray(0, filled), offset, total };
 }
