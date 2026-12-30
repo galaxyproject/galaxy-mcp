@@ -107,9 +107,7 @@ describe("fake Galaxy", () => {
     expect(galaxy.tooFastPolls()).toBe(1);
   });
 
-  // `token_type: "Bearer"` is a promise (RFC 6750 §2.1) that the contract suite holds servers to, so
-  // the honest fake keeps it, and the defect option breaks exactly that.
-  it("accepts a token as `Authorization: Bearer` as well as `x-api-key`, unless acceptBearer is off", async () => {
+  it("accepts a token as `x-api-key`, and as `Authorization: Bearer` only with acceptBearer", async () => {
     const bearer = async (g: Awaited<ReturnType<typeof start>>, token: string) =>
       (
         (await (
@@ -118,12 +116,12 @@ describe("fake Galaxy", () => {
           })
         ).json()) as Record<string, unknown>
       ).username;
-    const honest = await start();
+    const honest = await start({ acceptBearer: true });
     expect(await bearer(honest, honest.issueToken({ username: "root" }))).toBe("root");
-    const broken = await start({ acceptBearer: false });
-    const token = broken.issueToken({ username: "root" });
-    expect(await bearer(broken, token)).toBeUndefined();
-    expect((await userFor(broken.baseUrl, token)).body).toMatchObject({
+    const today = await start();
+    const token = today.issueToken({ username: "root" });
+    expect(await bearer(today, token)).toBeUndefined();
+    expect((await userFor(today.baseUrl, token)).body).toMatchObject({
       username: "root",
     });
   });

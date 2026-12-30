@@ -21,7 +21,7 @@
  *   `expired_token`, or the token
  * - RFC 7009 revocation
  * - `/api/users/current`, which knows a user only by a token this server issued and has not
- *   revoked or expired, whether it is sent as `x-api-key` or as `Authorization: Bearer`
+ *   revoked or expired, sent as `x-api-key` (or as Bearer, with `acceptBearer`)
  *
  * It is a real HTTP server, not a stubbed `fetch`, for two reasons. The built binary in
  * e2e.int.test.ts is a separate process and cannot see anything mocked in this one. And the
@@ -65,10 +65,10 @@ export interface FakeGalaxyOptions {
    */
   tokenType?: string | null;
   /**
-   * Whether a token is accepted as `Authorization: Bearer <token>`, as RFC 6750 requires of a server
-   * that says `token_type: "Bearer"`. Default true. False is defect injection, as above: a server
-   * that says Bearer but takes the token only as `x-api-key`. A token is accepted as `x-api-key`
-   * whatever this says.
+   * Whether a token is accepted as `Authorization: Bearer <token>` too. Default false, as Galaxy is
+   * today: it reads Bearer as an OIDC token, so a client of ours that switched to it has to fail.
+   * The contract tests turn it on, since RFC 6750 requires it of a server that says
+   * `token_type: "Bearer"`. A token is accepted as `x-api-key` whatever this says.
    */
   acceptBearer?: boolean;
   /** The one `client_id` the server knows. Default `galaxy-cli`; any other is `invalid_client`. */
@@ -267,7 +267,7 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
   let deviceFlow = true;
   let revocation = options.revocationEndpoint ?? true;
   const tokenType = options.tokenType === undefined ? "Bearer" : options.tokenType;
-  const acceptBearer = options.acceptBearer ?? true;
+  const acceptBearer = options.acceptBearer ?? false;
   const metadataPath =
     options.metadataLocation === "in-prefix"
       ? `${prefix}/.well-known/oauth-authorization-server`
