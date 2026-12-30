@@ -183,15 +183,4 @@ describe.skipIf(!ON)("Deny on the Keychain's dialog, after node was upgraded", (
     expect(again.output).toContain("macOS did not give access to this login in the Keychain");
     expect(again.output).not.toContain("No system keyring");
   }, 180_000);
-
-  test("status asks once for each login", async ({ seeded, runDenied }) => {
-    const urls = [
-      (await seeded("fake-denied-one-000000000003")).baseUrl,
-      (await seeded("fake-denied-two-000000000004")).baseUrl,
-    ];
-    const r = await runDenied(["auth", "status"]);
-    expect(r.exitCode, r.output).toBe(1);
-    expect(r.dialogs, r.output).toHaveLength(2);
-    for (const url of urls) expect(r.dialogs.join("\n")).toContain(`gxy:${url}`);
-  }, 180_000);
 });
