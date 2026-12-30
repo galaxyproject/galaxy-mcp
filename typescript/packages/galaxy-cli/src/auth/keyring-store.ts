@@ -78,10 +78,16 @@ const MAX_REPLY_BYTES = 64 * 1024;
 export class KeyringUnavailableError extends Error {
   /** The call ran out of time, as opposed to being refused: a keyring that stays silent is wedged. */
   readonly timedOut: boolean;
-  constructor(message: string, options?: { cause?: unknown; timedOut?: boolean }) {
+  /** macOS refused access to this entry (see `KEYCHAIN_REFUSED`): there is a keyring, and it works. */
+  readonly denied: boolean;
+  constructor(
+    message: string,
+    options?: { cause?: unknown; timedOut?: boolean; denied?: boolean },
+  ) {
     super(message, options);
     this.name = "KeyringUnavailableError";
     this.timedOut = options?.timedOut ?? false;
+    this.denied = options?.denied ?? false;
   }
 }
 
@@ -165,7 +171,7 @@ function isNoReply(e: unknown): boolean {
  * The text is `dbus-secret-service`'s for every prompt that ends dismissed, not only an unlock: a
  * dismissed prompt to create the keyring (GNOME, when there is none yet) reads the same. That crate
  * also returns it when its D-Bus connection fails while a prompt is up. Only the Secret Service says
- * it (macOS is `DENIED`, below), and Windows' Credential Manager has no prompt.
+ * it (for macOS see `KEYCHAIN_REFUSED`), and Windows' Credential Manager has no prompt.
  */
 const DISMISSED = /unlock prompt was dismissed/i;
 
@@ -174,17 +180,17 @@ function isDismissed(e: KeyringUnavailableError): boolean {
 }
 
 /**
- * The person pressed Deny on macOS's "wants to use your confidential information" dialog, or Cancel
- * on its unlock dialog (`errSecUserCanceled`). A Keychain item trusts the node that wrote it, so a
- * new node binary raises the dialog for each login. It too is an answer, but for this one entry: the
- * others have dialogs of their own. Asked again, the Keychain hides what happened: a login's write
- * raised a second dialog, and Deny on that failed with "The specified item already exists".
+ * macOS would not let gxy use an entry: the person pressed Deny on "wants to use your confidential
+ * information", or Cancel on the unlock dialog. A Keychain item trusts the node that wrote it, so
+ * after a node upgrade every login raises that dialog. It too is an answer, but for one entry only:
+ * the others have dialogs of their own.
+ *
+ * Matched by the native module's own prefix, because what follows it is macOS's text, which can be
+ * translated and can mislead: Deny on a write reads "The specified item already exists in the
+ * keychain". Other Keychain failures (no default keychain) have the prefix too, and the reason is
+ * always shown. Only on macOS: the Secret Service's errors can start the same way.
  */
-const DENIED = /User canceled the operation/i;
-
-function isDenied(e: KeyringUnavailableError): boolean {
-  return !e.timedOut && DENIED.test(causeText(e));
-}
+const KEYCHAIN_REFUSED = /^Platform failure: (.*?)\.?$/s;
 
 function isTransientSessionError(e: unknown): boolean {
   if (!(e instanceof KeyringUnavailableError) || e.timedOut) return false;
@@ -204,6 +210,8 @@ interface KeyringStoreOptions {
   noticeAfterMs?: number;
   /** The `GXY_DEBUG` trace: where a call timed out. (Each call's own line is `debugKeyring`'s, wrapped by `store.ts`.) */
   debug?: Debug;
+  /** Whose keyring it is. A parameter so that tests need no Mac. */
+  platform?: NodeJS.Platform;
 }
 
 /**
@@ -211,7 +219,7 @@ interface KeyringStoreOptions {
  * that did not answer is not going to answer the next call either, and each further wait is
  * another timeout on a login (a failed write, then its cleanup) or a logout (a delete and its
  * check). The same after the person dismissed an unlock prompt (see `DISMISSED`): they were asked
- * and said no. After a denial on macOS (see `DENIED`) only the calls for that entry fail at once.
+ * and said no. After a refusal on macOS (see `KEYCHAIN_REFUSED`) only reads and writes of that entry fail at once.
  */
 export class KeyringStore {
   private readonly backend: KeyringBackend;
@@ -219,8 +227,8 @@ export class KeyringStore {
   private readonly opts: KeyringStoreOptions;
   private wedged = false;
   private dismissed = false;
-  /** The entries the person denied access to, by service and account. */
-  private readonly denied = new Set<string>();
+  /** The entries macOS refused access to, and what it said, by service and account. */
+  private readonly refused = new Map<string, string>();
   private noticed = false;
 
   // No parameter properties: the integration test runs this file as source under Node's type
@@ -249,8 +257,15 @@ export class KeyringStore {
    * A write whose reply was lost (see `NO_REPLY`) is read back: if the keyring holds this secret,
    * the write worked. Anything else, the read failing included, reports the write's own error.
    */
-  async set(baseUrl: BaseUrl, account: string, secret: string): Promise<void> {
+  async set(
+    baseUrl: BaseUrl,
+    account: string,
+    secret: string,
+    opts: { evenIfRefused?: boolean } = {},
+  ): Promise<void> {
     const service = keyringService(baseUrl);
+    // Putting an old secret back is worth another dialog: the alternative is losing it.
+    if (opts.evenIfRefused) this.refused.delete(JSON.stringify([service, account]));
     try {
       await this.call("write", service, account, (o) =>
         this.backend.set(service, account, secret, o),
@@ -276,6 +291,8 @@ export class KeyringStore {
     const existed = await this.call("delete", service, account, (o) =>
       this.backend.delete(service, account, o),
     );
+    // Gone, so there is no entry left to refuse the check of.
+    if (existed) this.refused.delete(JSON.stringify([service, account]));
     const remaining = await this.call("check after delete", service, account, (o) =>
       this.backend.get(service, account, o),
     );
@@ -331,11 +348,13 @@ export class KeyringStore {
         `The system keyring's unlock prompt was dismissed, so a ${what} was not tried.`,
       );
     }
-    if (this.denied.has(entry)) {
-      this.opts.debug?.log("keyring", `${what} skipped: access to this entry was denied`);
-      throw new KeyringUnavailableError(
-        `Access to this login in the system keyring was denied, so a ${what} was not tried.`,
-      );
+    // Not a delete: macOS answers that without a dialog, and it can work when a read was refused.
+    const refusal = what === "delete" ? undefined : this.refused.get(entry);
+    if (refusal !== undefined) {
+      this.opts.debug?.log("keyring", `${what} skipped: macOS refused access to this entry`);
+      throw new KeyringUnavailableError(`${refusal}, so a ${what} was not tried.`, {
+        denied: true,
+      });
     }
     const timeoutMs = this.opts.interactive
       ? (this.opts.interactiveTimeoutMs ?? KEYRING_INTERACTIVE_TIMEOUT_MS)
@@ -366,22 +385,28 @@ export class KeyringStore {
       });
       return await Promise.race([run, timeout]);
     } catch (e) {
-      const err =
+      let err =
         e instanceof KeyringUnavailableError
           ? e
           : new KeyringUnavailableError(
               `The system keyring failed a ${what}: ${e instanceof Error ? e.message : String(e)}`,
               { cause: e },
             );
+      const refusal =
+        (this.opts.platform ?? process.platform) === "darwin" && !err.timedOut
+          ? KEYCHAIN_REFUSED.exec(causeText(err))?.[1]
+          : undefined;
       if (err.timedOut) {
         this.wedged = true;
         this.opts.debug?.log("keyring", `${what} timed out (limit ${timeoutMs} ms)`);
       } else if (isDismissed(err)) {
         this.dismissed = true;
         this.opts.debug?.log("keyring", `${what}: its unlock prompt was dismissed`);
-      } else if (isDenied(err)) {
-        this.denied.add(entry);
-        this.opts.debug?.log("keyring", `${what}: access to this entry was denied`);
+      } else if (refusal !== undefined) {
+        const message = `macOS did not give access to this login in the Keychain (${refusal})`;
+        this.refused.set(entry, message);
+        err = new KeyringUnavailableError(`${message}.`, { cause: e, denied: true });
+        this.opts.debug?.log("keyring", `${what}: macOS refused access to this entry`);
       }
       throw err;
     } finally {

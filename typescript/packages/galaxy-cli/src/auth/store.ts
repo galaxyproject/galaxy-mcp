@@ -2,7 +2,13 @@ import { homedir } from "node:os";
 import { abortReason } from "./abort";
 import { debugKeyring, type Debug } from "./debug";
 import { FileStore, type HostRecord } from "./file-store";
-import { isGarbledSecret, KeyringStore, nativeBackend, noKeyringBackend } from "./keyring-store";
+import {
+  isGarbledSecret,
+  KeyringStore,
+  KeyringUnavailableError,
+  nativeBackend,
+  noKeyringBackend,
+} from "./keyring-store";
 import { configDir, tildePath } from "./paths";
 import { sanitize } from "./sanitize";
 import {
@@ -109,7 +115,7 @@ export class CombinedStore implements CredentialStore {
         }
         if (oldSecret === null) return undefined;
         if (oldSecret === undefined) throw new Error("it could not be read beforehand");
-        await this.keyring.set(login.baseUrl, login.username, oldSecret);
+        await this.keyring.set(login.baseUrl, login.username, oldSecret, { evenIfRefused: true });
         return undefined;
       } catch (e) {
         const why = sanitize(e instanceof Error ? e.message : String(e)).replace(/\.+$/, "");
@@ -168,19 +174,26 @@ export class CombinedStore implements CredentialStore {
         // Why, in the warning: a timeout, a locked store and a missing native module need
         // different fixes, and "no keyring available" for all of them leaves the person guessing.
         const why = sanitize(e instanceof Error ? e.message : String(e)).replace(/\.+$/, "");
+        // Refused by macOS is not "no keyring": running it again and allowing access is the fix.
+        const denied = e instanceof KeyringUnavailableError && e.denied;
+        const refusal = this.keyring.disabled
+          ? "The system keyring is switched off by GXY_NO_KEYRING, so nothing was stored. Rerun"
+          : denied
+            ? `${why}. Nothing was stored. Run this again and allow access, or rerun`
+            : `No system keyring here (${why}), so nothing was stored. Rerun`;
         if (opts.requireKeyring) {
           // Nothing has been written to the file yet (it is only touched below), so refusing is clean.
           // `denied` is exit 77 (EX_NOPERM): the store declined by policy, nothing else broke. An
           // admin token is the one credential never left in plaintext as a side effect.
           throw new AuthError(
             "denied",
-            `${this.keyring.disabled ? "The system keyring is switched off by GXY_NO_KEYRING" : `No system keyring here (${why})`}, so nothing was stored. Rerun with --insecure-storage to keep it in ${this.file.shown(this.file.path)} (${this.file.access()}), or use GALAXY_API_KEY for this session.${note ? ` ${note}.` : ""}`,
+            `${refusal} with --insecure-storage to keep it in ${this.file.shown(this.file.path)} (${this.file.access()}), or use GALAXY_API_KEY for this session.${note ? ` ${note}.` : ""}`,
             { cause: e },
           );
         }
         // Said aloud, never silent: a fallback nobody hears about is a plaintext token that the
         // user believes is in the keyring.
-        warning = `${this.keyring.disabled ? "GXY_NO_KEYRING is set" : `No system keyring available (${why})`}; token saved in plain text at ${this.file.shown(this.file.path)} (${this.file.access()})${note ? `. ${note}` : ""}`;
+        warning = `${this.keyring.disabled ? "GXY_NO_KEYRING is set" : denied ? why : `No system keyring available (${why})`}; token saved in plain text at ${this.file.shown(this.file.path)} (${this.file.access()})${note ? `. ${note}` : ""}`;
       }
     }
     const record: HostRecord =

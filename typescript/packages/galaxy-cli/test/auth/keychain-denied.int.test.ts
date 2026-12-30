@@ -24,14 +24,24 @@ const outDir = join(pkgDir, "node_modules", ".cache", "gxy-keychain-denied");
 const gxy = join(outDir, "gxy.js");
 const upgradedNode = join(outDir, "node-upgraded");
 
-/** Presses Deny if the Keychain's dialog is up. Prints the dialog's text, or nothing with no dialog. */
+/**
+ * Presses Deny if the Keychain's dialog is up and asks about a gxy test login, never another
+ * program's, and waits for it to go so that it is not counted twice. Prints the dialog's text, or
+ * nothing with no dialog.
+ */
 const PRESS_DENY = `
 tell application "System Events"
   if not (exists process "SecurityAgent") then return ""
   tell process "SecurityAgent"
     if not (exists button "Deny" of window 1) then return ""
     set asked to value of static text 1 of window 1
+    if asked does not contain "gxy:http://127.0.0.1" then return ""
     click button "Deny" of window 1
+    repeat 20 times
+      if not (exists button "Deny" of window 1) then exit repeat
+      if value of static text 1 of window 1 is not asked then exit repeat
+      delay 0.1
+    end repeat
     return asked
   end tell
 end tell`;
@@ -102,15 +112,21 @@ const test = base.extend<{
       const state = { done: false };
       void child.finally(() => (state.done = true));
       const dialogs: string[] = [];
+      let problem = "";
       while (!state.done) {
         const press = await execa("osascript", ["-e", PRESS_DENY], {
           reject: false,
           timeout: 20_000,
         });
-        if (press.exitCode === 0 && press.stdout.trim()) dialogs.push(press.stdout.trim());
+        // -1719 and -1728: the window went between two lines of the script. Anything else (such as
+        // no leave to use Accessibility) would otherwise look like a dialog that never came up.
+        if (press.exitCode === 0) {
+          if (press.stdout.trim()) dialogs.push(press.stdout.trim());
+        } else if (!/-1719|-1728/.test(press.stderr)) problem = press.stderr;
         await new Promise((resolve) => setTimeout(resolve, 300));
       }
       const r = await child;
+      expect(problem, "pressing Deny").toBe("");
       return { exitCode: r.exitCode, output: r.all, dialogs };
     }),
 });
@@ -138,7 +154,7 @@ describe.skipIf(!ON)("Deny on the Keychain's dialog, after node was upgraded", (
     await rm(outDir, { recursive: true, force: true });
   });
 
-  test("a login over a Keychain login asks once, says access was denied, and names the entry it left", async ({
+  test("a login over a Keychain login asks once, says macOS refused, and names the entry it left, and so does the next login", async ({
     env,
     seeded,
     runDenied,
@@ -150,20 +166,25 @@ describe.skipIf(!ON)("Deny on the Keychain's dialog, after node was upgraded", (
     expect(r.exitCode, r.output).toBe(0);
     expect(r.dialogs, r.output).toHaveLength(1);
     expect(r.dialogs[0]).toContain(`gxy:${url}`);
-    expect(r.output).toContain("in the system keyring was denied, so a write was not tried");
-    expect(r.output).not.toContain("already exists");
+    expect(r.output).toContain("macOS did not give access to this login in the Keychain");
+    expect(r.output).toContain("so a write was not tried");
+    expect(r.output).not.toMatch(/No system keyring|already exists/);
     expect(r.output).toMatch(/The earlier token for .* may still be in the system keyring/);
     expect(r.output).toContain(`Remove the entry "gxy:${url}"`);
     expect(r.output).not.toContain(token);
     // Both halves are true: the new token is in the file, and the old one is still in the Keychain.
     expect(await readFile(join(env.GXY_CONFIG_DIR!, "hosts.yml"), "utf8")).toContain(token);
     expect(await entryExists(env, url)).toBe(true);
+
+    // The login is in the file by now, so this time it is the write that raises the dialog.
+    const again = await runDenied(["auth", "login", "--host", url, "--with-token"], token);
+    expect(again.exitCode, again.output).toBe(0);
+    expect(again.dialogs, again.output).toHaveLength(1);
+    expect(again.output).toContain("macOS did not give access to this login in the Keychain");
+    expect(again.output).not.toContain("No system keyring");
   }, 180_000);
 
-  test("denying one login does not refuse the next one without asking", async ({
-    seeded,
-    runDenied,
-  }) => {
+  test("status asks once for each login", async ({ seeded, runDenied }) => {
     const urls = [
       (await seeded("fake-denied-one-000000000003")).baseUrl,
       (await seeded("fake-denied-two-000000000004")).baseUrl,

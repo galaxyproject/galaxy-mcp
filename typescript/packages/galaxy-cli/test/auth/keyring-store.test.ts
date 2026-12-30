@@ -320,31 +320,78 @@ describe("KeyringStore after an unlock prompt is dismissed", () => {
 });
 
 // Deny on macOS's dialog is an answer for the one entry it is about.
-describe("KeyringStore after access to an entry is denied", () => {
-  it("fails the rest of its calls for that entry at once without asking the backend again", async () => {
+describe("KeyringStore after macOS refuses access to an entry", () => {
+  const mac = { platform: "darwin" } as const;
+  async function refusing() {
     const kr = new FakeKeyring();
     await new KeyringStore(kr, 30).set(baseUrl, "a", "x");
     kr.calls.length = 0;
     kr.mode = "deny";
-    const s = new KeyringStore(kr, 30);
-    await expect(s.get(baseUrl, "a")).rejects.toThrow(/failed a read.*User canceled/);
-    await expect(s.set(baseUrl, "a", "y")).rejects.toThrow(
-      "Access to this login in the system keyring was denied, so a write was not tried.",
-    );
-    await expect(s.delete(baseUrl, "a")).rejects.toThrow(/denied, so a delete was not tried/);
+    return kr;
+  }
+
+  it("does not read or write that entry again, and says who refused", async () => {
+    const kr = await refusing();
+    const s = new KeyringStore(kr, 30, mac);
+    await expect(s.get(baseUrl, "a")).rejects.toMatchObject({
+      message:
+        "macOS did not give access to this login in the Keychain (User canceled the operation).",
+      denied: true,
+    });
+    await expect(s.set(baseUrl, "a", "y")).rejects.toMatchObject({
+      message:
+        "macOS did not give access to this login in the Keychain (User canceled the operation), so a write was not tried.",
+      denied: true,
+    });
     expect(kr.calls).toEqual(["get"]);
   });
 
+  it("still tries a delete, which macOS answers without a dialog", async () => {
+    const kr = await refusing();
+    const s = new KeyringStore(kr, 30, mac);
+    await s.get(baseUrl, "a").catch(() => undefined);
+    await expect(s.delete(baseUrl, "a")).rejects.toThrow(/Invalid attempt to change the owner/);
+    kr.mode = "ok";
+    expect(await s.delete(baseUrl, "a")).toBe(true);
+    expect(kr.data.size).toBe(0);
+  });
+
+  it("does not take a delete that found nothing as proof, when it may not look", async () => {
+    const kr = await refusing();
+    const s = new KeyringStore(kr, 30, mac);
+    await s.get(baseUrl, "a").catch(() => undefined);
+    kr.delete = async () => false;
+    await expect(s.delete(baseUrl, "a")).rejects.toThrow(/so a check after delete was not tried/);
+  });
+
   it("still asks for another account's entry, and for another Galaxy's", async () => {
-    const kr = new FakeKeyring();
-    await new KeyringStore(kr, 30).set(baseUrl, "a", "x");
-    kr.mode = "deny";
-    const s = new KeyringStore(kr, 30);
+    const kr = await refusing();
+    const s = new KeyringStore(kr, 30, mac);
     await s.get(baseUrl, "a").catch(() => undefined);
     kr.mode = "ok";
     expect(await s.get(baseUrl, "b")).toBeNull();
     expect(await s.get("https://other.example" as typeof baseUrl, "a")).toBeNull();
-    await expect(s.get(baseUrl, "a")).rejects.toThrow(/denied/);
+    await expect(s.get(baseUrl, "a")).rejects.toThrow(/was not tried/);
+  });
+
+  it("knows a refusal in another language", async () => {
+    const kr = await refusing();
+    kr.get = async () => {
+      kr.calls.push("get");
+      throw new Error("Platform failure: Der Vorgang wurde vom Benutzer abgebrochen.");
+    };
+    const s = new KeyringStore(kr, 30, mac);
+    await s.get(baseUrl, "a").catch(() => undefined);
+    await expect(s.set(baseUrl, "a", "y")).rejects.toThrow(/abgebrochen\), so a write was not/);
+    expect(kr.calls).toEqual(["get"]);
+  });
+
+  it("is only for macOS: the same words from a Secret Service are an ordinary failure", async () => {
+    const kr = await refusing();
+    const s = new KeyringStore(kr, 30, { platform: "linux" });
+    await expect(s.get(baseUrl, "a")).rejects.toMatchObject({ denied: false });
+    kr.mode = "ok";
+    expect(await s.get(baseUrl, "a")).toBe("x");
   });
 });
 

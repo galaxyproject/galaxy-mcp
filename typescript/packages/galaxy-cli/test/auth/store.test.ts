@@ -294,21 +294,66 @@ describe("replacing a login", () => {
     expect(kr.data.get(entryKey)).toBe(FAKE_TOKEN);
   });
 
-  // The same on macOS, where node was upgraded since the first login and the person presses Deny.
-  it("asks once when access to the entry is denied, says so, and names the entry it left", async () => {
-    await store.put(fakeLogin());
-    kr.calls.length = 0;
-    kr.mode = "deny";
-    const put = await store.put(fakeLogin({ token: SECOND_TOKEN }));
-    expect(put.storage).toBe("file");
-    expect(kr.calls).toEqual(["get"]);
-    expect(put.warning).toMatch(/denied, so a write was not tried\); token saved in plain text/);
-    expect(put.warning).not.toMatch(/already exists/);
-    expect(put.warning).toMatch(
-      /The earlier token for .* \(user aioue\) may still be in the system keyring.*denied, so a delete was not tried.*"gxy:/,
-    );
-    expect(put.warning).not.toContain(FAKE_TOKEN);
-    expect(kr.data.get(entryKey)).toBe(FAKE_TOKEN);
+  describe("on macOS, where node was upgraded and the person presses Deny", () => {
+    let mac: CombinedStore;
+    // One store lives for one command.
+    const command = () => new CombinedStore(file, new KeyringStore(kr, 50, { platform: "darwin" }));
+    beforeEach(async () => {
+      await store.put(fakeLogin());
+      kr.calls.length = 0;
+      kr.mode = "deny";
+      mac = command();
+    });
+
+    it("asks once, says macOS refused, and names the entry it left", async () => {
+      const put = await mac.put(fakeLogin({ token: SECOND_TOKEN }));
+      expect(put.storage).toBe("file");
+      expect(kr.calls).toEqual(["get", "delete"]); // the delete raises no dialog
+      expect(put.warning).toMatch(
+        /^macOS did not give access to this login in the Keychain \(User canceled the operation\), so a write was not tried; token saved in plain text/,
+      );
+      expect(put.warning).not.toMatch(/No system keyring|already exists/);
+      expect(put.warning).toMatch(
+        /The earlier token for .* \(user aioue\) may still be in the system keyring.*"gxy:/,
+      );
+      expect(put.warning).not.toContain(FAKE_TOKEN);
+      expect(kr.data.get(entryKey)).toBe(FAKE_TOKEN);
+    });
+
+    // The login is in the file by now, so nothing is read first and the write is what is refused.
+    it("says so on the next login too, when only the entry left behind is refused", async () => {
+      await mac.put(fakeLogin({ token: SECOND_TOKEN }));
+      const put = await command().put(fakeLogin({ token: SECOND_TOKEN }));
+      expect(put.storage).toBe("file");
+      expect(put.warning).toMatch(/^macOS did not give access to this login in the Keychain/);
+      expect(put.warning).not.toMatch(/No system keyring/);
+    });
+
+    it("tells an admin to allow access, and stores nothing", async () => {
+      await expect(
+        mac.put(fakeLogin({ token: SECOND_TOKEN }), { requireKeyring: true }),
+      ).rejects.toThrow(
+        /macOS did not give access.*Nothing was stored\. Run this again and allow access, or rerun with --insecure-storage/,
+      );
+      expect((await file.get(HOST))?.storage).toBe("keyring");
+      expect(kr.data.get(entryKey)).toBe(FAKE_TOKEN);
+    });
+
+    // Allowed to read and write, then refused when the write is read back: the old token is in hand,
+    // and putting it back is worth asking for.
+    it("puts the old token back when only the read-back was refused", async () => {
+      kr.mode = "ok";
+      const get = kr.get.bind(kr);
+      let reads = 0;
+      kr.get = async (service, account) => {
+        if (++reads === 2) throw new Error("Platform failure: User canceled the operation.");
+        return get(service, account);
+      };
+      await expect(
+        mac.put(fakeLogin({ token: SECOND_TOKEN }), { requireKeyring: true }),
+      ).rejects.toThrow(/macOS did not give access/);
+      expect(kr.data.get(entryKey)).toBe(FAKE_TOKEN);
+    });
   });
 
   it("removes the old keyring entry when the username changes", async () => {
