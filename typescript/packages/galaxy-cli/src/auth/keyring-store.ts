@@ -78,16 +78,16 @@ const MAX_REPLY_BYTES = 64 * 1024;
 export class KeyringUnavailableError extends Error {
   /** The call ran out of time, as opposed to being refused: a keyring that stays silent is wedged. */
   readonly timedOut: boolean;
-  /** macOS refused access to this entry (see `KEYCHAIN_REFUSED`): there is a keyring, and it works. */
-  readonly denied: boolean;
+  /** The macOS Keychain would not let gxy use this entry (see `KEYCHAIN_FAILURE`). */
+  readonly refused: boolean;
   constructor(
     message: string,
-    options?: { cause?: unknown; timedOut?: boolean; denied?: boolean },
+    options?: { cause?: unknown; timedOut?: boolean; refused?: boolean },
   ) {
     super(message, options);
     this.name = "KeyringUnavailableError";
     this.timedOut = options?.timedOut ?? false;
-    this.denied = options?.denied ?? false;
+    this.refused = options?.refused ?? false;
   }
 }
 
@@ -171,7 +171,7 @@ function isNoReply(e: unknown): boolean {
  * The text is `dbus-secret-service`'s for every prompt that ends dismissed, not only an unlock: a
  * dismissed prompt to create the keyring (GNOME, when there is none yet) reads the same. That crate
  * also returns it when its D-Bus connection fails while a prompt is up. Only the Secret Service says
- * it (for macOS see `KEYCHAIN_REFUSED`), and Windows' Credential Manager has no prompt.
+ * it (for macOS see `KEYCHAIN_FAILURE`), and Windows' Credential Manager has no prompt.
  */
 const DISMISSED = /unlock prompt was dismissed/i;
 
@@ -180,17 +180,28 @@ function isDismissed(e: KeyringUnavailableError): boolean {
 }
 
 /**
- * macOS would not let gxy use an entry: the person pressed Deny on "wants to use your confidential
- * information", or Cancel on the unlock dialog. A Keychain item trusts the node that wrote it, so
- * after a node upgrade every login raises that dialog. It too is an answer, but for one entry only:
- * the others have dialogs of their own.
+ * The macOS Keychain would not let gxy use an entry. Mostly the person pressed Deny on "wants to use
+ * your confidential information", or Cancel on the unlock dialog: an entry trusts the node that
+ * stored it, so another build of node, as after an upgrade, can raise that dialog. It too is an
+ * answer, but for one entry only: the others have dialogs of their own.
  *
- * Matched by the native module's own prefix, because what follows it is macOS's text, which can be
+ * Matched by the native module's own words, because what follows them is macOS's text, which can be
  * translated and can mislead: Deny on a write reads "The specified item already exists in the
- * keychain". Other Keychain failures (no default keychain) have the prefix too, and the reason is
- * always shown. Only on macOS: the Secret Service's errors can start the same way.
+ * keychain". Which of the two it says for that has changed between its versions. Other failures
+ * (no default keychain) read the same, so nothing here claims that the person refused: the message
+ * gives macOS's reason, and `KEYCHAIN_ADVICE` says "if". Only on macOS: the Secret Service's errors
+ * can start the same way.
  */
-const KEYCHAIN_REFUSED = /^Platform failure: (.*?)\.?$/s;
+const KEYCHAIN_FAILURE = /^(?:Platform failure|Couldn't access platform storage): (.*?)\.?$/s;
+
+/** What to do about it, for the messages that end in a login that cannot be used. */
+export const KEYCHAIN_ADVICE = "If macOS asked for access, run this again and choose Always Allow";
+
+/** Whether an error, or the keyring error it wraps, is the Keychain's refusal of an entry. */
+export function isKeychainRefusal(e: unknown): boolean {
+  if (e instanceof KeyringUnavailableError) return e.refused;
+  return e instanceof Error && e.cause instanceof KeyringUnavailableError && e.cause.refused;
+}
 
 function isTransientSessionError(e: unknown): boolean {
   if (!(e instanceof KeyringUnavailableError) || e.timedOut) return false;
@@ -219,7 +230,7 @@ interface KeyringStoreOptions {
  * that did not answer is not going to answer the next call either, and each further wait is
  * another timeout on a login (a failed write, then its cleanup) or a logout (a delete and its
  * check). The same after the person dismissed an unlock prompt (see `DISMISSED`): they were asked
- * and said no. After a refusal on macOS (see `KEYCHAIN_REFUSED`) only reads and writes of that entry fail at once.
+ * and said no. After a refusal on macOS (see `KEYCHAIN_FAILURE`) only reads and writes of that entry fail at once.
  */
 export class KeyringStore {
   private readonly backend: KeyringBackend;
@@ -353,7 +364,7 @@ export class KeyringStore {
     if (refusal !== undefined) {
       this.opts.debug?.log("keyring", `${what} skipped: macOS refused access to this entry`);
       throw new KeyringUnavailableError(`${refusal}, so a ${what} was not tried.`, {
-        denied: true,
+        refused: true,
       });
     }
     const timeoutMs = this.opts.interactive
@@ -394,7 +405,7 @@ export class KeyringStore {
             );
       const refusal =
         (this.opts.platform ?? process.platform) === "darwin" && !err.timedOut
-          ? KEYCHAIN_REFUSED.exec(causeText(err))?.[1]
+          ? KEYCHAIN_FAILURE.exec(causeText(err))?.[1]
           : undefined;
       if (err.timedOut) {
         this.wedged = true;
@@ -403,9 +414,9 @@ export class KeyringStore {
         this.dismissed = true;
         this.opts.debug?.log("keyring", `${what}: its unlock prompt was dismissed`);
       } else if (refusal !== undefined) {
-        const message = `macOS did not give access to this login in the Keychain (${refusal})`;
+        const message = `gxy could not use this login in the macOS Keychain (${refusal})`;
         this.refused.set(entry, message);
-        err = new KeyringUnavailableError(`${message}.`, { cause: e, denied: true });
+        err = new KeyringUnavailableError(`${message}.`, { cause: e, refused: true });
         this.opts.debug?.log("keyring", `${what}: macOS refused access to this entry`);
       }
       throw err;

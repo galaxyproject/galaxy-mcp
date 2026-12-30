@@ -2,7 +2,7 @@ import { engines } from "../../package.json";
 import { normalizeBaseUrl } from "../auth/base-url";
 import { proxyHint, describeStorage, formatTimeLeft, hostOf } from "../auth/commands/common";
 import { checkExpiry, describeExpiry, formatExpiry, isExpired } from "../auth/expiry";
-import { KeyringUnavailableError } from "../auth/keyring-store";
+import { isKeychainRefusal, KEYCHAIN_ADVICE, KeyringUnavailableError } from "../auth/keyring-store";
 import { isTlsError, describeNetworkError, serverSaid, wasAnswered } from "../auth/network";
 import { sanitize } from "../auth/sanitize";
 import { AuthError, type BaseUrl, type CredentialStore, type LoginSummary } from "../auth/types";
@@ -128,7 +128,7 @@ export async function checkPermissions(ctx: Ctx): Promise<Finding | undefined> {
   };
 }
 
-type KeyringRead = { state: "ok" } | { state: "off" } | { state: "locked" } | { state: "timeout" } | { state: "error"; why: string };
+type KeyringRead = { state: "ok" } | { state: "off" } | { state: "locked" } | { state: "timeout" } | { state: "error"; why: string; refused?: boolean };
 
 export type Announce = <T>(what: string, ms: number, work: Promise<T>) => Promise<T>;
 
@@ -180,7 +180,7 @@ export async function checkLogins(
               continue;
             }
             const timedOut = e instanceof DeadlineError || (cause instanceof KeyringUnavailableError && cause.timedOut);
-            reads.set(s.baseUrl, timedOut ? { state: "timeout" } : { state: "error", why: msg(e) });
+            reads.set(s.baseUrl, timedOut ? { state: "timeout" } : { state: "error", why: msg(e), refused: isKeychainRefusal(e) });
           }
         }
       })());
@@ -231,7 +231,7 @@ export async function checkLogins(
       fixes.push(`unlock the keyring and retry; or set GXY_NO_KEYRING=1 and log in again with ${relogin} --insecure-storage`);
     } else if (read?.state === "error") {
       warnings.push(`the token for ${host} cannot be read from the system keyring (${tilde(read.why, deps.home)})`);
-      fixes.push(`unlock or start the keyring and retry; or log in again with ${relogin} --insecure-storage`);
+      fixes.push(`${read.refused ? KEYCHAIN_ADVICE : "unlock or start the keyring and retry"}; or log in again with ${relogin} --insecure-storage`);
     }
   }
   if (deps.storeWarnings.length) {
@@ -291,7 +291,7 @@ function refusalFix(choice: KeyChoice, cmd: string): string {
       return `${cmd} auth login --host ${choice.baseUrl}`;
     case "stored_unreadable": {
       const host = choice.named ? displayUrl(choice.named) : (choice.picked ? displayUrl(choice.picked.url) : "<url>");
-      return `Unlock the keyring, or log in again: ${cmd} auth login --host ${host}`;
+      return `Unlock the keyring (on a Mac, allow access if it asks), or log in again: ${cmd} auth login --host ${host}`;
     }
   }
 }

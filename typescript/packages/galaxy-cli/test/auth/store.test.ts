@@ -305,14 +305,17 @@ describe("replacing a login", () => {
       mac = command();
     });
 
-    it("asks once, says macOS refused, and names the entry it left", async () => {
+    it("asks once, gives the reason and what to do, and names the entry it left", async () => {
       const put = await mac.put(fakeLogin({ token: SECOND_TOKEN }));
       expect(put.storage).toBe("file");
       expect(kr.calls).toEqual(["get", "delete"]); // the delete raises no dialog
       expect(put.warning).toMatch(
-        /^macOS did not give access to this login in the Keychain \(User canceled the operation\), so a write was not tried; token saved in plain text/,
+        /^gxy could not use this login in the macOS Keychain \(User canceled the operation\), so a write was not tried; token saved in plain text/,
       );
       expect(put.warning).not.toMatch(/No system keyring|already exists/);
+      expect(put.warning).toContain(
+        "If macOS asked for access, run this again and choose Always Allow",
+      );
       expect(put.warning).toMatch(
         /The earlier token for .* \(user aioue\) may still be in the system keyring.*"gxy:/,
       );
@@ -325,15 +328,22 @@ describe("replacing a login", () => {
       await mac.put(fakeLogin({ token: SECOND_TOKEN }));
       const put = await command().put(fakeLogin({ token: SECOND_TOKEN }));
       expect(put.storage).toBe("file");
-      expect(put.warning).toMatch(/^macOS did not give access to this login in the Keychain/);
+      expect(put.warning).toMatch(/^gxy could not use this login in the macOS Keychain/);
       expect(put.warning).not.toMatch(/No system keyring/);
+    });
+
+    it("says what to do when an operation or status cannot read the token", async () => {
+      await expect(mac.get(HOST)).rejects.toMatchObject({
+        kind: "not_logged_in",
+        message: `The token for ${HOST} is out of reach: gxy could not use this login in the macOS Keychain (User canceled the operation). If macOS asked for access, run this again and choose Always Allow.`,
+      });
     });
 
     it("tells an admin to allow access, and stores nothing", async () => {
       await expect(
         mac.put(fakeLogin({ token: SECOND_TOKEN }), { requireKeyring: true }),
       ).rejects.toThrow(
-        /macOS did not give access.*Nothing was stored\. Run this again and allow access, or rerun with --insecure-storage/,
+        /could not use this login in the macOS Keychain.*Nothing was stored\. If macOS asked for access, run this again and choose Always Allow\. Or rerun with --insecure-storage/,
       );
       expect((await file.get(HOST))?.storage).toBe("keyring");
       expect(kr.data.get(entryKey)).toBe(FAKE_TOKEN);
@@ -351,7 +361,7 @@ describe("replacing a login", () => {
       };
       await expect(
         mac.put(fakeLogin({ token: SECOND_TOKEN }), { requireKeyring: true }),
-      ).rejects.toThrow(/macOS did not give access/);
+      ).rejects.toThrow(/could not use this login in the macOS Keychain/);
       expect(kr.data.get(entryKey)).toBe(FAKE_TOKEN);
     });
   });

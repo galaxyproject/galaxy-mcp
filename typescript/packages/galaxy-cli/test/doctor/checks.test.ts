@@ -4,6 +4,7 @@
  * keyring or a clock.
  */
 import { describe, expect, it, vi } from "vitest";
+import { KeyringUnavailableError } from "../../src/auth/keyring-store";
 import { AuthError } from "../../src/auth/types";
 import { resolveConnection, describeKeySource } from "../../src/config";
 import { doctorHarness, fakeLogin, HOME, CONFIG_DIR, versionResponse } from "./harness";
@@ -282,6 +283,16 @@ describe("Stored logins", () => {
     const r = row((await runJson(h)).rows, "logins");
     expect(r.status).toBe("warn");
     expect(r.summary).toContain("cannot be read from the system keyring (The token is in the system keyring, which is not available: locked)");
+  });
+  it("says to allow access, not to unlock the keyring, when the macOS Keychain refused", async () => {
+    const h = doctorHarness({ stored: [login()] });
+    const cause = new KeyringUnavailableError("gxy could not use this login in the macOS Keychain (User canceled the operation).", { refused: true });
+    vi.spyOn(h.store, "get").mockRejectedValue(new AuthError("not_logged_in", cause.message, { cause }));
+    const r = row((await runJson(h)).rows, "logins");
+    expect(r.status).toBe("warn");
+    expect(r.summary).toContain("User canceled the operation");
+    expect(r.fix).toContain("choose Always Allow");
+    expect(r.fix).not.toMatch(/unlock/i);
   });
   it("fails on a store it cannot read, names the file under ~, and still runs the other checks", async () => {
     const h = doctorHarness({});

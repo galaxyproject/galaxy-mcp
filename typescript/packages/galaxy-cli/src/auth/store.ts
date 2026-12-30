@@ -4,8 +4,9 @@ import { debugKeyring, type Debug } from "./debug";
 import { FileStore, type HostRecord } from "./file-store";
 import {
   isGarbledSecret,
+  isKeychainRefusal,
+  KEYCHAIN_ADVICE,
   KeyringStore,
-  KeyringUnavailableError,
   nativeBackend,
   noKeyringBackend,
 } from "./keyring-store";
@@ -49,7 +50,9 @@ export class CombinedStore implements CredentialStore {
       // whoever is asking comes to the same thing as having no login.
       throw new AuthError(
         "not_logged_in",
-        `The token for ${baseUrl} is in the system keyring, which is not available: ${(e as Error).message}`,
+        isKeychainRefusal(e)
+          ? `The token for ${baseUrl} is out of reach: ${(e as Error).message} ${KEYCHAIN_ADVICE}.`
+          : `The token for ${baseUrl} is in the system keyring, which is not available: ${(e as Error).message}`,
         { cause: e },
       );
     }
@@ -174,12 +177,12 @@ export class CombinedStore implements CredentialStore {
         // Why, in the warning: a timeout, a locked store and a missing native module need
         // different fixes, and "no keyring available" for all of them leaves the person guessing.
         const why = sanitize(e instanceof Error ? e.message : String(e)).replace(/\.+$/, "");
-        // Refused by macOS is not "no keyring": running it again and allowing access is the fix.
-        const denied = e instanceof KeyringUnavailableError && e.denied;
+        // Not "no keyring" then: running it again and allowing access may be all it needs.
+        const refused = isKeychainRefusal(e);
         const refusal = this.keyring.disabled
           ? "The system keyring is switched off by GXY_NO_KEYRING, so nothing was stored. Rerun"
-          : denied
-            ? `${why}. Nothing was stored. Run this again and allow access, or rerun`
+          : refused
+            ? `${why}. Nothing was stored. ${KEYCHAIN_ADVICE}. Or rerun`
             : `No system keyring here (${why}), so nothing was stored. Rerun`;
         if (opts.requireKeyring) {
           // Nothing has been written to the file yet (it is only touched below), so refusing is clean.
@@ -193,7 +196,7 @@ export class CombinedStore implements CredentialStore {
         }
         // Said aloud, never silent: a fallback nobody hears about is a plaintext token that the
         // user believes is in the keyring.
-        warning = `${this.keyring.disabled ? "GXY_NO_KEYRING is set" : denied ? why : `No system keyring available (${why})`}; token saved in plain text at ${this.file.shown(this.file.path)} (${this.file.access()})${note ? `. ${note}` : ""}`;
+        warning = `${this.keyring.disabled ? "GXY_NO_KEYRING is set" : refused ? why : `No system keyring available (${why})`}; token saved in plain text at ${this.file.shown(this.file.path)} (${this.file.access()})${refused ? `. ${KEYCHAIN_ADVICE}` : ""}${note ? `. ${note}` : ""}`;
       }
     }
     const record: HostRecord =

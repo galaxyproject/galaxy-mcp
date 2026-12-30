@@ -1,6 +1,6 @@
 /**
- * macOS asks before a program reads a Keychain entry that another program wrote, and an upgraded
- * node counts as another program. This presses Deny on that dialog, against the built binary and the
+ * macOS asks before a program reads a Keychain entry that another program wrote, and another build of
+ * node can count as another program. This presses Deny on that dialog, against the built binary and the
  * real login keychain.
  *
  * Off unless `GXY_KEYCHAIN_DENIED` is set, because it writes to the login keychain and presses
@@ -154,7 +154,7 @@ describe.skipIf(!ON)("Deny on the Keychain's dialog, after node was upgraded", (
     await rm(outDir, { recursive: true, force: true });
   });
 
-  test("a login over a Keychain login asks once, says macOS refused, and names the entry it left, and so does the next login", async ({
+  test("a login over a Keychain login asks once, says why and what to do, and names the entry it left; the next login asks once too", async ({
     env,
     seeded,
     runDenied,
@@ -166,7 +166,7 @@ describe.skipIf(!ON)("Deny on the Keychain's dialog, after node was upgraded", (
     expect(r.exitCode, r.output).toBe(0);
     expect(r.dialogs, r.output).toHaveLength(1);
     expect(r.dialogs[0]).toContain(`gxy:${url}`);
-    expect(r.output).toContain("macOS did not give access to this login in the Keychain");
+    expect(r.output).toContain("gxy could not use this login in the macOS Keychain");
     expect(r.output).toContain("so a write was not tried");
     expect(r.output).not.toMatch(/No system keyring|already exists/);
     expect(r.output).toMatch(/The earlier token for .* may still be in the system keyring/);
@@ -180,7 +180,10 @@ describe.skipIf(!ON)("Deny on the Keychain's dialog, after node was upgraded", (
     const again = await runDenied(["auth", "login", "--host", url, "--with-token"], token);
     expect(again.exitCode, again.output).toBe(0);
     expect(again.dialogs, again.output).toHaveLength(1);
-    expect(again.output).toContain("macOS did not give access to this login in the Keychain");
+    expect(again.output).toContain("gxy could not use this login in the macOS Keychain");
+    expect(again.output).toContain(
+      "If macOS asked for access, run this again and choose Always Allow",
+    );
     expect(again.output).not.toContain("No system keyring");
   }, 180_000);
 });

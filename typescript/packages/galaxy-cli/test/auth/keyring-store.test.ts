@@ -330,18 +330,17 @@ describe("KeyringStore after macOS refuses access to an entry", () => {
     return kr;
   }
 
-  it("does not read or write that entry again, and says who refused", async () => {
+  it("does not read or write that entry again, and gives the reason", async () => {
     const kr = await refusing();
     const s = new KeyringStore(kr, 30, mac);
     await expect(s.get(baseUrl, "a")).rejects.toMatchObject({
-      message:
-        "macOS did not give access to this login in the Keychain (User canceled the operation).",
-      denied: true,
+      message: "gxy could not use this login in the macOS Keychain (User canceled the operation).",
+      refused: true,
     });
     await expect(s.set(baseUrl, "a", "y")).rejects.toMatchObject({
       message:
-        "macOS did not give access to this login in the Keychain (User canceled the operation), so a write was not tried.",
-      denied: true,
+        "gxy could not use this login in the macOS Keychain (User canceled the operation), so a write was not tried.",
+      refused: true,
     });
     expect(kr.calls).toEqual(["get"]);
   });
@@ -386,10 +385,26 @@ describe("KeyringStore after macOS refuses access to an entry", () => {
     expect(kr.calls).toEqual(["get"]);
   });
 
+  // @napi-rs/keyring words the same failure differently from one version to the next.
+  it.each(["Platform failure", "Couldn't access platform storage"])(
+    "knows a refused write that starts with %s",
+    async (prefix) => {
+      const kr = await refusing();
+      kr.set = async () => {
+        throw new Error(`${prefix}: The specified item already exists in the keychain.`);
+      };
+      await expect(new KeyringStore(kr, 30, mac).set(baseUrl, "a", "y")).rejects.toMatchObject({
+        refused: true,
+        message:
+          "gxy could not use this login in the macOS Keychain (The specified item already exists in the keychain).",
+      });
+    },
+  );
+
   it("is only for macOS: the same words from a Secret Service are an ordinary failure", async () => {
     const kr = await refusing();
     const s = new KeyringStore(kr, 30, { platform: "linux" });
-    await expect(s.get(baseUrl, "a")).rejects.toMatchObject({ denied: false });
+    await expect(s.get(baseUrl, "a")).rejects.toMatchObject({ refused: false });
     kr.mode = "ok";
     expect(await s.get(baseUrl, "a")).toBe("x");
   });
