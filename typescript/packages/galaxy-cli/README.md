@@ -494,8 +494,12 @@ summary (abridged here):
 ✓ Galaxy: Galaxy 26.1.0 at https://usegalaxy.example.org, answered in 143 ms
 ✗ Login: Galaxy did not accept the GALAXY_API_KEY
   Fix: Check GALAXY_API_KEY, or unset it to use a stored login. Make a new key in Galaxy: ...
+
 7 checks, 1 warning, 1 problem
 ```
+
+On a terminal the marks are green, yellow and red, as in `gxy auth`, and `NO_COLOR`, `CLICOLOR` and
+`CLICOLOR_FORCE` work the same.
 
 What it checks, each on its own and with a time limit, so one that fails or hangs does not stop the
 rest:

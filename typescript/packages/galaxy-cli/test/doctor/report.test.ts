@@ -31,8 +31,33 @@ describe("the lines", () => {
     expect(h.cap.out).toBe("");
     const lines = h.cap.err.trimEnd().split("\n");
     expect(lines[0]).toMatch(/^✓ Node\.js: /);
-    expect(lines.at(-1)).toBe("6 checks, 0 warnings, 0 problems");
+    expect(lines.slice(-2)).toEqual(["", "6 checks, 0 warnings, 0 problems"]);
     expect(h.cap.err).toContain("✓ Login: logged in as ann");
+  });
+});
+
+describe("the marks", () => {
+  const failing = (o = {}) =>
+    healthy({ stored: stored({ expiresAt: at(2 * 3_600_000) }), fetch: async () => { throw refused(); }, ...o });
+  it("are coloured on a terminal, and nothing else is", async () => {
+    const h = failing({ tty: true });
+    await h.run();
+    expect(h.cap.err).toMatch(/^\x1b\[32m✓\x1b\[39m Node\.js: /);
+    expect(h.cap.err).toContain("\n\x1b[33m!\x1b[39m Stored logins: ");
+    expect(h.cap.err).toContain("\n\x1b[31m✗\x1b[39m Galaxy: ");
+    const plain = failing();
+    await plain.run();
+    expect(h.cap.err.replace(/\x1b\[3[1239]m(?=[✓!✗ ])/g, "")).toBe(plain.cap.err);
+  });
+  it("are plain in a pipe, with NO_COLOR and in --json", async () => {
+    for (const h of [failing(), failing({ tty: true, env: { NO_COLOR: "1" } })]) {
+      await h.run();
+      expect(h.cap.err).toContain("✗ Galaxy: ");
+      expect(h.all()).not.toContain("\x1b");
+    }
+    const h = failing({ tty: true });
+    await h.run({ json: true });
+    expect(h.all()).not.toContain("\x1b");
   });
 });
 

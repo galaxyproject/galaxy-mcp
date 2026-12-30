@@ -1144,6 +1144,7 @@ describe("auth, end to end", () => {
         `  GET ${galaxy.baseUrl}/api/version -> HTTP 200`,
         "✓ Clock: within N s of the Galaxy's clock",
         "✓ Login: logged in as fake-user with the stored login",
+        "",
         `${windows ? 6 : 7} checks, 0 warnings, 0 problems`,
       ]);
     }, 30_000);
