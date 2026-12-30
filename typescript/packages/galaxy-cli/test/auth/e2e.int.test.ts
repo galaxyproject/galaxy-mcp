@@ -25,6 +25,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { screenOf } from "./harness";
 import { startFakeGalaxy, type Approval, type FakeGalaxy } from "../support/fake-galaxy";
+import { silentBus } from "../support/silent-bus";
 
 const pkgDir = fileURLToPath(new URL("../..", import.meta.url));
 // Built into a private directory inside the package (so `galaxy-ops` still resolves from
@@ -1692,7 +1693,7 @@ describe("auth, end to end", () => {
       const child = onTerminal(
         `exec ${gxy} <<'KEY'\n${token}\nKEY\n`,
         home,
-        cliEnv({ GXY_NO_KEYRING: "", DBUS_SESSION_BUS_ADDRESS: bus! }),
+        cliEnv({ GXY_NO_KEYRING: "", DBUS_SESSION_BUS_ADDRESS: bus!.address }),
       );
       let screen = "";
       child.stdout.on("data", (d: Buffer) => (screen += d.toString()));
@@ -1804,47 +1805,28 @@ describe("auth, end to end", () => {
         run,
         configDir,
         skip,
+        onTestFinished,
       }) => {
-        const dir = await mkdtemp(join(process.env.GXY_TEST_ROOT ?? tmpdir(), "gxy-bus-"));
-        const sockets = new Set<Socket>();
-        const server = createServer((c) => {
-          sockets.add(c);
-          c.on("data", () => {});
-          c.on("error", () => {});
+        const bus = await silentBus(onTestFinished);
+        if (!bus) skip(); // no unix sockets here
+        // A login whose token lives in the keyring: the record is in hosts.yml, the token is not.
+        await mkdir(configDir, { mode: 0o700 });
+        await writeFile(
+          join(configDir, "hosts.yml"),
+          `hosts:\n  ${galaxy.baseUrl}:\n    username: fake-user\n    method: device\n    scopes: []\n    expires_at: null\n    obtained_at: "2026-01-01T00:00:00.000Z"\n    storage: keyring\n`,
+          { mode: 0o600 },
+        );
+        const t0 = Date.now();
+        const r = await run(["auth", "token"], {
+          env: { GXY_NO_KEYRING: "", DBUS_SESSION_BUS_ADDRESS: bus!.address },
         });
-        try {
-          const sock = join(dir, "bus.sock");
-          try {
-            await new Promise<void>((res, rej) => {
-              server.once("error", rej);
-              server.listen(sock, res);
-            });
-          } catch {
-            skip(); // no unix sockets here
-          }
-          // A login whose token lives in the keyring: the record is in hosts.yml, the token is not.
-          await mkdir(configDir, { mode: 0o700 });
-          await writeFile(
-            join(configDir, "hosts.yml"),
-            `hosts:\n  ${galaxy.baseUrl}:\n    username: fake-user\n    method: device\n    scopes: []\n    expires_at: null\n    obtained_at: "2026-01-01T00:00:00.000Z"\n    storage: keyring\n`,
-            { mode: 0o600 },
-          );
-          const t0 = Date.now();
-          const r = await run(["auth", "token"], {
-            env: { GXY_NO_KEYRING: "", DBUS_SESSION_BUS_ADDRESS: `unix:path=${sock}` },
-          });
-          expect(r.exitCode, r.stderr).toBe(77);
-          // Usually the timeout ("did not answer"). On a loaded machine the helper has been seen to
-          // end by itself just before it ("gave no usable answer"); both are the keyring being
-          // unavailable, which is what this test is about.
-          expect(r.stderr).toMatch(/did not answer|gave no usable answer/);
-          expect(r.stdout).toBe("");
-          expect(Date.now() - t0).toBeLessThan(5000 + 15_000); // the 5 s timeout, plus a loaded machine
-        } finally {
-          for (const c of sockets) c.destroy();
-          server.close();
-          await rm(dir, { recursive: true, force: true });
-        }
+        expect(r.exitCode, r.stderr).toBe(77);
+        // Usually the timeout ("did not answer"). On a loaded machine the helper has been seen to
+        // end by itself just before it ("gave no usable answer"); both are the keyring being
+        // unavailable, which is what this test is about.
+        expect(r.stderr).toMatch(/did not answer|gave no usable answer/);
+        expect(r.stdout).toBe("");
+        expect(Date.now() - t0).toBeLessThan(5000 + 15_000); // the 5 s timeout, plus a loaded machine
       }, 40_000);
 
       // `timeout`, a CI cancel or an agent signals gxy alone, not its process group as Ctrl-C at a
@@ -1853,62 +1835,43 @@ describe("auth, end to end", () => {
       test.for(["SIGTERM", "SIGINT", "SIGHUP"] as const)(
         "%s to gxy alone, mid keyring call: the helper goes too, and gxy dies of that signal",
         { timeout: 20_000 },
-        async (sig, { galaxy, run, configDir, skip }) => {
-          const dir = await mkdtemp(join(process.env.GXY_TEST_ROOT ?? tmpdir(), "gxy-bus-"));
-          const sockets = new Set<Socket>();
-          const server = createServer((c) => {
-            sockets.add(c);
-            c.on("data", () => {});
-            c.on("error", () => {});
+        async (sig, { galaxy, run, configDir, skip, onTestFinished }) => {
+          const bus = await silentBus(onTestFinished);
+          if (!bus) skip(); // no unix sockets here
+          await mkdir(configDir, { mode: 0o700 });
+          await writeFile(
+            join(configDir, "hosts.yml"),
+            `hosts:\n  ${galaxy.baseUrl}:\n    username: fake-user\n    method: pasted\n    scopes: []\n    expires_at: null\n    obtained_at: "2026-01-01T00:00:00.000Z"\n    storage: keyring\n`,
+            { mode: 0o600 },
+          );
+          const child = run(["auth", "token"], {
+            env: { GXY_NO_KEYRING: "", DBUS_SESSION_BUS_ADDRESS: bus!.address },
           });
+          const gxyPid = child.pid!;
+          let helpers: number[] = [];
           try {
-            const sock = join(dir, "bus.sock");
-            try {
-              await new Promise<void>((res, rej) => {
-                server.once("error", rej);
-                server.listen(sock, res);
-              });
-            } catch {
-              skip(); // no unix sockets here
-            }
-            await mkdir(configDir, { mode: 0o700 });
-            await writeFile(
-              join(configDir, "hosts.yml"),
-              `hosts:\n  ${galaxy.baseUrl}:\n    username: fake-user\n    method: pasted\n    scopes: []\n    expires_at: null\n    obtained_at: "2026-01-01T00:00:00.000Z"\n    storage: keyring\n`,
-              { mode: 0o600 },
+            // Well inside the 5 s the helper gets when stderr is not a terminal.
+            await vi.waitFor(
+              async () => {
+                helpers = await childrenOf(gxyPid);
+                expect(helpers).not.toEqual([]);
+                expect(bus!.accepted(), "connections to the bus").toBeGreaterThan(0);
+              },
+              { timeout: 4_000, interval: 20 },
             );
-            const child = run(["auth", "token"], {
-              env: { GXY_NO_KEYRING: "", DBUS_SESSION_BUS_ADDRESS: `unix:path=${sock}` },
-            });
-            const gxyPid = child.pid!;
-            let helpers: number[] = [];
-            try {
-              // Well inside the 5 s the helper gets when stderr is not a terminal.
-              await vi.waitFor(
-                async () => {
-                  helpers = await childrenOf(gxyPid);
-                  expect(helpers).not.toEqual([]);
-                },
-                { timeout: 4_000, interval: 20 },
-              );
-              process.kill(gxyPid, sig);
-              const r = await child;
-              expect(r.signal, r.stderr).toBe(sig);
-              await vi.waitFor(
-                async () => {
-                  for (const h of helpers) expect(await isRunning(h), `helper ${h}`).toBe(false);
-                },
-                { timeout: 2_000, interval: 20 },
-              );
-            } finally {
-              for (const h of helpers) if (await isRunning(h)) process.kill(h, "SIGKILL");
-              child.kill("SIGKILL");
-              await child;
-            }
+            process.kill(gxyPid, sig);
+            const r = await child;
+            expect(r.signal, r.stderr).toBe(sig);
+            await vi.waitFor(
+              async () => {
+                for (const h of helpers) expect(await isRunning(h), `helper ${h}`).toBe(false);
+              },
+              { timeout: 2_000, interval: 20 },
+            );
           } finally {
-            for (const c of sockets) c.destroy();
-            server.close();
-            await rm(dir, { recursive: true, force: true });
+            for (const h of helpers) if (await isRunning(h)) process.kill(h, "SIGKILL");
+            child.kill("SIGKILL");
+            await child;
           }
         },
       );
@@ -1930,18 +1893,20 @@ describe("auth, end to end", () => {
           const token = galaxy.issueToken({ accessToken: CANARY });
           const child = run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
             input: `${token}\n`,
-            env: { GXY_NO_KEYRING: "", DBUS_SESSION_BUS_ADDRESS: bus! },
+            env: { GXY_NO_KEYRING: "", DBUS_SESSION_BUS_ADDRESS: bus!.address },
           });
           const gxyPid = child.pid!;
           let helpers: number[] = [];
           try {
             // Galaxy has been asked about the key, so the helper now running is the one keeping
-            // it. Well inside the 5 s the helper gets when stderr is not a terminal.
+            // it, and it has reached the bus, so it is blocked mid-write. Well inside the 5 s the
+            // helper gets when stderr is not a terminal.
             await vi.waitFor(
               async () => {
                 expect(galaxy.requestsTo("/api/users/current")).not.toEqual([]);
                 helpers = await childrenOf(gxyPid);
                 expect(helpers).not.toEqual([]);
+                expect(bus!.accepted(), "connections to the bus").toBeGreaterThan(0);
               },
               { timeout: 4_000, interval: 20 },
             );
@@ -1975,38 +1940,6 @@ describe("auth, end to end", () => {
     },
   );
 });
-
-/**
- * A session bus that accepts a connection and never answers it, which is what blocks the native
- * keyring module for ever (keyring-node#156). Returns the address for `DBUS_SESSION_BUS_ADDRESS`,
- * or nothing where there are no unix sockets. It is closed and removed when the test ends.
- */
-async function silentBus(
-  onTestFinished: (cleanup: () => Promise<void>) => void,
-): Promise<string | undefined> {
-  const dir = await mkdtemp(join(process.env.GXY_TEST_ROOT ?? tmpdir(), "gxy-bus-"));
-  const sockets = new Set<Socket>();
-  const server = createServer((c) => {
-    sockets.add(c);
-    c.on("data", () => {});
-    c.on("error", () => {});
-  });
-  onTestFinished(async () => {
-    for (const c of sockets) c.destroy();
-    server.close();
-    await rm(dir, { recursive: true, force: true });
-  });
-  const sock = join(dir, "bus.sock");
-  try {
-    await new Promise<void>((res, rej) => {
-      server.once("error", rej);
-      server.listen(sock, res);
-    });
-  } catch {
-    return undefined;
-  }
-  return `unix:path=${sock}`;
-}
 
 /** The pids whose parent is `pid`, from /proc (Linux). */
 async function childrenOf(pid: number): Promise<number[]> {
