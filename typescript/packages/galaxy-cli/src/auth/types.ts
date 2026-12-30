@@ -96,6 +96,8 @@ export interface CredentialStore {
   delete(baseUrl: BaseUrl): Promise<boolean>;
   /** Every stored login, without tokens, sorted by base URL. */
   list(): Promise<LoginSummary[]>;
+  /** The Galaxies `list` leaves out because a newer gxy wrote their login; `get` for one says so. */
+  skipped(): Promise<BaseUrl[]>;
 }
 
 /** What the server returned when the user approved. */

@@ -122,6 +122,9 @@ export class FakeStore implements CredentialStore {
       .sort((a, b) => a.baseUrl.localeCompare(b.baseUrl))
       .map(({ token: _t, ...rest }) => rest);
   }
+  async skipped(): Promise<BaseUrl[]> {
+    return [];
+  }
 }
 
 /**

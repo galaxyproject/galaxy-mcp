@@ -140,7 +140,9 @@ describe("a request that is never answered", () => {
     const { fetchImpl, lookups } = stallingAfterProbe();
     const e = await authErrorOf(createWhoami(fetchImpl, 50)(base(), "fake-token-xyz"));
     expect(e.kind).toBe("network");
-    expect(e.message).toMatch(/Could not reach/);
+    expect(e.message).toBe(
+      `${base()} did not answer within 0.05 s. Check the connection and try again.`,
+    );
     expect(lookups).toHaveLength(1);
   });
 
@@ -153,6 +155,7 @@ describe("a request that is never answered", () => {
       })) as typeof fetch;
     const e = await authErrorOf(createWhoami(hang, 50)(base(), "fake-token-xyz"));
     expect(e.kind).toBe("network");
+    expect(e.message).toContain("did not answer within 0.05 s");
   });
 });
 

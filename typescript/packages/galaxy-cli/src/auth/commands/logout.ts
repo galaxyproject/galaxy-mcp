@@ -4,7 +4,8 @@ import { checkExpiry, formatExpiry } from "../expiry";
 import { colourEnabled, paintMarks } from "../marks";
 import { keyringService } from "../keyring-store";
 import { configDir, hostsFile, tildePath } from "../paths";
-import { AuthError, removedBy, type AuthDeps, type StoredLogin } from "../types";
+import { NoHostError } from "../host";
+import { AuthError, removedBy, type AuthDeps, type BaseUrl, type StoredLogin } from "../types";
 import { fail, sanitize, wantsJson } from "./common";
 
 export interface LogoutOptions {
@@ -57,14 +58,26 @@ export async function logoutCommand(opts: LogoutOptions, deps: AuthDeps): Promis
     deps.io.stderr.write(`${paintMarks(s, colour)}\n`);
   };
   /** With `--format json`, the one result object on stdout; the lines above stay on stderr. */
-  const result = (baseUrl: string, revoked: boolean | null, removed: string[]) => {
+  const result = (baseUrl: string | null, revoked: boolean | null, removed: string[]) => {
     if (!wantsJson(deps)) return;
     deps.io.stdout.write(
       `${JSON.stringify({ base_url: baseUrl, revoked, removed, warnings: warnings.map((w) => sanitize(w)) })}\n`,
     );
   };
   try {
-    const baseUrl = await deps.resolveHost(opts.host);
+    let baseUrl: BaseUrl;
+    try {
+      baseUrl = await deps.resolveHost(opts.host);
+    } catch (e) {
+      if (!(e instanceof NoHostError)) throw e;
+      // Nothing named and nothing stored: already logged out, as with `--host`. A login this
+      // version cannot read is not nothing, though, so `get` ends it with its error.
+      const [skipped] = await deps.store.skipped();
+      if (skipped !== undefined) await deps.store.get(skipped);
+      err("Not logged in to any Galaxy; nothing to remove.");
+      result(null, null, []);
+      return 0;
+    }
     const host = baseUrl;
     // The record (no secret) decides whether there is anything to remove. Reading the token is
     // only needed to revoke it, and must not stand between the person and removing the record:

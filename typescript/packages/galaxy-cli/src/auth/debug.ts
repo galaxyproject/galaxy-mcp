@@ -380,6 +380,12 @@ export function debugStore(inner: CredentialStore, debug: Debug): CredentialStor
         () => inner.list(),
         (r: LoginSummary[]) => `${r.length} login${r.length === 1 ? "" : "s"}`,
       ),
+    skipped: () =>
+      timed(
+        "skipped",
+        () => inner.skipped(),
+        (r) => `${r.length} from a newer gxy`,
+      ),
   };
 }
 
