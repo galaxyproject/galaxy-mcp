@@ -20,7 +20,7 @@ import { spawnSync } from "node:child_process";
 import { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
-import { join, relative, sep } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { createServer, type Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
@@ -934,8 +934,10 @@ describe("auth, end to end", () => {
       // `run` calls a temp home the profile, so gxy says that wherever the temp directory is. Resolved
       // first, because the temp directory's name can be a short one (`RUNNER~1`).
       const profile = realpathSync.native(userInfo().homedir);
+      // From one drive to another there is no relative path, and `relative` answers an absolute one.
+      const fromProfile = relative(profile, realpathSync.native(file));
       skip(
-        relative(profile, realpathSync.native(file)).startsWith(".."),
+        fromProfile.startsWith("..") || isAbsolute(fromProfile),
         "the temp directory is not in this user's profile",
       );
       // First this user, then everyone the file lets in, by SID because the names are translated.
