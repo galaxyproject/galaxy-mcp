@@ -888,14 +888,17 @@ describe("auth, end to end", () => {
   });
 
   // Windows refuses a plain path over 260 characters unless the program asks for long paths, and a
-  // space is what a missing quote trips over.
-  test.for([
-    ["with a space and an accent in it", ["Zoë Smith", "gxy config"]],
-    ["over 260 characters long", Array.from({ length: 6 }, (_, i) => `${i}`.repeat(50))],
-  ] as const)(
-    "a config directory %s keeps a login, and logout empties it",
+  // space is what a missing quote trips over. One directory with all three: a failure's message
+  // names the path, which says which it was.
+  test(
+    "a config directory over 260 characters long, with a space and an accent in it, keeps a login, and logout empties it",
     { timeout: 60_000 },
-    async ([, parts], { galaxy, home, run }) => {
+    async ({ galaxy, home, run }) => {
+      const parts = [
+        "Zoë Smith",
+        "gxy config",
+        ...Array.from({ length: 5 }, (_, i) => `${i}`.repeat(50)),
+      ];
       const env = { GXY_CONFIG_DIR: join(home, ...parts) };
       const hosts = join(env.GXY_CONFIG_DIR, "hosts.yml");
       const token = galaxy.issueToken({ accessToken: CANARY });
@@ -922,24 +925,24 @@ describe("auth, end to end", () => {
   // On Windows the file has no mode bits: who can read it is what its folder passes down. gxy says
   // "readable only by you" for a folder in the user's profile. The temp directory normally is in it.
   test.runIf(process.platform === "win32")(
-    "a hosts.yml in the Windows profile is readable by no other user, as login says",
+    "a hosts.yml in the Windows profile is readable by no other user",
     async ({ galaxy, run, configDir, skip }) => {
       const token = galaxy.issueToken({ accessToken: CANARY });
       const login = await run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
         input: `${token}\n`,
       });
       expect(login.exitCode, login.stderr).toBe(0);
-      expect(login.stderr).toContain("(readable only by you)");
       const file = join(configDir, "hosts.yml");
-      // `run` calls a temp home the profile, so gxy says that wherever the temp directory is. Resolved
-      // first, because the temp directory's name can be a short one (`RUNNER~1`).
+      // The real profile, not the temp home `run` gives gxy for one. Resolved first, because the
+      // temp directory's name can be a short one (`RUNNER~1`).
       const profile = realpathSync.native(userInfo().homedir);
       // From one drive to another there is no relative path, and `relative` answers an absolute one.
       const fromProfile = relative(profile, realpathSync.native(file));
-      skip(
-        fromProfile.startsWith("..") || isAbsolute(fromProfile),
-        "the temp directory is not in this user's profile",
-      );
+      const outside = fromProfile.startsWith("..") || isAbsolute(fromProfile);
+      // A person's machine may keep its temp directory elsewhere. CI must not: this would never run.
+      if (outside && process.env.CI)
+        throw new Error(`${file} is not in the profile (${profile}), so nothing here was checked`);
+      skip(outside, "the temp directory is not in this user's profile");
       // First this user, then everyone the file lets in, by SID because the names are translated.
       // Through .NET and not `Get-Acl`: started from PowerShell 7, Windows PowerShell inherits a
       // module path it can't load that from.
