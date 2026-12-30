@@ -277,7 +277,7 @@ export class Capture {
   err = "";
   stdout = { write: (s: string) => void (this.out += s) };
   /** `isTTY` is set (by `harness({ tty: true })`) for a run on a terminal, where a status line is redrawn. */
-  stderr: { write(s: string): void; isTTY?: boolean } = {
+  stderr: { write(s: string): void; isTTY?: boolean; columns?: number } = {
     write: (s: string) => void (this.err += s),
   };
 }

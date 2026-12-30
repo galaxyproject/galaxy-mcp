@@ -280,7 +280,9 @@ Every line `gxy auth` prints for a person goes to stderr, and starts with a mark
 `✓` for something finished (`✓ Logged in to https://galaxy.example.org as ada`, `✓ Approved.`),
 `!` for something to notice (a retry, a warning, a token kept in plain text) and `✗` for the failure
 that ends a command, whose follow-on lines are indented under it. A wait has no mark and ends with
-`…`. Only the mark is coloured (green, yellow, red), and only on a terminal; see the variables below.
+`…`. Only the mark is coloured (green, yellow, red), and only on a terminal; see the variables below. A line too long for the terminal is wrapped between
+words and the rest of it indented, but a command in it is never broken, so it can be copied whole. In a
+pipe or a file nothing is wrapped.
 
 Whenever `gxy` is waiting, it says what for, how long it will wait at most, and what happens next,
 and it does not go quiet for more than about five seconds:
@@ -499,7 +501,7 @@ summary (abridged here):
 ```
 
 On a terminal the marks are green, yellow and red, as in `gxy auth`, and `NO_COLOR`, `CLICOLOR` and
-`CLICOLOR_FORCE` work the same.
+`CLICOLOR_FORCE` work the same. Long lines are wrapped there as `gxy auth`'s are.
 
 What it checks, each on its own and with a time limit, so one that fails or hangs does not stop the
 rest:

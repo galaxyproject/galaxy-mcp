@@ -5,6 +5,7 @@ import { colourEnabled, paintMarks } from "../marks";
 import { keyringService } from "../keyring-store";
 import { configDir, hostsFile, tildePath } from "../paths";
 import { AuthError, removedBy, type AuthDeps, type StoredLogin } from "../types";
+import { wrapLines } from "../wrap";
 import { fail, sanitize, wantsJson } from "./common";
 
 export interface LogoutOptions {
@@ -54,7 +55,7 @@ export async function logoutCommand(opts: LogoutOptions, deps: AuthDeps): Promis
   const warnings: string[] = [];
   const err = (s: string) => {
     if (s.startsWith("! ")) warnings.push(s.slice(2));
-    deps.io.stderr.write(`${paintMarks(s, colour)}\n`);
+    deps.io.stderr.write(`${paintMarks(wrapLines(s, deps.io.stderr), colour)}\n`);
   };
   /** With `--format json`, the one result object on stdout; the lines above stay on stderr. */
   const result = (baseUrl: string, revoked: boolean | null, removed: string[]) => {
