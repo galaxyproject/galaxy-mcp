@@ -530,8 +530,17 @@ describe.skipIf(!ON)("gxy against the system's real keyring", () => {
       };
       const answer = async (tool: Tool, id: string, with_: "password" | "Escape") => {
         // Without the focus the keys would go to another window, and the test fail later on a timing.
+        // `windowactivate` can exit 0 when the window manager has died, so ask the X server too. A
+        // dialog takes the focus itself once activated, which can be a moment later. GTK gives it to a
+        // hidden child window: `getwindowfocus` without `-f` answers the window that child is in.
         const focus = await activate(tool, id);
         expect(focus.exitCode, `the dialog did not get the focus: ${focus.stderr}`).toBe(0);
+        await expect
+          .poll(async () => (await tool("xdotool", ["getwindowfocus"])).stdout.trim(), {
+            timeout: 3_000,
+            message: "the window with the focus is the dialog",
+          })
+          .toBe(id);
         if (with_ === "password") {
           await tool("xdotool", ["type", "--delay", "40", PASSWORD]);
           await tool("xdotool", ["key", "Return"]);

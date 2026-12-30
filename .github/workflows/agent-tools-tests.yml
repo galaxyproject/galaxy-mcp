@@ -385,12 +385,17 @@ jobs:
             GXY_KEYRING_CONTRACT=prompt GXY_KEYRING_CONTRACT_DESKTOP=${{ matrix.desktop }} \
               GXY_KEYRING_CONTRACT_PASSWORD=throwaway \
               GXY_KEYRING_CONTRACT_BUS="$DBUS_SESSION_BUS_ADDRESS" GXY_KEYRING_CONTRACT_DISPLAY="$DISPLAY" \
-              pnpm --filter @galaxyproject/galaxy-cli test:keyring
+              pnpm --filter @galaxyproject/galaxy-cli test:keyring || {
+                code=$?
+                echo "Windows open when the tests failed:"
+                xdotool search --onlyvisible --name . getwindowname %@ || true
+                exit "$code"
+              }
           '
 
-      # What was on the screen, and the wallet's side of it. Each step above starts the log afresh, and
-      # a failed one stops the job, so this is the failed step's. Neither may fail on its own account:
-      # an earlier step can have failed before there was a display or a log.
+      # What is still on the screen, and the wallet's side of it. Each step above starts the log afresh,
+      # and a failed one stops the job, so this is the failed step's. Neither may fail on its own
+      # account: an earlier step can have failed before there was a display or a log.
       - name: Windows and ksecretd's log
         if: failure()
         run: |
