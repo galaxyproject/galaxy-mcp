@@ -886,6 +886,73 @@ describe("auth, end to end", () => {
     );
   });
 
+  // Windows refuses a plain path over 260 characters unless the program asks for long paths, and a
+  // space is what a missing quote trips over.
+  test.for([
+    ["with a space and an accent in it", ["Zoë Smith", "gxy config"]],
+    ["over 260 characters long", Array.from({ length: 6 }, (_, i) => `${i}`.repeat(50))],
+  ] as const)(
+    "a config directory %s keeps a login, and logout empties it",
+    async ([, parts], { galaxy, home, run }) => {
+      const env = { GXY_CONFIG_DIR: join(home, ...parts) };
+      const hosts = join(env.GXY_CONFIG_DIR, "hosts.yml");
+      const token = galaxy.issueToken({ accessToken: CANARY });
+      // Twice: the second replaces a file that is there, which is another call to the system.
+      for (let i = 0; i < 2; i++) {
+        const login = await run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
+          env,
+          input: `${token}\n`,
+        });
+        expect(login.exitCode, login.stderr).toBe(0);
+        expect(await readFile(hosts, "utf8")).toContain(token);
+      }
+      // Only the file itself: no temp file is left beside it.
+      expect(await readdir(env.GXY_CONFIG_DIR)).toEqual(["hosts.yml"]);
+      const tok = await run(["auth", "token"], { env });
+      expect(tok.exitCode, tok.stderr).toBe(0);
+      expect(tok.stdout.trim()).toBe(token);
+      const logout = await run(["auth", "logout"], { env });
+      expect(logout.exitCode, logout.stderr).toBe(0);
+      expect(await readFile(hosts, "utf8")).not.toContain(token);
+    },
+  );
+
+  // On Windows the file has no mode bits: who can read it is what its folder passes down. gxy says
+  // "readable only by you" for a folder in the user's profile, which the temp directory is in.
+  test.runIf(process.platform === "win32")(
+    "a hosts.yml in the Windows profile is readable by no other user, as login says",
+    async ({ galaxy, run, configDir }) => {
+      const token = galaxy.issueToken({ accessToken: CANARY });
+      const login = await run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
+        input: `${token}\n`,
+      });
+      expect(login.exitCode, login.stderr).toBe(0);
+      expect(login.stderr).toContain("(readable only by you)");
+      // SIDs, since the names of these groups are translated. Through .NET and not `Get-Acl`: started
+      // from PowerShell 7, Windows PowerShell inherits a module path it can't load that from.
+      const acl = await execa(
+        "powershell",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "[System.IO.File]::GetAccessControl($env:GXY_ACL_PATH).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value }",
+        ],
+        { env: { GXY_ACL_PATH: join(configDir, "hosts.yml") }, timeout: 30_000 },
+      );
+      const sids = acl.stdout.split(/\r?\n/).filter(Boolean);
+      // SYSTEM is always there, so an empty or misread list cannot pass.
+      expect(sids).toContain("S-1-5-18");
+      const others = {
+        "S-1-1-0": "Everyone",
+        "S-1-5-11": "Authenticated Users",
+        "S-1-5-32-545": "Users",
+        "S-1-5-32-546": "Guests",
+      };
+      expect(sids.filter((sid) => sid in others)).toEqual([]);
+    },
+  );
+
   // GALAXY_URL and GALAXY_API_KEY are the variables the Python galaxy-mcp server reads, and an
   // explicit key has always won here (config.ts), so an environment that already works keeps working
   // after a login is stored.
