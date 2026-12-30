@@ -107,8 +107,10 @@ export async function fetchMetadata(baseUrl: string): Promise<Metadata> {
   }
   if (typeof metadata.issuer !== "string")
     throw new ContractViolation(`RFC 8414 §2: the metadata at ${url} has no "issuer".`);
-  // §3.3: the issuer in the document must be the one the document was fetched for.
-  if (metadata.issuer.replace(/\/+$/, "") !== baseUrl.replace(/\/+$/, ""))
+  // §3.3: the issuer in the document must be the one the document was fetched for. Compared as gxy
+  // compares them, as URLs: "https://host/" is "https://host", but "/galaxy/" is not "/galaxy".
+  const expected = new URL(baseUrl.replace(/\/+$/, "")).href;
+  if (!URL.canParse(metadata.issuer) || new URL(metadata.issuer).href !== expected)
     throw new ContractViolation(
       `RFC 8414 §3.3: the metadata at ${url} says issuer "${metadata.issuer}", not "${baseUrl.replace(/\/+$/, "")}".`,
     );
@@ -167,6 +169,7 @@ export async function whoami(
   if (res.status === 401) return null;
   const body = (await res.json().catch(() => null)) as {
     username?: unknown;
+    email?: unknown;
     err_code?: unknown;
   } | null;
   if (res.status === 403) {
@@ -179,7 +182,9 @@ export async function whoami(
     throw new Error(
       `Galaxy answered HTTP ${res.status}${res.status === 200 ? " without JSON" : ""} when asked whose token this is, which settles nothing. Run the suite again.`,
     );
-  return typeof body.username === "string" ? body.username : null;
+  // As gxy reads it: a user has a username or, failing that, an email. The anonymous record has neither.
+  for (const name of [body.username, body.email]) if (typeof name === "string" && name) return name;
+  return null;
 }
 
 /** The user of a token `gxy` can use: Galaxy takes it in `x-api-key`, the only header the client sends. */
@@ -279,7 +284,11 @@ async function jsonObject(res: Response, rfc: string): Promise<Record<string, un
 export async function obtainGrant(
   metadata: Metadata,
   onUserCode: (d: { user_code: string; verification_uri: string }) => void | Promise<void>,
-  { timeoutMs = 15 * 60_000, scope }: { timeoutMs?: number; scope?: string } = {},
+  {
+    timeoutMs = 15 * 60_000,
+    scope,
+    minIntervalMs = 1000,
+  }: { timeoutMs?: number; scope?: string; minIntervalMs?: number } = {},
 ): Promise<Grant> {
   const started = await post(metadata.device_authorization_endpoint!, {
     client_id: CLIENT_ID,
@@ -309,8 +318,12 @@ export async function obtainGrant(
     );
   const deadline = Date.now() + Math.min(timeoutMs, (d.expires_in as number) * 1000);
   await onUserCode({ user_code: d.user_code as string, verification_uri: page.href });
-  let intervalMs = Math.max(typeof d.interval === "number" ? d.interval : 5, 0.01) * 1000;
+  // gxy's bounds: whatever the server asks for, no faster than once a second (the fake's tests
+  // lower that) and no slower than once a minute. This may be somebody's real server.
+  const askedS = typeof d.interval === "number" && d.interval >= 0 ? d.interval : 5;
+  let intervalMs = Math.max(minIntervalMs, Math.min(askedS, 60) * 1000);
   let waitMs = intervalMs;
+  let failures = 0;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, waitMs));
     waitMs = intervalMs;
@@ -319,12 +332,18 @@ export async function obtainGrant(
       grant_type: DEVICE_GRANT,
       device_code: d.device_code as string,
     });
-    // A proxy's 502 or a rate limit's 429 is not an answer about the login: poll again, as gxy does.
+    // A proxy's 502 or a rate limit's 429 is not an answer about the login: poll again, as gxy
+    // does, and like gxy give up after ten of them in a row.
     if (res.status >= 500 || res.status === 429) {
+      if (++failures >= 10)
+        throw new Error(
+          `The token endpoint answered HTTP ${res.status} to ${failures} polls in a row, so nothing was checked.`,
+        );
       const retryAfterS = Number(res.headers.get("retry-after") ?? 0);
       if (retryAfterS > 0) waitMs = Math.max(waitMs, Math.min(retryAfterS, 60) * 1000);
       continue;
     }
+    failures = 0;
     const body = await jsonObject(res, "RFC 8628 §3.5");
     if (res.status === 200) {
       if (typeof body.access_token !== "string")
