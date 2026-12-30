@@ -515,6 +515,8 @@ describe.skipIf(!ON)("gxy against the system's real keyring", () => {
               "string:org.freedesktop.Secret.Collection",
               "string:Locked",
             ]);
+        // Neither: the question itself failed, which must not pass for an answer.
+        if (!/boolean (?:true|false)/.test(r.stdout)) return null;
         const on = /boolean true/.test(r.stdout);
         return KDE ? !on : on;
       };

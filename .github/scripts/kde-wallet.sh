@@ -5,7 +5,9 @@
 # On a runner only: it deletes every wallet in ~/.local/share/kwalletd, which on a desktop are yours.
 if [ -z "${GITHUB_ACTIONS:-}" ]; then
   echo "kde-wallet.sh is for CI: it deletes ~/.local/share/kwalletd" >&2
-  return 1
+  # `return` only works sourced. Run as a script it fails, and what follows would delete the wallets.
+  # shellcheck disable=SC2317
+  return 1 2>/dev/null || exit 1
 fi
 rm -rf "$HOME/.local/share/kwalletd"
 mkdir -p "$HOME/.local/share/kwalletd"

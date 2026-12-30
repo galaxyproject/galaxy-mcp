@@ -311,6 +311,8 @@ jobs:
   keyring-desktop:
     name: keyring (${{ matrix.desktop }} desktop)
     runs-on: ubuntu-26.04
+    # It takes under two minutes. A dialog nobody answers must not hold a runner for hours.
+    timeout-minutes: 15
 
     strategy:
       fail-fast: false
@@ -386,8 +388,11 @@ jobs:
               pnpm --filter @galaxyproject/galaxy-cli test:keyring
           '
 
-      # The wallet's side of a failure. Each step above starts the log afresh, and a failed one stops
-      # the job, so this is the failed step's.
-      - name: ksecretd's log
-        if: failure() && matrix.desktop == 'kde'
-        run: cat /tmp/ksecretd.log
+      # What was on the screen, and the wallet's side of it. Each step above starts the log afresh, and
+      # a failed one stops the job, so this is the failed step's. Neither may fail on its own account:
+      # an earlier step can have failed before there was a display or a log.
+      - name: Windows and ksecretd's log
+        if: failure()
+        run: |
+          xdotool search --onlyvisible --name '.' getwindowname %@ || true
+          cat /tmp/ksecretd.log || true
