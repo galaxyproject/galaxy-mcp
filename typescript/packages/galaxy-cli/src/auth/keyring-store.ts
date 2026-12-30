@@ -165,12 +165,25 @@ function isNoReply(e: unknown): boolean {
  * The text is `dbus-secret-service`'s for every prompt that ends dismissed, not only an unlock: a
  * dismissed prompt to create the keyring (GNOME, when there is none yet) reads the same. That crate
  * also returns it when its D-Bus connection fails while a prompt is up. Only the Secret Service says
- * it; the macOS Keychain's Cancel is not matched, and Windows' Credential Manager has no prompt.
+ * it (macOS is `DENIED`, below), and Windows' Credential Manager has no prompt.
  */
 const DISMISSED = /unlock prompt was dismissed/i;
 
 function isDismissed(e: KeyringUnavailableError): boolean {
   return !e.timedOut && DISMISSED.test(causeText(e));
+}
+
+/**
+ * The person pressed Deny on macOS's "wants to use your confidential information" dialog, or Cancel
+ * on its unlock dialog (`errSecUserCanceled`). A Keychain item trusts the node that wrote it, so a
+ * new node binary raises the dialog for each login. It too is an answer, but for this one entry: the
+ * others have dialogs of their own. Asked again, the Keychain hides what happened: a login's write
+ * raised a second dialog, and Deny on that failed with "The specified item already exists".
+ */
+const DENIED = /User canceled the operation/i;
+
+function isDenied(e: KeyringUnavailableError): boolean {
+  return !e.timedOut && DENIED.test(causeText(e));
 }
 
 function isTransientSessionError(e: unknown): boolean {
@@ -198,7 +211,7 @@ interface KeyringStoreOptions {
  * that did not answer is not going to answer the next call either, and each further wait is
  * another timeout on a login (a failed write, then its cleanup) or a logout (a delete and its
  * check). The same after the person dismissed an unlock prompt (see `DISMISSED`): they were asked
- * and said no.
+ * and said no. After a denial on macOS (see `DENIED`) only the calls for that entry fail at once.
  */
 export class KeyringStore {
   private readonly backend: KeyringBackend;
@@ -206,6 +219,8 @@ export class KeyringStore {
   private readonly opts: KeyringStoreOptions;
   private wedged = false;
   private dismissed = false;
+  /** The entries the person denied access to, by service and account. */
+  private readonly denied = new Set<string>();
   private noticed = false;
 
   // No parameter properties: the integration test runs this file as source under Node's type
@@ -226,7 +241,8 @@ export class KeyringStore {
   }
 
   get(baseUrl: BaseUrl, account: string): Promise<string | null> {
-    return this.call("read", (o) => this.backend.get(keyringService(baseUrl), account, o));
+    const service = keyringService(baseUrl);
+    return this.call("read", service, account, (o) => this.backend.get(service, account, o));
   }
 
   /**
@@ -236,10 +252,12 @@ export class KeyringStore {
   async set(baseUrl: BaseUrl, account: string, secret: string): Promise<void> {
     const service = keyringService(baseUrl);
     try {
-      await this.call("write", (o) => this.backend.set(service, account, secret, o));
+      await this.call("write", service, account, (o) =>
+        this.backend.set(service, account, secret, o),
+      );
     } catch (e) {
       if (!isNoReply(e)) throw e;
-      const stored = await this.call("check after write", (o) =>
+      const stored = await this.call("check after write", service, account, (o) =>
         this.backend.get(service, account, o),
       ).catch(() => undefined);
       if (stored !== secret) throw e;
@@ -255,8 +273,10 @@ export class KeyringStore {
    */
   async delete(baseUrl: BaseUrl, account: string): Promise<boolean> {
     const service = keyringService(baseUrl);
-    const existed = await this.call("delete", (o) => this.backend.delete(service, account, o));
-    const remaining = await this.call("check after delete", (o) =>
+    const existed = await this.call("delete", service, account, (o) =>
+      this.backend.delete(service, account, o),
+    );
+    const remaining = await this.call("check after delete", service, account, (o) =>
       this.backend.get(service, account, o),
     );
     if (remaining !== null) {
@@ -274,20 +294,30 @@ export class KeyringStore {
    * moment: a keyring that answers in 20 ms has nothing to announce, and the notice on every
    * login would be noise.
    */
-  private async call<T>(what: string, fn: (o: CallOptions) => Promise<T>): Promise<T> {
+  private async call<T>(
+    what: string,
+    service: string,
+    account: string,
+    fn: (o: CallOptions) => Promise<T>,
+  ): Promise<T> {
+    const entry = JSON.stringify([service, account]);
     try {
-      return await this.attempt(what, fn);
+      return await this.attempt(what, entry, fn);
     } catch (e) {
       // One retry, and only for a handshake flake. Each native call is a new helper process and so
       // a new Secret Service session with a new key pair, so the retry is not the same dice roll.
       // A timeout is never retried (`wedged` stops it anyway); neither is a locked, cancelled or
       // missing-entry answer. If the retry also fails, its error is the one reported.
-      if (isTransientSessionError(e)) return await this.attempt(what, fn);
+      if (isTransientSessionError(e)) return await this.attempt(what, entry, fn);
       throw e;
     }
   }
 
-  private async attempt<T>(what: string, fn: (o: CallOptions) => Promise<T>): Promise<T> {
+  private async attempt<T>(
+    what: string,
+    entry: string,
+    fn: (o: CallOptions) => Promise<T>,
+  ): Promise<T> {
     if (this.wedged) {
       this.opts.debug?.log("keyring", `${what} skipped: an earlier call timed out`);
       throw new KeyringUnavailableError(
@@ -299,6 +329,12 @@ export class KeyringStore {
       this.opts.debug?.log("keyring", `${what} skipped: its unlock prompt was dismissed`);
       throw new KeyringUnavailableError(
         `The system keyring's unlock prompt was dismissed, so a ${what} was not tried.`,
+      );
+    }
+    if (this.denied.has(entry)) {
+      this.opts.debug?.log("keyring", `${what} skipped: access to this entry was denied`);
+      throw new KeyringUnavailableError(
+        `Access to this login in the system keyring was denied, so a ${what} was not tried.`,
       );
     }
     const timeoutMs = this.opts.interactive
@@ -343,6 +379,9 @@ export class KeyringStore {
       } else if (isDismissed(err)) {
         this.dismissed = true;
         this.opts.debug?.log("keyring", `${what}: its unlock prompt was dismissed`);
+      } else if (isDenied(err)) {
+        this.denied.add(entry);
+        this.opts.debug?.log("keyring", `${what}: access to this entry was denied`);
       }
       throw err;
     } finally {

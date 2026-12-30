@@ -294,6 +294,23 @@ describe("replacing a login", () => {
     expect(kr.data.get(entryKey)).toBe(FAKE_TOKEN);
   });
 
+  // The same on macOS, where node was upgraded since the first login and the person presses Deny.
+  it("asks once when access to the entry is denied, says so, and names the entry it left", async () => {
+    await store.put(fakeLogin());
+    kr.calls.length = 0;
+    kr.mode = "deny";
+    const put = await store.put(fakeLogin({ token: SECOND_TOKEN }));
+    expect(put.storage).toBe("file");
+    expect(kr.calls).toEqual(["get"]);
+    expect(put.warning).toMatch(/denied, so a write was not tried\); token saved in plain text/);
+    expect(put.warning).not.toMatch(/already exists/);
+    expect(put.warning).toMatch(
+      /The earlier token for .* \(user aioue\) may still be in the system keyring.*denied, so a delete was not tried.*"gxy:/,
+    );
+    expect(put.warning).not.toContain(FAKE_TOKEN);
+    expect(kr.data.get(entryKey)).toBe(FAKE_TOKEN);
+  });
+
   it("removes the old keyring entry when the username changes", async () => {
     await store.put(fakeLogin());
     await store.put(fakeLogin({ username: "bob" }));

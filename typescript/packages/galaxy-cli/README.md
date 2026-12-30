@@ -122,7 +122,10 @@ The system keyring is asked through a short-lived helper process that is killed 
 answer, so a dead D-Bus costs at most one wait per command before the keyring is reported as
 unavailable: 5 seconds, or 60 when `gxy` is writing to a terminal, so that you have time to type a
 password into a keyring unlock prompt (it says "Waiting for the system keyring" when that is what
-it is doing). The warning when a token goes to `hosts.yml` instead says why. `GXY_NO_KEYRING=1`
+it is doing). The warning when a token goes to `hosts.yml` instead says why. On a Mac, a Keychain entry
+trusts the `node` that wrote it, so after a node upgrade macOS asks again for each login: choose Always
+Allow. After Deny, `gxy` leaves that login's Keychain entry alone for the rest of the command, and a new
+login goes to `hosts.yml`. `GXY_NO_KEYRING=1`
 skips the keyring entirely. If the keyring cannot be read, `auth logout` still removes the stored
 record (it says the secret may remain in the keyring, and exits 1) and `auth status`
 reports that host as "token unavailable" and exits 1. Logging in again over a login that is in the

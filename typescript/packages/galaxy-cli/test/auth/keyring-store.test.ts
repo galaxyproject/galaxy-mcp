@@ -319,6 +319,35 @@ describe("KeyringStore after an unlock prompt is dismissed", () => {
   });
 });
 
+// Deny on macOS's dialog is an answer for the one entry it is about.
+describe("KeyringStore after access to an entry is denied", () => {
+  it("fails the rest of its calls for that entry at once without asking the backend again", async () => {
+    const kr = new FakeKeyring();
+    await new KeyringStore(kr, 30).set(baseUrl, "a", "x");
+    kr.calls.length = 0;
+    kr.mode = "deny";
+    const s = new KeyringStore(kr, 30);
+    await expect(s.get(baseUrl, "a")).rejects.toThrow(/failed a read.*User canceled/);
+    await expect(s.set(baseUrl, "a", "y")).rejects.toThrow(
+      "Access to this login in the system keyring was denied, so a write was not tried.",
+    );
+    await expect(s.delete(baseUrl, "a")).rejects.toThrow(/denied, so a delete was not tried/);
+    expect(kr.calls).toEqual(["get"]);
+  });
+
+  it("still asks for another account's entry, and for another Galaxy's", async () => {
+    const kr = new FakeKeyring();
+    await new KeyringStore(kr, 30).set(baseUrl, "a", "x");
+    kr.mode = "deny";
+    const s = new KeyringStore(kr, 30);
+    await s.get(baseUrl, "a").catch(() => undefined);
+    kr.mode = "ok";
+    expect(await s.get(baseUrl, "b")).toBeNull();
+    expect(await s.get("https://other.example" as typeof baseUrl, "a")).toBeNull();
+    await expect(s.get(baseUrl, "a")).rejects.toThrow(/denied/);
+  });
+});
+
 // A backend can report a delete that did not happen (a locked collection, a different item
 // matched). `FakeKeyring` in "undeletable" mode does exactly that: it answers true and keeps the
 // secret. A token that quietly stays after `logout` is the outcome the read-back exists to prevent.
