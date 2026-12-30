@@ -401,6 +401,20 @@ describe("KeyringStore after macOS refuses access to an entry", () => {
     },
   );
 
+  // The suite runs on a Mac too, where the platform is not passed in: these must not turn into refusals.
+  it("leaves a Secret Service handshake flake its retry, though it starts with the same words", async () => {
+    const kr = await refusing();
+    kr.mode = "ok";
+    const real = kr.get.bind(kr);
+    let failed = false;
+    kr.get = async (...args) => {
+      if (failed) return real(...args);
+      failed = true;
+      throw new Error("Platform failure: DBus error: Client public key size is invalid");
+    };
+    expect(await new KeyringStore(kr, 30, mac).get(baseUrl, "a")).toBe("x");
+  });
+
   it("is only for macOS: the same words from a Secret Service are an ordinary failure", async () => {
     const kr = await refusing();
     const s = new KeyringStore(kr, 30, { platform: "linux" });

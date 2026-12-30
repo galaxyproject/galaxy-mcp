@@ -403,8 +403,13 @@ export class KeyringStore {
               `The system keyring failed a ${what}: ${e instanceof Error ? e.message : String(e)}`,
               { cause: e },
             );
+      // The Secret Service's own failures (a handshake flake, a lost reply) start the same way and
+      // keep their retry and read-back, whatever the platform says.
       const refusal =
-        (this.opts.platform ?? process.platform) === "darwin" && !err.timedOut
+        (this.opts.platform ?? process.platform) === "darwin" &&
+        !err.timedOut &&
+        !isTransientSessionError(err) &&
+        !isNoReply(err)
           ? KEYCHAIN_FAILURE.exec(causeText(err))?.[1]
           : undefined;
       if (err.timedOut) {

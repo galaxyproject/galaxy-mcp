@@ -4,7 +4,7 @@
  * keyring or a clock.
  */
 import { describe, expect, it, vi } from "vitest";
-import { KeyringUnavailableError } from "../../src/auth/keyring-store";
+import { KEYCHAIN_ADVICE, KeyringUnavailableError } from "../../src/auth/keyring-store";
 import { AuthError } from "../../src/auth/types";
 import { resolveConnection, describeKeySource } from "../../src/config";
 import { doctorHarness, fakeLogin, HOME, CONFIG_DIR, versionResponse } from "./harness";
@@ -222,6 +222,7 @@ describe("Stored logins", () => {
     expect(r.status).toBe("warn");
     expect(r.summary).toMatch(/did not answer.*timed out/);
     expect(r.fix).toContain("unlock the keyring");
+    expect(r.fix).not.toContain("macOS");
     expect(h.cap.err).toMatch(/Checking the system keyring… \(gives up after 0\.1 s\)/);
     expect(row(rows, "node").status).toBe("ok");
     expect(rows.map((x) => x.id)).toContain("reach");
@@ -287,12 +288,23 @@ describe("Stored logins", () => {
   it("says to allow access, not to unlock the keyring, when the macOS Keychain refused", async () => {
     const h = doctorHarness({ stored: [login()] });
     const cause = new KeyringUnavailableError("gxy could not use this login in the macOS Keychain (User canceled the operation).", { refused: true });
-    vi.spyOn(h.store, "get").mockRejectedValue(new AuthError("not_logged_in", cause.message, { cause }));
+    // As the store words it: its own advice is to run "this" again, which for doctor is no use.
+    vi.spyOn(h.store, "get").mockRejectedValue(
+      new AuthError("not_logged_in", `The token is out of reach: ${cause.message} ${KEYCHAIN_ADVICE}.`, { cause }),
+    );
     const r = row((await runJson(h)).rows, "logins");
     expect(r.status).toBe("warn");
     expect(r.summary).toContain("User canceled the operation");
-    expect(r.fix).toContain("choose Always Allow");
-    expect(r.fix).not.toMatch(/unlock/i);
+    expect(r.summary).not.toContain("Always Allow");
+    expect(r.fix).toContain(`gxy auth status --host ${HOST} in a terminal and choose Always Allow`);
+    expect(r.fix).toContain("unlock the Keychain");
+    expect(r.fix).not.toMatch(/start the keyring/);
+  });
+  it("on a Mac, says the keyring that never answers may be asking for access, and where to answer it", async () => {
+    const h = doctorHarness({ stored: [login()], timeouts: { keyringMs: 20, slowAfterMs: 10 }, node: { version: "v22.20.0", platform: "darwin", arch: "arm64" } });
+    vi.spyOn(h.store, "get").mockImplementation(() => hang());
+    const r = row((await runJson(h)).rows, "logins");
+    expect(r.fix).toContain(`if macOS is asking for access, run gxy auth status --host ${HOST} in a terminal and choose Always Allow`);
   });
   it("fails on a store it cannot read, names the file under ~, and still runs the other checks", async () => {
     const h = doctorHarness({});
