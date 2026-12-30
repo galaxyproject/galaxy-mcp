@@ -34,12 +34,16 @@ import { startFakeGalaxy, type FakeGalaxy } from "../support/fake-galaxy";
 const MODE = process.env.GXY_KEYRING_CONTRACT;
 const BUS = process.env.GXY_KEYRING_CONTRACT_BUS;
 const DISPLAY = process.env.GXY_KEYRING_CONTRACT_DISPLAY;
-const KDE = process.env.GXY_KEYRING_CONTRACT_DESKTOP === "kde";
+const DESKTOP = process.env.GXY_KEYRING_CONTRACT_DESKTOP;
+const KDE = DESKTOP === "kde";
 const PASSWORD = process.env.GXY_KEYRING_CONTRACT_PASSWORD ?? "";
 const MODES = ["1", "locked", "prompt"];
 // A typo would skip every test here, and the CI job would pass having run nothing.
 if (MODE && !MODES.includes(MODE))
   throw new Error(`GXY_KEYRING_CONTRACT is "${MODE}": it must be one of ${MODES.join(", ")}`);
+// And a mistyped desktop would look for GNOME's dialog on KDE.
+if (MODE === "prompt" && DESKTOP !== "gnome" && DESKTOP !== "kde")
+  throw new Error(`GXY_KEYRING_CONTRACT_DESKTOP is "${DESKTOP}": it must be gnome or kde`);
 const ON = Boolean(MODE);
 const LOGIN_COLLECTION = "/org/freedesktop/secrets/collection/login";
 /** No keyring call may hang: the helper gets 5 s when stderr is not a terminal. The rest is a loaded machine. */
@@ -58,6 +62,10 @@ interface Ran {
   ms: number;
 }
 type Tool = (cmd: string, args: string[]) => Promise<Ran>;
+type Run = (
+  args: string[],
+  opts?: { input?: string; env?: Record<string, string> },
+) => Promise<Ran>;
 
 const test = base.extend<{
   configDir: string;
@@ -65,7 +73,7 @@ const test = base.extend<{
   /** A fake Galaxy of this test's own. A login to it is logged out of when the test ends. */
   galaxyWith: () => Promise<FakeGalaxy>;
   galaxy: FakeGalaxy;
-  run: (args: string[], opts?: { input?: string; env?: Record<string, string> }) => Promise<Ran>;
+  run: Run;
   tool: Tool;
 }>({
   configDir: async ({ onTestFinished }, use) => {
@@ -223,6 +231,39 @@ type Check = { id: string; status: string };
 const check = (doctor: Ran, id: string) =>
   (JSON.parse(doctor.stdout) as Check[]).find((c) => c.id === id)?.status;
 
+/** A D-Bus boolean reply. Null when it is neither: the question failed, which must not pass for an answer. */
+const dbusBoolean = (r: { stdout: string }) =>
+  /boolean true/.test(r.stdout) ? true : /boolean false/.test(r.stdout) ? false : null;
+const collectionLocked = async (tool: Tool) =>
+  dbusBoolean(
+    await tool("dbus-send", [
+      "--session",
+      "--print-reply",
+      "--dest=org.freedesktop.secrets",
+      LOGIN_COLLECTION,
+      "org.freedesktop.DBus.Properties.Get",
+      "string:org.freedesktop.Secret.Collection",
+      "string:Locked",
+    ]),
+  );
+const lockCollection = (tool: Tool) =>
+  tool("dbus-send", [
+    "--session",
+    "--print-reply",
+    "--dest=org.freedesktop.secrets",
+    "/org/freedesktop/secrets",
+    "org.freedesktop.Secret.Service.Lock",
+    `array:objpath:${LOGIN_COLLECTION}`,
+  ]);
+/** Log in to `g` while the keyring is open, and check the token went into it. */
+const seedInKeyring = async (run: Run, configDir: string, g: FakeGalaxy) => {
+  const seed = await run(["auth", "login", "--host", g.baseUrl, "--with-token"], {
+    input: `${g.issueToken()}\n`,
+  });
+  expect(seed.exitCode, seed.stderr).toBe(0);
+  expect((await hostsFile(configDir)).hosts[g.baseUrl]?.storage).toBe("keyring");
+};
+
 describe.skipIf(!ON)("gxy against the system's real keyring", () => {
   beforeAll(async () => {
     await execa("tsup", [], { cwd: join(pkgDir, "..", "galaxy-ops"), preferLocal: true });
@@ -287,9 +328,7 @@ describe.skipIf(!ON)("gxy against the system's real keyring", () => {
       const first = galaxy.issueToken({ accessToken: "fake-contract-a-000000000001" });
       const second = galaxy.issueToken({ accessToken: "fake-contract-b-000000000002" });
       for (const t of [first, second]) {
-        const r = await run(["auth", "login", "--host", url, "--with-token"], {
-          input: `${t}\n`,
-        });
+        const r = await run(["auth", "login", "--host", url, "--with-token"], { input: `${t}\n` });
         expect(r.exitCode, r.stderr).toBe(0);
         expect(r.stderr).not.toMatch(/may remain|may still be in the system keyring/);
       }
@@ -311,9 +350,7 @@ describe.skipIf(!ON)("gxy against the system's real keyring", () => {
         username: "fake-user2",
       });
       for (const t of [first, other]) {
-        const r = await run(["auth", "login", "--host", url, "--with-token"], {
-          input: `${t}\n`,
-        });
+        const r = await run(["auth", "login", "--host", url, "--with-token"], { input: `${t}\n` });
         expect(r.exitCode, r.stderr).toBe(0);
       }
       expect(await stored(tool, env, url, "fake-user")).toBeNull();
@@ -375,19 +412,6 @@ describe.skipIf(!ON)("gxy against the system's real keyring", () => {
   describe.skipIf(MODE !== "locked" || process.platform !== "linux")(
     "with the login collection locked, and nobody to unlock it",
     () => {
-      const collectionLocked = async (tool: Tool) => {
-        const r = await tool("dbus-send", [
-          "--session",
-          "--print-reply",
-          "--dest=org.freedesktop.secrets",
-          LOGIN_COLLECTION,
-          "org.freedesktop.DBus.Properties.Get",
-          "string:org.freedesktop.Secret.Collection",
-          "string:Locked",
-        ]);
-        return /boolean true/.test(r.stdout) ? true : /boolean false/.test(r.stdout) ? false : null;
-      };
-
       test("token, status and doctor report it, a login falls back to the file, a logout says what it left behind, and none hangs", async ({
         galaxyWith,
         run,
@@ -396,22 +420,9 @@ describe.skipIf(!ON)("gxy against the system's real keyring", () => {
       }) => {
         // Two logins in the keyring while it is still open: one to read and log in over, one to log out of.
         const [a, b] = [await galaxyWith(), await galaxyWith()];
-        for (const g of [a, b]) {
-          const seed = await run(["auth", "login", "--host", g.baseUrl, "--with-token"], {
-            input: `${g.issueToken()}\n`,
-          });
-          expect(seed.exitCode, seed.stderr).toBe(0);
-          expect((await hostsFile(configDir)).hosts[g.baseUrl]?.storage).toBe("keyring");
-        }
+        for (const g of [a, b]) await seedInKeyring(run, configDir, g);
         expect(await collectionLocked(tool)).toBe(false);
-        await tool("dbus-send", [
-          "--session",
-          "--print-reply",
-          "--dest=org.freedesktop.secrets",
-          "/org/freedesktop/secrets",
-          "org.freedesktop.Secret.Service.Lock",
-          `array:objpath:${LOGIN_COLLECTION}`,
-        ]);
+        await lockCollection(tool);
         expect(await collectionLocked(tool), "the collection is locked").toBe(true);
 
         const tok = await run(["auth", "token", "--host", a.baseUrl]);
@@ -487,38 +498,21 @@ describe.skipIf(!ON)("gxy against the system's real keyring", () => {
               "string:kdewallet",
               "boolean:true",
             ])
-          : tool("dbus-send", [
-              "--session",
-              "--print-reply",
-              "--dest=org.freedesktop.secrets",
-              "/org/freedesktop/secrets",
-              "org.freedesktop.Secret.Service.Lock",
-              `array:objpath:${LOGIN_COLLECTION}`,
-            ]);
+          : lockCollection(tool);
       // KDE's collection reads Locked even while its wallet is open: the wallet is what counts there.
       const locked = async (tool: Tool) => {
-        const r = KDE
-          ? await tool("dbus-send", [
-              "--session",
-              "--print-reply",
-              "--dest=org.kde.ksecretd",
-              "/ksecretd",
-              "org.kde.KWallet.isOpen",
-              "string:kdewallet",
-            ])
-          : await tool("dbus-send", [
-              "--session",
-              "--print-reply",
-              "--dest=org.freedesktop.secrets",
-              LOGIN_COLLECTION,
-              "org.freedesktop.DBus.Properties.Get",
-              "string:org.freedesktop.Secret.Collection",
-              "string:Locked",
-            ]);
-        // Neither: the question itself failed, which must not pass for an answer.
-        if (!/boolean (?:true|false)/.test(r.stdout)) return null;
-        const on = /boolean true/.test(r.stdout);
-        return KDE ? !on : on;
+        if (!KDE) return collectionLocked(tool);
+        const open = dbusBoolean(
+          await tool("dbus-send", [
+            "--session",
+            "--print-reply",
+            "--dest=org.kde.ksecretd",
+            "/ksecretd",
+            "org.kde.KWallet.isOpen",
+            "string:kdewallet",
+          ]),
+        );
+        return open === null ? null : !open;
       };
       const dialogs = async (tool: Tool) =>
         (await tool("xdotool", ["search", "--onlyvisible", "--name", title])).stdout
@@ -591,6 +585,8 @@ describe.skipIf(!ON)("gxy against the system's real keyring", () => {
           }
           await sleep(200);
         }
+        // One more look: a dialog raised since the last one is still up (it outlives gxy), and counts.
+        if ((await dialogs(tool)).some((id) => !seen.has(id))) shown += 1;
         return { ran: await ended, shown };
       };
       /** gxy with stderr on a terminal, as a person runs it, and the token from a file. */
@@ -631,13 +627,7 @@ describe.skipIf(!ON)("gxy against the system's real keyring", () => {
         const tokenFile = join(dirname(configDir), "token");
         // Two logins in the keyring while it is open: one to log in over, one for doctor to look at.
         const [a, b] = [await galaxyWith(), await galaxyWith()];
-        for (const g of [a, b]) {
-          const seed = await run(["auth", "login", "--host", g.baseUrl, "--with-token"], {
-            input: `${g.issueToken()}\n`,
-          });
-          expect(seed.exitCode, seed.stderr).toBe(0);
-          expect((await hostsFile(configDir)).hosts[g.baseUrl]?.storage).toBe("keyring");
-        }
+        for (const g of [a, b]) await seedInKeyring(run, configDir, g);
         await lock(tool);
         expect(await locked(tool), "the keyring is locked").toBe(true);
 
@@ -692,10 +682,10 @@ describe.skipIf(!ON)("gxy against the system's real keyring", () => {
         const typed = await watch(
           tool,
           atTerminal(env, ["auth", "login", "--host", d.baseUrl, "--with-token"], tokenFile),
-          (n, id) => (n === 1 ? answer(tool, id, "password") : Promise.resolve()),
+          (_, id) => answer(tool, id, "password"),
         );
         expect(typed.ran.exitCode, typed.ran.stdout).toBe(0);
-        expect(typed.shown, "dialogs raised").toBeGreaterThanOrEqual(1);
+        expect(typed.shown, "dialogs raised").toBe(1);
         expect(typed.ran.stdout).toContain("Token stored in the system keyring");
         expect(typed.ran.stdout).not.toContain("plain text");
         // ksecretd can answer a search made just after the wallet opened with nothing.
