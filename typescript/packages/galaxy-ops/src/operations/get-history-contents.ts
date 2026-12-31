@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { GetJson } from "../bindings";
+import { WITH_STATS } from "../contents-stats";
 import type { GalaxyContext } from "../context";
 import { GalaxyValidationError, httpError } from "../errors";
 import { paginationInfo, shrinkPaged, validatePagination, wirePagination, type Paged } from "./pagination";
@@ -35,9 +36,6 @@ export const CONTENTS_ORDERS = [
   "size-asc",
   "size-dsc",
 ] as const;
-
-/** Galaxy's contents index with the matching count beside the page (api/history_contents.py). */
-const WITH_STATS = "application/vnd.galaxy.history.contents.stats+json";
 
 const input = {
   historyId: z.string().describe("Encoded history id"),

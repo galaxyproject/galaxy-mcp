@@ -31,7 +31,7 @@ def galaxy_contents(rows):
 
     def get(url, params=None, headers=None, **_kwargs):
         asked.append({"url": url, "params": params, "headers": headers})
-        where = dict(zip(params["q"], params["qv"], strict=True))
+        where = dict(zip(params.get("q", []), params.get("qv", []), strict=True))
         matching = [
             row
             for row in rows
@@ -39,10 +39,10 @@ def galaxy_contents(rows):
             and not (where.get("visible") == "True" and not row.get("visible", True))
         ]
         # Galaxy's build_order_by: one sort per comma-separated key, in that order.
-        for key in reversed(params["order"].split(",")):
+        for key in reversed(params.get("order", "hid-asc").split(",")):
             field, _, direction = key.partition("-")
             matching = sorted(matching, key=lambda row: row[field], reverse=direction == "dsc")
-        offset, limit = params["offset"], params["limit"]
+        offset, limit = params.get("offset", 0), params["limit"]
         response = Mock()
         response.status_code = 200
         response.raise_for_status.return_value = None
@@ -96,19 +96,32 @@ class TestHistoryOperations:
 
     def test_get_history_details_fn(self, mock_galaxy_instance):
         """Test get_history_details with valid ID"""
-        mock_galaxy_instance.histories.show_history.side_effect = [
-            {"id": "test_history_1", "name": "Test History 1", "state": "ok"},  # History info
-            ["dataset1", "dataset2"],  # All contents for count
+        rows = [
+            {"id": "dataset1", "hid": 1, "visible": True, "deleted": False},
+            {"id": "dataset2", "hid": 2, "visible": True, "deleted": True},
+            {"id": "dataset3", "hid": 3, "visible": False, "deleted": False},
         ]
 
-        with patch.dict(galaxy_state, {"connected": True, "gi": mock_galaxy_instance}):
+        with (
+            patch.dict(galaxy_state, {"connected": True, "gi": mock_galaxy_instance}),
+            galaxy_contents(rows) as asked,
+        ):
             result = get_history_details_fn("test_history_1")
 
             assert result.success is True
             assert "history" in result.data
             assert "contents_summary" in result.data
             assert result.data["history"]["id"] == "test_history_1"
-            assert result.data["contents_summary"]["total_items"] == 2
+            # Deleted and hidden items count, and one item is all that is fetched to count them.
+            assert result.data["contents_summary"]["total_items"] == 3
+            assert result.count == 3
+            assert [request["params"] for request in asked] == [{"v": "dev", "limit": 1}]
+            assert asked[0]["headers"]["Accept"] == (
+                "application/vnd.galaxy.history.contents.stats+json"
+            )
+            mock_galaxy_instance.histories.show_history.assert_called_once_with(
+                "test_history_1", contents=False
+            )
             assert "get_history_contents(" in result.data["contents_summary"]["note"]
             assert "create_time-dsc" in result.data["contents_summary"]["note"]
 

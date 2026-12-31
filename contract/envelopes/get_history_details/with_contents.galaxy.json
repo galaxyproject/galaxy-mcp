@@ -30,51 +30,29 @@
     {
       "method": "GET",
       "path": "/api/histories/h0000/contents",
-      "query": {},
+      "query": {
+        "v": "dev",
+        "limit": "1"
+      },
       "status": 200,
       "headers": {},
-      "body": [
-        {
-          "id": "d0000",
-          "hid": 1,
-          "name": "dataset 0",
-          "state": "ok",
-          "deleted": false,
-          "visible": true,
-          "history_content_type": "dataset",
-          "extension": "txt"
-        },
-        {
-          "id": "d0001",
-          "hid": 2,
-          "name": "dataset 1",
-          "state": "ok",
-          "deleted": false,
-          "visible": true,
-          "history_content_type": "dataset",
-          "extension": "txt"
-        },
-        {
-          "id": "d0002",
-          "hid": 3,
-          "name": "dataset 2",
-          "state": "ok",
-          "deleted": false,
-          "visible": true,
-          "history_content_type": "dataset",
-          "extension": "txt"
-        },
-        {
-          "id": "d0003",
-          "hid": 4,
-          "name": "dataset 3",
-          "state": "ok",
-          "deleted": false,
-          "visible": true,
-          "history_content_type": "dataset",
-          "extension": "txt"
+      "body": {
+        "contents": [
+          {
+            "id": "d0000",
+            "hid": 1,
+            "name": "dataset 0",
+            "state": "ok",
+            "deleted": false,
+            "visible": true,
+            "history_content_type": "dataset",
+            "extension": "txt"
+          }
+        ],
+        "stats": {
+          "total_matches": 4
         }
-      ]
+      }
     }
   ]
 }

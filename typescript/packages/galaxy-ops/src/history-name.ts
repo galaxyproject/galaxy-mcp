@@ -4,7 +4,7 @@
  * Not an operation: nothing registers it as a tool, so the shared surface and its parity with
  * the Python server are unchanged. It is what galaxy-mcp's optional `show_history` card is
  * titled with, which the contents read does not carry. `get_history_details` has the name too,
- * but it also lists the whole history to count it.
+ * but it also asks for a count of the contents.
  */
 import type { GalaxyContext } from "./context";
 import { httpError } from "./errors";

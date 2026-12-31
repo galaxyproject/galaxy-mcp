@@ -1,8 +1,8 @@
 {
   "$comment": "Generated golden envelopes from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `input` is spelled in the server's own parameter names, which is what the MCP wire takes. A case whose `outcome` is \"failure\" pins the tool result a failed call answers with instead of an envelope.",
   "source": "python/src/galaxy_mcp/server.py",
-  "caseCount": 318,
-  "failureCaseCount": 114,
+  "caseCount": 320,
+  "failureCaseCount": 116,
   "cases": [
     {
       "tool": "search_tools_by_name",
@@ -2673,6 +2673,28 @@
       },
       "envelope": "get_history_contents/permission_denied.json",
       "replies": "get_history_contents/permission_denied.galaxy.json"
+    },
+    {
+      "tool": "get_history_details",
+      "case": "count_failed",
+      "note": "the history was read and its count was not, which quotes the contents URL",
+      "outcome": "failure",
+      "input": {
+        "history_id": "h0000500"
+      },
+      "envelope": "get_history_details/count_failed.json",
+      "replies": "get_history_details/count_failed.galaxy.json"
+    },
+    {
+      "tool": "get_history_details",
+      "case": "no_count",
+      "note": "a Galaxy that ignores the stats media type sends the page alone, which is no count",
+      "outcome": "failure",
+      "input": {
+        "history_id": "h0000"
+      },
+      "envelope": "get_history_details/no_count.json",
+      "replies": "get_history_details/no_count.galaxy.json"
     },
     {
       "tool": "get_tool_run_examples",

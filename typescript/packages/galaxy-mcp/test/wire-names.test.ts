@@ -28,6 +28,8 @@ beforeEach(() => {
       ? { version_major: "26.1", version_minor: "26.1.1" }
       : url.includes("/api/users/")
       ? { id: "u1", email: "me@example.invalid", username: "me" }
+      : url.includes("/contents")
+      ? { contents: [], stats: { total_matches: 0 } }
       : url.includes("/api/histories/")
         ? { id: "h1", name: "one" }
         : url.includes("/api/tools/")

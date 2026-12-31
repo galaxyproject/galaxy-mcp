@@ -1,0 +1,14 @@
+{
+  "$comment": "A failed tool call from the Python MCP server -- do not edit by hand. Regenerate with `uv run python -m tests.envelope_fixtures`. `result` is the CallToolResult the MCP wire carries, dumped the way the SDK dumps it (by alias, JSON mode, None-valued fields left out). `sentence` is the same text with FastMCP's own wrapper removed, which is what the tool itself said.",
+  "outcome": "failure",
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "Error calling tool 'get_history_details': Get history details failed: Galaxy sent no count of the history's contents (needs Galaxy 22.05 or newer). Context: history_id=h0000"
+      }
+    ],
+    "isError": true
+  },
+  "sentence": "Get history details failed: Galaxy sent no count of the history's contents (needs Galaxy 22.05 or newer). Context: history_id=h0000"
+}

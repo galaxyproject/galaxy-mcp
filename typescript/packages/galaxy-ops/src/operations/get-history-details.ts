@@ -1,7 +1,9 @@
 import { z } from "zod";
 import type { GetJson } from "../bindings";
+import { WITH_STATS } from "../contents-stats";
 import type { GalaxyContext } from "../context";
-import { httpError } from "../errors";
+import { GalaxyConnectionError, httpError } from "../errors";
+import { pyFormatError } from "../python-failure";
 import { pyGet, pyStr } from "../python-values";
 import { envelopeFact, readFact, recordFact } from "./envelope-facts";
 import { register, runOperation } from "./registry";
@@ -16,13 +18,16 @@ type In = { historyId: string };
  * How many items the history holds, for the record run() just returned.
  *
  * The other surface answers this tool with a count of everything in the history,
- * which it gets by asking for the contents and measuring them -- the metadata
- * carries no number that means the same thing, because the contents index
- * includes the deleted and the hidden. So the second request happens here too,
- * and the number is recorded beside the call rather than returned: run() goes on
- * returning the history exactly as Galaxy sent it.
+ * which it reads from the contents index -- the metadata carries no number that
+ * means the same thing, because the contents index includes the deleted and the
+ * hidden. So the second request happens here too, and the number is recorded
+ * beside the call rather than returned: run() goes on returning the history
+ * exactly as Galaxy sent it.
  */
 const contentsCount = envelopeFact<number>("get_history_details.contents_count");
+
+const ACTION = "Get history details";
+const failureContext = (i: In) => ({ history_id: i.historyId });
 
 async function run(i: In, ctx: GalaxyContext): Promise<HistoryDetail> {
   const { data, error, response } = await ctx.client.GET("/api/histories/{history_id}", {
@@ -30,13 +35,27 @@ async function run(i: In, ctx: GalaxyContext): Promise<HistoryDetail> {
   });
   if (error || !data) throw httpError(response, error);
   const history = data as HistoryDetail;
+  // Every item, deleted and hidden ones included: with no filter Galaxy counts them all,
+  // and a page of one is the least it sends beside the count.
   const contents = await ctx.client.GET("/api/histories/{history_id}/contents", {
-    params: { path: { history_id: i.historyId } },
+    params: {
+      path: { history_id: i.historyId },
+      query: { v: "dev", limit: 1 },
+      header: { accept: WITH_STATS },
+    },
   });
   if (contents.error || !contents.data) {
     throw httpError(contents.response, contents.error);
   }
-  recordFact(ctx, contentsCount, Array.isArray(contents.data) ? contents.data.length : 0);
+  const total = (contents.data as { stats?: { total_matches?: number } }).stats?.total_matches;
+  // A Galaxy without the stats media type answers with the bare page.
+  if (typeof total !== "number") {
+    throw new GalaxyConnectionError(
+      pyFormatError(ACTION, "Galaxy sent no count of the history's contents (needs Galaxy 22.05 or newer)", null, failureContext(i)),
+      contents.response.status,
+    );
+  }
+  recordFact(ctx, contentsCount, total);
   return history;
 }
 
@@ -76,10 +95,12 @@ export const getHistoryDetailsOp: Operation<typeof input, HistoryDetail> = {
   // was not found and that this argument is a string rather than a history object -- passing
   // the repr of one is the mistake that brings people here. Anything else goes through
   // format_error.
+  // The history is read through bioblend and its count with requests, so the two fail in
+  // different words.
   failure: {
-    shape: "bioblend-get",
-    action: "Get history details",
-    context: (i) => ({ history_id: i.historyId }),
+    shape: (facts) => (facts.url.includes("/contents?") ? "raise-for-status" : "bioblend-get"),
+    action: ACTION,
+    context: failureContext,
     sentence: (_text, status, i) =>
       status === 404
         ? `History ID '${i.historyId}' not found. Make sure to pass a valid history ID string.`
