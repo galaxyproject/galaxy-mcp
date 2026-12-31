@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { withDeadline } from "../abort";
 import { checkExpiry, formatExpiry } from "../expiry";
 import { colourEnabled, paintMarks } from "../marks";
-import { keyringService } from "../keyring-store";
+import { KeyringUnavailableError, keyringService } from "../keyring-store";
 import { configDir, hostsFile, tildePath } from "../paths";
 import { AuthError, removedBy, type AuthDeps, type StoredLogin } from "../types";
 import { fail, sanitize, wantsJson } from "./common";
@@ -84,7 +84,12 @@ export async function logoutCommand(opts: LogoutOptions, deps: AuthDeps): Promis
       login = await deps.store.get(baseUrl);
       if (!login) unreadable = "the token is not in the store";
     } catch (e) {
-      unreadable = sanitize(e instanceof Error ? e.message : String(e));
+      // Only what the Keychain said: the store's advice is to run this again, and by then the record
+      // is gone, so a second logout would find nothing to remove.
+      const refused =
+        e instanceof Error && e.cause instanceof KeyringUnavailableError && e.cause.refused;
+      const why = refused ? e.cause : e;
+      unreadable = sanitize(why instanceof Error ? why.message : String(why)).replace(/\.$/, "");
     }
 
     const expiry = summary.expiresAt ? checkExpiry(summary.expiresAt, deps.now()) : undefined;

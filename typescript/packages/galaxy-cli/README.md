@@ -139,6 +139,11 @@ fails too, it says to revoke it in Galaxy's user preferences. A login over one t
 old secret back if it fails or is cancelled; if it cannot, it says the earlier login may no longer
 work and that logging in again will fix it.
 
+On a Mac, a login in the Keychain belongs to the `node` that stored it, so after you upgrade node macOS
+may ask whether the new one can use each login. Type your Mac login password and choose Always Allow. If
+you choose Deny, `gxy` can't use that login, and logging in again puts the new token in `hosts.yml` and
+leaves the old one in the Keychain. You can delete it in Keychain Access: it's named `gxy:<url>`.
+
 ### Which key and which Galaxy an operation uses
 
 The key, first match wins: `--api-key`, then the key of the `--profile` you name, then

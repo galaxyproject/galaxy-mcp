@@ -316,6 +316,21 @@ describe("logout with the Galaxy down, over the real store", () => {
     expect(h.cap.err).not.toContain(FAKE_TOKEN);
   });
 
+  // The record goes, so there is no login left for a second run to be about.
+  it("does not say to run it again when macOS refused the entry, and names the entry it left", async () => {
+    await store.put(fakeLogin());
+    keyring.mode = "deny";
+    const h = logoutHarness();
+    h.deps.store = new CombinedStore(file, new KeyringStore(keyring, 50, { platform: "darwin" }));
+    expect(await logoutCommand({}, h.deps)).toBe(1);
+    expect(await file.list()).toEqual([]);
+    expect(h.cap.err).toContain(
+      "(the stored token could not be read: gxy could not use this login in the macOS Keychain (User canceled the operation)). It stays valid",
+    );
+    expect(h.cap.err).not.toMatch(/run this again|Always Allow|\.\./);
+    expect(h.cap.err).toMatch(/Remove the entry "gxy:https:\/\/dev\.galaxy/);
+  });
+
   const json = (h: ReturnType<typeof logoutHarness>) => {
     h.deps.format = "json";
     return () => JSON.parse(h.cap.out) as Record<string, unknown>;

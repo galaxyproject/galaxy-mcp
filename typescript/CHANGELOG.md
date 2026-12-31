@@ -33,8 +33,17 @@ login still falls back to the plain-text file, and still names an old entry it c
 A logout dismissed at its read (of the token, to revoke it) asked again for its delete. Now it does
 not: it removes the login record and names the keyring entry it left, as it already did when the
 keyring would not confirm a delete. This covers the Secret Service (GNOME and KDE), where it was
-seen. A Cancel on the macOS Keychain's prompt is not recognised and still asks again, and Windows'
-Credential Manager has no unlock prompt.
+seen. The macOS Keychain has its own entry below, and Windows' Credential Manager has no unlock prompt.
+
+### `gxy auth`: Deny on the macOS Keychain's dialog is an answer
+
+macOS can ask whether `node` may use a login in the Keychain, for instance after a node upgrade. Deny
+on that is now taken as an answer for that login: gxy does not read or write it again in the same
+command, where a login used to ask a second time. It no longer says "No system keyring available", or
+that the keyring is locked. The message gives macOS's reason and says to choose Always Allow, in
+`auth login`, `auth status`, `auth token`, `gxy doctor` and operations. A login still falls back to
+the plain-text file, and an admin's is still refused. Each login has a dialog of its own, so denying
+one does not affect the others.
 
 ### `gxy` says when a Galaxy is down, and shows the server's message
 
