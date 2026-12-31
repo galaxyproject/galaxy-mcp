@@ -284,7 +284,7 @@ export class CombinedStore implements CredentialStore {
     if (leftover) {
       const err = new AuthError(
         "leftover",
-        `The login record was removed, but the system keyring could not confirm that the secret for ${baseUrl} (user ${sanitize(rec.username)}) is gone, so it may remain there: ${(leftover as Error).message}. Remove the entry "gxy:${baseUrl}" for that user with your keyring's own tool`,
+        `The login record was removed, but the system keyring could not confirm that the secret for ${baseUrl} (user ${sanitize(rec.username)}) is gone, so it may remain there: ${(leftover as Error).message.replace(/\.+$/, "")}. Remove the entry "gxy:${baseUrl}" for that user with your keyring's own tool`,
         { cause: leftover },
       );
       throw withRemoved(err, ["file"]);
