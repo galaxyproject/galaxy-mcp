@@ -1,5 +1,5 @@
 /**
- * The marks that open a line `gxy auth` prints, and their colour: `✓` (done) in green, `!` (look
+ * The marks that open a line `gxy auth` or `gxy doctor` prints, and their colour: `✓` (done) in green, `!` (look
  * at this) in yellow, `✗` (failed) in red. Only the mark is coloured, never the message after it.
  *
  * Colour follows the conventions people already set for other tools, read from the environment the

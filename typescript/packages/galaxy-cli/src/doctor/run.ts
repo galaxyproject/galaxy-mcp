@@ -1,4 +1,5 @@
 import { normalizeBaseUrl } from "../auth/base-url";
+import { colourEnabled, paintMarks } from "../auth/marks";
 import { sanitize } from "../auth/sanitize";
 import { AuthError } from "../auth/types";
 import { EX_USAGE } from "../exit";
@@ -41,8 +42,9 @@ export function formatSummary(findings: Finding[]): string {
  * scrubbed of each (and its base64 and other encodings) as well as being built without them.
  */
 export async function doctorCommand(opts: DoctorOptions, deps: DoctorDeps): Promise<number> {
+  const colour = colourEnabled(deps.io.stderr, deps.env);
   const err = (s: string) => {
-    deps.io.stderr.write(`${s}\n`);
+    deps.io.stderr.write(`${paintMarks(s, colour)}\n`);
   };
   const g = deps.globals();
   const flags = { url: g.url, apiKey: g.apiKey, profile: g.profile };
@@ -149,7 +151,7 @@ export async function doctorCommand(opts: DoctorOptions, deps: DoctorDeps): Prom
     const out = all.map(({ title: _t, ...f }) => f);
     deps.io.stdout.write(`${scrub(JSON.stringify(out, null, 2), secrets)}\n`);
   } else {
-    err(formatSummary(all));
+    err(`\n${formatSummary(all)}`);
   }
   return all.some((f) => f.status === "fail") ? 1 : 0;
 }
