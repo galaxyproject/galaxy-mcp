@@ -47,17 +47,13 @@ export function createAuthDeps(
   // The store's own lines (a permission it repaired, a keyring it is waiting on) go to stderr
   // too, so they are marked and coloured as every other line is.
   const colour = colourEnabled(stderr, env);
+  const say = (m: string) => stderr.write(`${paintMarks(wrapLines(m, stderr), colour)}\n`);
   const store = debugStore(
-    createCredentialStore(
-      env,
-      undefined,
-      (m) => stderr.write(`${paintMarks(wrapLines(`! ${m}`, stderr), colour)}\n`),
-      {
-        interactive: isTty(stderr),
-        notify: (m) => stderr.write(`${paintMarks(wrapLines(m, stderr), colour)}\n`),
-        debug,
-      },
-    ),
+    createCredentialStore(env, undefined, (m) => say(`! ${m}`), {
+      interactive: isTty(stderr),
+      notify: say,
+      debug,
+    }),
     debug,
   );
   const now = () => new Date();

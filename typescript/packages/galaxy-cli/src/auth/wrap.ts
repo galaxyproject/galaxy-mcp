@@ -10,7 +10,7 @@ import { stripVTControlCharacters } from "node:util";
 
 /** The commands our messages tell a person to run, each with a `# comment` that follows it. */
 const COMMANDS = [
-  /(?:printf %s "\$KEY" \| )?\b(?:gxy|galaxy-cli) (?:auth [a-z]+|api \S+|doctor)(?: --[a-z-]+(?: (?:https?:|<)\S+)?)*/g,
+  /(?:printf %s "\$KEY" \| )?\b(?:gxy|galaxy-cli) (?:auth [a-z]+|api \S+|doctor)(?: --[a-z-]+(?: (?!-)\S+)?)*/g,
   // The path is quoted as the shell needs it (`shellPath`): ~/'My Config/hosts.yml'
   /\bchmod \d+ (?:'[^']*'|\\.|[^\s'\\])+(?: +#.*)?/g,
   /\b(?:export|unset) [A-Z_]\S*/g,
@@ -28,8 +28,8 @@ const widthOf = (s: string): number => stripVTControlCharacters(s).replace(WIDE,
 
 /**
  * `text` with each line that is too long for `stream` wrapped, when `stream` is a terminal that says
- * how wide it is; anything else gets `text` as it is. What follows a break is indented by two columns,
- * or to the text after the mark where that is further in.
+ * how wide it is; anything else gets `text` as it is. What follows a break goes under the text after
+ * the mark, or two columns further in than a line that has none.
  */
 export function wrapLines(text: string, stream: { isTTY?: boolean; columns?: number }): string {
   const columns = stream.isTTY === true ? (stream.columns ?? 0) : 0;
@@ -41,7 +41,9 @@ export function wrapLines(text: string, stream: { isTTY?: boolean; columns?: num
 }
 
 function wrapLine(line: string, columns: number): string {
-  const indent = " ".repeat(Math.max(2, OPENING.exec(line)?.[0].length ?? 0));
+  const opening = OPENING.exec(line)?.[0] ?? "";
+  // Two further in than a line with no mark, or the rest would look like the next entry of a list.
+  const indent = " ".repeat(opening.length + (opening.trim() === "" ? 2 : 0));
   const held = COMMANDS.reduce(
     (s, command) => s.replace(command, (c) => c.replaceAll(" ", HELD_SPACE)),
     line,
@@ -55,7 +57,8 @@ function wrapLine(line: string, columns: number): string {
       continue;
     }
     const width = widthOf(part.replaceAll(HELD_SPACE, " "));
-    if (column > 0 && column + gap.length + width > columns) {
+    // Not straight after the mark: the next line would start no further left.
+    if (column + gap.length > indent.length && column + gap.length + width > columns) {
       out += `\n${indent}${part}`;
       column = indent.length + width;
     } else {
