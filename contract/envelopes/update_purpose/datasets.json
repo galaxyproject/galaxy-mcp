@@ -1,0 +1,18 @@
+{
+  "data": {
+    "updated": [
+      "d0000001"
+    ],
+    "kept": [
+      "d0000002",
+      "d0000003"
+    ],
+    "missing": [
+      "d0000004"
+    ]
+  },
+  "success": true,
+  "message": "Updated 1 note(s). Left 1 that did not start with \"AI assistant: \". Left 1 whose note Galaxy did not show. No such dataset in this history: 1.",
+  "count": null,
+  "pagination": null
+}

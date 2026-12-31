@@ -2572,6 +2572,9 @@ PURPOSE_NOTE_PREFIX = "AI assistant: "
 # a history's.
 ITEM_PURPOSE_MAX_CHARS = 300
 HISTORY_PURPOSE_MAX_CHARS = 1000
+# update_purpose reads the named datasets' notes this many ids to a request, so that no query
+# string grows long.
+PURPOSE_IDS_PER_READ = 20
 # Control characters, and the line and paragraph separators, which also break a line.
 _CONTROL_CHARACTER = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
@@ -2583,7 +2586,8 @@ def _purpose_note(purpose: str | None, max_chars: int) -> str | None:
     """
     if purpose is None or not purpose.strip():
         return None
-    text = purpose.strip()
+    # A note read back from Galaxy and sent again starts with the prefix already.
+    text = purpose.strip().removeprefix(PURPOSE_NOTE_PREFIX)
     if len(text) > max_chars or _CONTROL_CHARACTER.search(text):
         raise ValueError(
             f"purpose must be one paragraph of 1 to {max_chars} characters, without line "
@@ -3158,6 +3162,110 @@ def update_history(
         )
     except Exception as e:
         raise ValueError(format_error("Update history", e)) from e
+
+
+@mcp.tool(tags={"histories", "write", "core"})
+def update_purpose(
+    history_id: str, purpose: str, dataset_ids: list[str] | None = None
+) -> GalaxyResult:
+    """
+    Rewrite the note on a history or its datasets, e.g. to add what was found.
+
+    Use it when the plan changes or the analysis ends, and for datasets that have no note. A
+    note that does not start with "AI assistant: " is left as it is. Otherwise the whole note is
+    replaced, with anything a person added to it: read it first (annotation in
+    get_history_details or get_dataset_details) and repeat what still holds.
+
+    Args:
+        history_id: Encoded id of the history
+        purpose: The new note, in place of the old one: what the history or dataset is for
+            and, once known, what was found. One paragraph, at most 1000 characters for a
+            history and 300 for datasets. No personal details
+        dataset_ids: Encoded ids of datasets in that history, not collections, to write the
+            note on them instead of the history
+
+    Returns:
+        GalaxyResult with the ids in data.updated, data.kept (the note was left) and
+        data.missing (no such dataset in this history)
+    """
+    if not history_id.strip():
+        raise ValueError("history_id is empty. Nothing was sent to Galaxy.")
+    # An empty list is not "no list": it must not fall through to the history's note.
+    if dataset_ids is not None and not dataset_ids:
+        raise ValueError("dataset_ids must name at least one dataset. Nothing was sent to Galaxy.")
+    named = list(dict.fromkeys(dataset_ids)) if dataset_ids is not None else None
+    note = _purpose_note(purpose, ITEM_PURPOSE_MAX_CHARS if named else HISTORY_PURPOSE_MAX_CHARS)
+    if note is None:
+        raise ValueError("purpose is empty. Nothing was sent to Galaxy.")
+    gi: GalaxyInstance = ensure_connected()["gi"]
+    history_url = f"{gi.url}/histories/{quote(history_id, safe='')}"
+    keys = {"keys": "id,annotation"}
+    try:
+        if named:
+            items = []
+            for start in range(0, len(named), PURPOSE_IDS_PER_READ):
+                batch = named[start : start + PURPOSE_IDS_PER_READ]
+                response = gi.make_get_request(
+                    f"{history_url}/contents",
+                    params={
+                        **keys,
+                        "v": "dev",
+                        "limit": len(batch),
+                        "q": ["type_id-in"],
+                        "qv": [",".join(f"dataset-{dataset_id}" for dataset_id in batch)],
+                    },
+                )
+                response.raise_for_status()
+                items += response.json()
+        else:
+            response = gi.make_get_request(history_url, params=keys)
+            response.raise_for_status()
+            items = [response.json()]
+        found = {item["id"]: item for item in items}
+        asked = named or list(found)
+        # Galaxy leaves the annotation out for a dataset whose data the user may not read, yet
+        # would overwrite it: such a note may be a person's, so it is left.
+        hidden = [i for i in asked if i in found and "annotation" not in found[i]]
+        writable = [
+            i
+            for i in asked
+            if i in found
+            and i not in hidden
+            and (found[i]["annotation"] or PURPOSE_NOTE_PREFIX).startswith(PURPOSE_NOTE_PREFIX)
+        ]
+        # Asked for keys=id,annotation, Galaxy answers with each note it kept: only those count.
+        saved: set[str] = set()
+        if writable and named:
+            contents = [{"history_content_type": "dataset", "id": item_id} for item_id in writable]
+            reply = gi.make_put_request(
+                f"{history_url}/contents",
+                payload={"items": contents, "annotation": note},
+                params={"keys": "id,annotation"},
+            )
+            saved = {item["id"] for item in reply if item.get("annotation") == note}
+        elif writable:
+            reply = gi.make_put_request(
+                history_url, payload={"annotation": note}, params={"keys": "id,annotation"}
+            )
+            saved = {reply["id"]} if reply.get("annotation") == note else set()
+    except Exception as e:
+        raise ValueError(format_error("Update purpose", e, {"history_id": history_id})) from e
+    updated = [item_id for item_id in writable if item_id in saved]
+    kept = [item_id for item_id in asked if item_id in found and item_id not in writable]
+    missing = [item_id for item_id in asked if item_id not in found]
+    message = f"Updated {len(updated)} note(s)."
+    if len(updated) < len(writable):
+        message += f" Galaxy's reply did not show the note on {len(writable) - len(updated)}."
+    persons = len(kept) - len(hidden)
+    if persons:
+        message += f' Left {persons} that did not start with "{PURPOSE_NOTE_PREFIX}".'
+    if hidden:
+        message += f" Left {len(hidden)} whose note Galaxy did not show."
+    if missing:
+        message += f" No such dataset in this history: {len(missing)}."
+    return GalaxyResult(
+        data={"updated": updated, "kept": kept, "missing": missing}, success=True, message=message
+    )
 
 
 @mcp.tool(tags={"connection", "read", "core"})

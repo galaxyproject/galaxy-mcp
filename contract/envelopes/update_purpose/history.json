@@ -1,0 +1,13 @@
+{
+  "data": {
+    "updated": [
+      "h0000new"
+    ],
+    "kept": [],
+    "missing": []
+  },
+  "success": true,
+  "message": "Updated 1 note(s).",
+  "count": null,
+  "pagination": null
+}
