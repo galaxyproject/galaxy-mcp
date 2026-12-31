@@ -919,6 +919,7 @@ describe("auth, end to end", () => {
       const logout = await run(["auth", "logout"], { env });
       expect(logout.exitCode, logout.stderr).toBe(0);
       expect(await readFile(hosts, "utf8")).not.toContain(token);
+      expect(await readdir(env.GXY_CONFIG_DIR)).toEqual(["hosts.yml"]);
     },
   );
 
