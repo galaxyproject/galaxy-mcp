@@ -5,10 +5,10 @@
     "content": [
       {
         "type": "text",
-        "text": "Error calling tool 'wait_for_datasets': Wait for datasets failed: 400 Client Error: Bad Request for url: https://galaxy.example/api/histories/2d2d2d2d2d2d2d2d/contents?v=dev&order=hid-asc&limit=51&q=deleted&q=history_content_type&q=type_id-in&qv=False&qv=dataset&qv=dataset-3. Context: history_id=2d2d2d2d2d2d2d2d"
+        "text": "Error calling tool 'wait_for_datasets': Wait for datasets failed: 400 Client Error: Bad Request for url: https://galaxy.example/api/histories/2d2d2d2d2d2d2d2d/contents?v=dev&order=hid-asc&limit=51&q=deleted&q=history_content_type&q=type_id-in&qv=False&qv=dataset&qv=dataset-3. Context: history_id=2d2d2d2d2d2d2d2d. Galaxy could not read one of the ids: history_id and dataset_ids take the id that get_histories and get_history_contents report on this Galaxy, not an item's number in the history (hid)"
       }
     ],
     "isError": true
   },
-  "sentence": "Wait for datasets failed: 400 Client Error: Bad Request for url: https://galaxy.example/api/histories/2d2d2d2d2d2d2d2d/contents?v=dev&order=hid-asc&limit=51&q=deleted&q=history_content_type&q=type_id-in&qv=False&qv=dataset&qv=dataset-3. Context: history_id=2d2d2d2d2d2d2d2d"
+  "sentence": "Wait for datasets failed: 400 Client Error: Bad Request for url: https://galaxy.example/api/histories/2d2d2d2d2d2d2d2d/contents?v=dev&order=hid-asc&limit=51&q=deleted&q=history_content_type&q=type_id-in&qv=False&qv=dataset&qv=dataset-3. Context: history_id=2d2d2d2d2d2d2d2d. Galaxy could not read one of the ids: history_id and dataset_ids take the id that get_histories and get_history_contents report on this Galaxy, not an item's number in the history (hid)"
 }

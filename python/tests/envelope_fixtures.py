@@ -4832,7 +4832,13 @@ def wait_for_datasets_failure_cases(add: AddFailure) -> None:
         "id_not_decodable",
         "Galaxy cannot decode a named id, such as a history item number",
         {"history_id": WAIT_HISTORY, "dataset_ids": ["3"]},
-        [fail(contents, 400, '{"err_msg": "Malformed id", "err_code": 400009}')],
+        [
+            fail(
+                contents,
+                400,
+                '{"err_msg":"Wrong  id ( 3 ) specified, unable to decode.","err_code":400009}',
+            )
+        ],
     )
     add(
         "wait_for_datasets",

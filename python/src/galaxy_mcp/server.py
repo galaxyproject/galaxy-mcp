@@ -3624,6 +3624,15 @@ _WAIT_MAX_DATASETS = 50
 _WAIT_POLL_SECONDS = 3
 
 
+# Appended to a 400, which is Galaxy failing to read an id: nothing else in the request is the
+# caller's. Quoted by wait-for-datasets.ts, so change both.
+_WAIT_BAD_ID = (
+    "Galaxy could not read one of the ids: history_id and dataset_ids take the id that "
+    "get_histories and get_history_contents report on this Galaxy, not an item's number in "
+    "the history (hid)"
+)
+
+
 def _wait_read(gi: GalaxyInstance, history_id: str, field: str, value: str) -> list[dict[str, Any]]:
     """The id, hid, name and state of a history's datasets that match one more filter."""
     try:
@@ -3645,7 +3654,10 @@ def _wait_read(gi: GalaxyInstance, history_id: str, field: str, value: str) -> l
             raise ValueError(
                 f"History ID '{history_id}' not found. Make sure to pass a valid history ID string."
             ) from e
-        raise ValueError(format_error("Wait for datasets", e, {"history_id": history_id})) from e
+        base = format_error("Wait for datasets", e, {"history_id": history_id})
+        if _http_status(e) == 400:
+            raise ValueError(f"{base}. {_WAIT_BAD_ID}") from e
+        raise ValueError(base) from e
     return [{key: row[key] for key in ("id", "hid", "name", "state")} for row in rows]
 
 

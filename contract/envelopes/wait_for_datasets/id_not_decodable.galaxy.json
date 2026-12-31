@@ -8,7 +8,7 @@
       "query": {},
       "status": 400,
       "headers": {},
-      "bodyText": "{\"err_msg\": \"Malformed id\", \"err_code\": 400009}"
+      "bodyText": "{\"err_msg\":\"Wrong  id ( 3 ) specified, unable to decode.\",\"err_code\":400009}"
     }
   ]
 }
