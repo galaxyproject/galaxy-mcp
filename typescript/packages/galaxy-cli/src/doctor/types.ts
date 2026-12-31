@@ -28,7 +28,7 @@ export interface DoctorDeps {
   /** `gxy` or `galaxy-cli`, for the commands in fixes. */
   commandName: string;
   env: Record<string, string | undefined>;
-  io: { stdout: { write(s: string): void }; stderr: { write(s: string): void; isTTY?: boolean } };
+  io: { stdout: { write(s: string): void }; stderr: { write(s: string): void; isTTY?: boolean; columns?: number } };
   now(): Date;
   /** A monotonic clock in ms, for round-trip times. */
   monotonicMs(): number;

@@ -2,6 +2,7 @@ import { normalizeBaseUrl } from "../auth/base-url";
 import { colourEnabled, paintMarks } from "../auth/marks";
 import { sanitize } from "../auth/sanitize";
 import { AuthError } from "../auth/types";
+import { wrapLines } from "../auth/wrap";
 import { EX_USAGE } from "../exit";
 import { checkConfig, checkLogins, checkNode, checkPermissions, checkTarget, idFor, type Ctx } from "./checks";
 import { readOnceStore } from "./store";
@@ -44,7 +45,7 @@ export function formatSummary(findings: Finding[]): string {
 export async function doctorCommand(opts: DoctorOptions, deps: DoctorDeps): Promise<number> {
   const colour = colourEnabled(deps.io.stderr, deps.env);
   const err = (s: string) => {
-    deps.io.stderr.write(`${paintMarks(s, colour)}\n`);
+    deps.io.stderr.write(`${paintMarks(wrapLines(s, deps.io.stderr), colour)}\n`);
   };
   const g = deps.globals();
   const flags = { url: g.url, apiKey: g.apiKey, profile: g.profile };

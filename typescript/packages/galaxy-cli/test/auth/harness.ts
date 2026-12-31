@@ -292,7 +292,7 @@ export class Capture {
   err = "";
   stdout = { write: (s: string) => void (this.out += s) };
   /** `isTTY` is set (by `harness({ tty: true })`) for a run on a terminal, where a status line is redrawn. */
-  stderr: { write(s: string): void; isTTY?: boolean } = {
+  stderr: { write(s: string): void; isTTY?: boolean; columns?: number } = {
     write: (s: string) => void (this.err += s),
   };
 }
@@ -365,6 +365,8 @@ export function harness(
     interactive?: boolean;
     /** stderr is a terminal (it has `isTTY`), so waits are redrawn in place. Not the same as `interactive`. */
     tty?: boolean;
+    /** How wide that terminal is; by default wide enough that few lines wrap. */
+    columns?: number;
     env?: Record<string, string>;
     stdinText?: string;
     stored?: StoredLogin[];
@@ -376,7 +378,10 @@ export function harness(
   for (const l of opts.stored ?? []) store.seed(l);
   const now = () => new Date(DAY);
   const cap = new Capture();
-  if (opts.tty) cap.stderr.isTTY = true;
+  if (opts.tty) {
+    cap.stderr.isTTY = true;
+    cap.stderr.columns = opts.columns ?? 120;
+  }
   const stdin = new PassThrough();
   if (opts.stdinText !== undefined) {
     stdin.end(opts.stdinText);

@@ -10,6 +10,7 @@ import { createCredentialStore } from "./store";
 import type { AuthDeps } from "./types";
 import { withUserAgent } from "./user-agent";
 import { createWhoami, probeGalaxy, REQUEST_TIMEOUT_MS } from "./whoami";
+import { wrapLines } from "./wrap";
 
 /** `isTTY` is typed `boolean` but is `undefined` at runtime when the stream is a pipe or a file. */
 const isTty = (stream: { isTTY?: boolean }): boolean => stream.isTTY === true;
@@ -23,7 +24,7 @@ export interface AuthRuntime {
   env?: Record<string, string | undefined>;
   stdin?: NodeJS.ReadStream;
   stdout?: { write(s: string): void; isTTY?: boolean };
-  stderr?: { write(s: string): void; isTTY?: boolean };
+  stderr?: { write(s: string): void; isTTY?: boolean; columns?: number };
   oauth?: Pick<DiscoverOptions, "minIntervalMs" | "requestTimeoutMs">;
 }
 
@@ -46,17 +47,13 @@ export function createAuthDeps(
   // The store's own lines (a permission it repaired, a keyring it is waiting on) go to stderr
   // too, so they are marked and coloured as every other line is.
   const colour = colourEnabled(stderr, env);
+  const say = (m: string) => stderr.write(`${paintMarks(wrapLines(m, stderr), colour)}\n`);
   const store = debugStore(
-    createCredentialStore(
-      env,
-      undefined,
-      (m) => stderr.write(`${paintMarks(`! ${m}`, colour)}\n`),
-      {
-        interactive: isTty(stderr),
-        notify: (m) => stderr.write(`${paintMarks(m, colour)}\n`),
-        debug,
-      },
-    ),
+    createCredentialStore(env, undefined, (m) => say(`! ${m}`), {
+      interactive: isTty(stderr),
+      notify: say,
+      debug,
+    }),
     debug,
   );
   const now = () => new Date();

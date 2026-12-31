@@ -6,6 +6,13 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `gxy auth` and `gxy doctor` wrap long lines to the terminal
+
+On a terminal, a line that is too long is wrapped between words, with the rest of it indented, so only
+the marks and the first line of each entry start at the left edge. A command in a message (`gxy auth
+login --host …`, `chmod 600 …`) is never broken, so it can still be copied whole. Output to a pipe or a
+file, and `--json`, are unchanged.
+
 ### `gxy doctor` colours its marks
 
 On a terminal, the `✓`, `!` and `✗` that open `gxy doctor`'s lines are green, yellow and red, as they

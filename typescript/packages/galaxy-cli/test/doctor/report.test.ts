@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { AuthError } from "../../src/auth/types";
 import { formatFinding, formatSummary } from "../../src/doctor/run";
 import type { Finding } from "../../src/doctor/types";
-import { doctorHarness, fakeLogin } from "./harness";
+import { doctorHarness, fakeLogin, HOME } from "./harness";
 import { HOST, NOW, at, galaxyFetch, refused, row, runJson, type Row } from "./helpers";
 
 const stored = (over = {}) => [{ login: fakeLogin({ baseUrl: HOST, token: "tok-aaaaaaaa", ...over }), storage: "file" as const }];
@@ -58,6 +58,34 @@ describe("the marks", () => {
     const h = failing({ tty: true });
     await h.run({ json: true });
     expect(h.all()).not.toContain("\x1b");
+  });
+});
+
+describe("a narrow terminal", () => {
+  it("wraps the lines under their marks, and keeps each fix's command whole", async () => {
+    const spaced = `${HOME}/My Config/gxy`;
+    const info = { isFile: true, isDirectory: false, isSymlink: false, uid: 1000 };
+    const h = healthy({
+      tty: true,
+      env: { NO_COLOR: "1" },
+      inspect: {
+        [spaced]: { ...info, isFile: false, isDirectory: true, mode: 0o777 },
+        [`${spaced}/hosts.yml`]: { ...info, mode: 0o666 },
+      },
+    });
+    h.deps.configDir = spaced;
+    h.cap.stderr.columns = 40;
+    expect(await h.run()).toBe(1);
+    const lines = h.cap.err.trimEnd().split("\n");
+    expect(h.cap.err).toContain(
+      "chmod 600 ~/'My Config/gxy/hosts.yml'  # after checking nobody else has changed it\n",
+    );
+    expect(h.cap.err).toContain("chmod 700 ~/'My Config/gxy'\n");
+    // Only a command or a single word, such as an address, may be longer than the terminal.
+    const breakable = lines.filter((l) => !/chmod|gxy auth/.test(l) && /\S \S/.test(l.replace(/^[✓!✗-] /, "")));
+    expect(breakable.length).toBeGreaterThan(5);
+    for (const line of breakable) expect(line.length, line).toBeLessThanOrEqual(40);
+    for (const line of lines.slice(0, -2)) expect(line).toMatch(/^(?:[✓!✗-] | {2})\S| {3}/);
   });
 });
 
