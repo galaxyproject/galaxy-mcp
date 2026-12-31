@@ -3,7 +3,7 @@
  * the protocol for it, so the cards can be looked at in a browser with no host and no Galaxy.
  *
  * It answers `ui/initialize`, hands a card the call that opened it and that call's result, relays
- * the card's own `tools/call` to `/call`, grants full screen, and sizes each frame to what its card
+ * the card's own `tools/call` to `/call`, opens links, grants full screen, and sizes each frame to what its card
  * reports. Each card is handed to its frame as a document, with scripts allowed and nothing
  * else, which is how a host shows the resource it read from the server.
  */
@@ -79,12 +79,15 @@ export function hostPage(cards: PreviewedCard[]): string {
       if (event.source !== frame.contentWindow) return;
       const message = event.data || {};
       if (message.method === "ui/initialize") {
-        send({ id: message.id, result: { protocolVersion: "2026-01-26", hostInfo: { name: "card preview", version: "0" }, hostCapabilities: { serverTools: {} }, hostContext: context() } });
+        send({ id: message.id, result: { protocolVersion: "2026-01-26", hostInfo: { name: "card preview", version: "0" }, hostCapabilities: { serverTools: {}, openLinks: {} }, hostContext: context() } });
       } else if (message.method === "ui/notifications/initialized") {
         send({ method: "ui/notifications/tool-input", params: { arguments: card.args } });
         send({ method: "ui/notifications/tool-result", params: await call(card.tool, card.args) });
       } else if (message.method === "tools/call") {
         send({ id: message.id, result: await call(message.params.name, message.params.arguments) });
+      } else if (message.method === "ui/open-link") {
+        open(message.params.url, "_blank", "noopener");
+        send({ id: message.id, result: {} });
       } else if (message.method === "ui/request-display-mode") {
         section.classList.toggle("fullscreen", message.params.mode === "fullscreen");
         send({ id: message.id, result: { mode: message.params.mode } });

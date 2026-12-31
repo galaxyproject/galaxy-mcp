@@ -9,7 +9,7 @@
  *
  * Protocol: https://github.com/modelcontextprotocol/ext-apps (`ui/initialize`,
  * `ui/notifications/tool-input` and `tool-result`, `tools/call`, `ui/request-display-mode`,
- * `ui/resource-teardown`, `ui/notifications/size-changed`).
+ * `ui/open-link`, `ui/resource-teardown`, `ui/notifications/size-changed`).
  */
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
@@ -25,9 +25,10 @@ export interface CardSpec {
   /** Arguments of the opening call to repeat on every page, by their wire names. */
   keep: string[];
   /**
-   * Page-side JavaScript: `(envelope, kept) => ({ items, total, nextOffset, scope, caption, title })`.
+   * Page-side JavaScript: `(envelope, kept) => ({ items, total, nextOffset, scope, caption, title, link })`.
    * `total` and `nextOffset` are null when unknown or when there is nothing more to fetch. `title`
-   * heads the card in place of its own when the result names what is shown.
+   * heads the card in place of its own when the result names what is shown. `link` is Galaxy's own
+   * page for it.
    */
   read: string;
   /**
@@ -97,7 +98,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   .title { font-size: 1.02rem; font-weight: 600; letter-spacing: -.025em; line-height: 1.25; overflow-wrap: anywhere; }
   .origin { margin-top: 1px; color: var(--secondary); font-size: .76rem; overflow-wrap: anywhere; }
   .header-actions { display: flex; flex: none; align-items: center; gap: 8px; }
-  .status, .message { margin-top: 10px; color: var(--secondary); font-size: .82rem; line-height: 1.4; }
+  .status, .message { margin-top: 10px; color: var(--secondary); font-size: .82rem; line-height: 1.4; overflow-wrap: anywhere; }
   .note { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--row); font-size: .82rem; line-height: 1.4; }
   .note b { margin-right: 8px; font-weight: 600; }
   ul { margin: 10px 0 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
@@ -115,7 +116,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   .state.ok { color: var(--good); }
   .state.running, .state.setting_metadata, .state.upload { color: var(--busy); }
   .state.error, .state.failed, .state.failed_metadata, .state.discarded { color: var(--bad); }
-  p.error { margin-top: 10px; color: var(--bad); font-size: .82rem; line-height: 1.4; }
+  p.error { margin-top: 10px; color: var(--bad); font-size: .82rem; line-height: 1.4; overflow-wrap: anywhere; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .actions.paging { justify-content: center; }
   button.link { min-height: 28px; padding: 3px 10px; border: 1px solid var(--strong); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: .78rem; font-weight: 500; cursor: pointer; }
@@ -131,6 +132,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     body { padding: 4px; }
     .card { padding: 12px; border-radius: 14px; }
     header { flex-wrap: wrap; gap: 8px; }
+    .header-actions { flex: initial; flex-wrap: wrap; gap: 6px; }
     .row { align-items: flex-start; }
     .side span { white-space: nowrap; }
   }
@@ -154,27 +156,30 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   const pending = new Map();
   let nextId = 1;
   let canCallTools = false;
+  let canOpenLinks = false;
   let displayModes = [];
   let displayMode = "inline";
   // What the card holds and shows. Showing fewer rows never forgets rows or moves the cursor.
   const kept = {};
   let opening = {}; // the opening call's arguments, for Retry
-  let view = null; // { items, total, nextOffset, scope, caption, title } once a result arrives
+  let view = null; // { items, total, nextOffset, scope, caption, title, link } once a result arrives
   let shown = STEP;
   let collapsed = false;
   let opened = null; // index of the row whose detail is open
   let loading = false;
   let failure = null;
+  let unopened = null; // the address of a link the host did not open
   let origin = GALAXY;
 
   function post(message) {
     window.parent.postMessage(message, "*");
   }
 
-  function request(method, params) {
+  /** A request that "asks" is one the host may put to the user first, so it waits as long as they take. */
+  function request(method, params, asks = false) {
     const id = nextId++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const timer = asks ? undefined : setTimeout(() => {
         pending.delete(id);
         reject(new Error("The host did not answer."));
       }, 30000);
@@ -302,6 +307,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
   }
 
   function show(result) {
+    unopened = null;
     try {
       view = read(follow(envelope(result)), kept);
       failure = null;
@@ -353,6 +359,16 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     }
   }
 
+  /** Asks the host to open the history's page. When it does not, the card shows the address. */
+  async function openInGalaxy() {
+    const link = view.link;
+    unopened = null;
+    render();
+    const answer = await request("ui/open-link", { url: link }, true).catch(() => ({ isError: true }));
+    if (answer?.isError && view?.link === link) unopened = link;
+    render();
+  }
+
   async function toggleFullscreen() {
     try {
       const result = await request("ui/request-display-mode", { mode: displayMode === "fullscreen" ? "inline" : "fullscreen" });
@@ -373,6 +389,9 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
         ),
       ),
       el("div", { className: "header-actions" },
+        view?.link && canOpenLinks
+          ? el("button", { type: "button", className: "link", onclick: openInGalaxy }, "Open in Galaxy")
+          : null,
         displayModes.includes("fullscreen")
           ? el("button", { type: "button", className: "link", onclick: toggleFullscreen }, displayMode === "fullscreen" ? "Exit full screen" : "Full screen")
           : null,
@@ -382,8 +401,10 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     // What is shown, and how much of it: kept when the card is collapsed.
     const status = el("p", { className: "status" },
       view ? [view.scope, counts()].filter(Boolean).join(" \\u00b7 ") : failure ? "Could not load" : "Waiting for Galaxy\\u2026");
-    if (collapsed) return root.replaceChildren(header, status);
-    root.replaceChildren(header, status, ...(opened === null ? list() : detail()).filter(Boolean));
+    const top = [header, status];
+    if (unopened) top.push(el("p", { className: "message" }, "The link was not opened. The address is " + unopened));
+    if (collapsed) return root.replaceChildren(...top);
+    root.replaceChildren(...top, ...(opened === null ? list() : detail()).filter(Boolean));
   }
 
   function list() {
@@ -451,6 +472,7 @@ export function cardPage(card: CardSpec, galaxy?: string | Record<string, string
     protocolVersion: "2026-01-26",
   }).then((result) => {
     canCallTools = Boolean(result?.hostCapabilities?.serverTools);
+    canOpenLinks = Boolean(result?.hostCapabilities?.openLinks);
     applyHost(result?.hostContext);
     render();
     post({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} });

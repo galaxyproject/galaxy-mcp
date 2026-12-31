@@ -130,8 +130,8 @@ export function answer(tool: string, args: Record<string, unknown>): Envelope {
     const kept = contents.filter((item) => (args.deleted === true || !item.deleted) && (args.visible === false || item.visible));
     const ordered = typeof args.order === "string" && args.order.endsWith("-dsc") ? [...kept].reverse() : kept;
     const { shown, pagination } = page(ordered, args);
-    // show_history names the history for the card's title; the pages fetched after it do not.
-    const named = tool === "show_history" ? { history_name: histories[0]!.name } : {};
+    // show_history names and links the history for the card's header; the pages fetched after it do not.
+    const named = tool === "show_history" ? { history_name: histories[0]!.name, history_url: "https://usegalaxy.org/histories/view?id=h1" } : {};
     return { success: true, data: { history_id: "h1", contents: shown, ...named }, message: `Retrieved ${shown.length} items from history`, count: shown.length, pagination };
   }
   if (tool === "show_datasets") {

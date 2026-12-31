@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { cardPage, type CardSpec } from "../src/apps/card-page";
 import { datasetsCard, historiesCard, historyCard } from "../src/apps/cards";
 import { runCard as runPage, toolResult } from "./card-host";
@@ -222,6 +222,59 @@ describe("the card page", () => {
     await card.deliver({ id: card.sent.at(-1)!.id, result: { mode: "fullscreen" } });
     await asking;
     expect(card.button("Exit full screen")).toBeDefined();
+  });
+
+  it("opens the history in Galaxy, where the host opens links and the result gives its address", async () => {
+    const url = "https://galaxy.example/histories/view?id=h1";
+    const card = runPage(cardPage(historyCard));
+    await card.initialize();
+    await card.open({ history_id: "h1" }, { contents: [], history_url: url }, null);
+    const opening = card.click("Open in Galaxy");
+    expect(card.sent.at(-1)).toMatchObject({ method: "ui/open-link", params: { url } });
+    await card.deliver({ id: card.sent.at(-1)!.id, result: {} });
+    await opening;
+
+    // A host refuses with an error or with isError; the user then has the address to copy.
+    for (const refusal of [{ error: { code: -32000, message: "no" } }, { result: { isError: true } }]) {
+      const refused = card.click("Open in Galaxy");
+      expect(card.root.text).not.toContain("The link was not opened");
+      await card.deliver({ id: card.sent.at(-1)!.id, ...refusal });
+      await refused;
+      expect(card.root.text).toContain(`The link was not opened. The address is ${url}`);
+    }
+    await card.open({ history_id: "h1" }, { contents: [], history_url: url }, null);
+    expect(card.root.text).not.toContain(url);
+
+    const without = runPage(cardPage(historyCard));
+    await without.deliver({ id: without.sent[0]!.id, result: { hostCapabilities: {} } });
+    await without.open({ history_id: "h1" }, { contents: [], history_url: url }, null);
+    expect(without.button("Open in Galaxy")).toBeUndefined();
+
+    // show_history gives no address for a Galaxy whose address it will not show.
+    const unlinked = runPage(cardPage(historyCard));
+    await unlinked.initialize();
+    await unlinked.open({ history_id: "h1" }, { contents: [] }, null);
+    expect(unlinked.button("Open in Galaxy")).toBeUndefined();
+  });
+
+  it("waits for the host as long as the user takes to allow the link", async () => {
+    vi.useFakeTimers();
+    try {
+      const card = runPage(cardPage(historyCard));
+      const deliver = async (data: Record<string, unknown>) => {
+        const delivered = card.deliver(data);
+        await vi.advanceTimersByTimeAsync(0);
+        await delivered;
+      };
+      await deliver({ id: card.sent[0]!.id, result: { hostCapabilities: { openLinks: {} } } });
+      await deliver({ method: "ui/notifications/tool-result", params: toolResult({ contents: [], history_url: "https://galaxy.example/histories/view?id=h1" }) });
+      void card.click("Open in Galaxy");
+      await vi.advanceTimersByTimeAsync(120_000);
+      await deliver({ id: card.sent.at(-1)!.id, result: {} });
+      expect(card.root.text).not.toContain("not opened");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("answers the host's teardown, even under an id its own request uses", async () => {

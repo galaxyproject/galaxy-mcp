@@ -65,13 +65,14 @@ describe("MCP Apps cards", () => {
       return Object.keys(ui).length ? { ...rest, _meta: { ...(_meta as object), ui } } : rest;
     });
     expect(withoutVisibility).toEqual(off);
-    for (const [show, read, uri] of [
-      ["show_histories", "get_histories", HISTORIES_CARD_URI],
-      ["show_history", "get_history_contents", HISTORY_CARD_URI],
+    for (const [show, read, uri, visibility] of [
+      ["show_histories", "get_histories", HISTORIES_CARD_URI, { visibility: ["model"] }],
+      // The history card calls it again to reopen.
+      ["show_history", "get_history_contents", HISTORY_CARD_URI, {}],
     ] as const) {
       const shown = tools.find((t) => t.name === show)!;
       const plain = tools.find((t) => t.name === read)!;
-      expect(shown._meta).toEqual({ ui: { resourceUri: uri, visibility: ["model"] } });
+      expect(shown._meta).toEqual({ ui: { resourceUri: uri, ...visibility } });
       expect(shown.inputSchema).toEqual(plain.inputSchema);
       expect(shown.annotations).toEqual(plain.annotations);
       expect(shown.description).toContain(`use ${read}, which shows nothing`);
@@ -79,18 +80,15 @@ describe("MCP Apps cards", () => {
     }
   });
 
-  it("let a card's frame call only the reads it pages through, keeping every other tool to the model", async () => {
+  it("let a card's frame call only its reads, keeping every other tool to the model", async () => {
     const { tools } = await (await connect(true)).listTools();
     const visibility = (name: string) => (tools.find((t) => t.name === name)!._meta?.ui as { visibility?: string[] } | undefined)?.visibility;
-    for (const name of ["get_histories", "get_history_contents", "show_datasets"]) expect(visibility(name), name).toBeUndefined();
-    // Those three are what the cards' own definitions name, which is where the server reads them from.
-    const named = [historiesCard, historyCard, datasetsCard].flatMap((card) => [card.pageTool, card.openTool]).filter(Boolean);
-    expect([...new Set(named)].sort()).toEqual(["get_histories", "get_history_contents", "show_datasets"]);
-    for (const tool of tools.filter((t) => !["get_histories", "get_history_contents", "show_datasets"].includes(t.name))) {
+    const callable = ["get_histories", "get_history_contents", "show_history", "show_datasets"];
+    for (const name of callable) expect(visibility(name), name).toBeUndefined();
+    for (const tool of tools.filter((t) => !callable.includes(t.name))) {
       expect(visibility(tool.name), tool.name).toEqual(["model"]);
     }
     expect(visibility("run_tool")).toEqual(["model"]);
-    expect(tools.find((t) => t.name === "show_history")!._meta).toEqual({ ui: { resourceUri: HISTORY_CARD_URI, visibility: ["model"] } });
     // With the cards off nothing is advertised differently.
     expect((await (await connect(false)).listTools()).tools.some((t) => t._meta)).toBe(false);
   });
@@ -111,7 +109,7 @@ describe("MCP Apps cards", () => {
     expect(galaxyLabel(undefined)).toBeUndefined();
   });
 
-  it("answer each show_* call as its read, show_history with the history's name beside it", async () => {
+  it("answer each show_* call as its read, show_history with the history's name and address beside it", async () => {
     const client = await connect(true);
     const envelope = async (name: string, args: Record<string, unknown>) => {
       const result = await client.callTool({ name, arguments: args });
@@ -120,9 +118,22 @@ describe("MCP Apps cards", () => {
     };
     expect(await envelope("show_histories", { limit: 1, offset: 0 })).toEqual(await envelope("get_histories", { limit: 1, offset: 0 }));
     const read = await envelope("get_history_contents", { history_id: "h1", limit: 5 });
-    expect(await envelope("show_history", { history_id: "h1", limit: 5 })).toEqual({ ...read, data: { ...read.data, history_name: "RNA-seq run" } });
+    expect(await envelope("show_history", { history_id: "h1", limit: 5 })).toEqual({ ...read, data: { ...read.data, history_name: "RNA-seq run", history_url: "http://galaxy.invalid/histories/view?id=h1" } });
     // A history that will not give its name is still shown.
-    expect(await envelope("show_history", { history_id: "h9", limit: 5 })).toEqual(await envelope("get_history_contents", { history_id: "h9", limit: 5 }));
+    const unnamed = await envelope("get_history_contents", { history_id: "h9", limit: 5 });
+    expect(await envelope("show_history", { history_id: "h9", limit: 5 })).toEqual({ ...unnamed, data: { ...unnamed.data, history_url: "http://galaxy.invalid/histories/view?id=h9" } });
+  });
+
+  it("leave the address out of show_history where get_galaxy_connections would not show it", async () => {
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    // A path with `;` in it is one of the addresses shownUrl gives null for.
+    await buildServer({ ...ctx, baseUrl: "http://galaxy.invalid/galaxy;jsessionid=abc" }, { apps: true }).connect(serverSide);
+    const client = new Client({ name: "apps-test", version: "0" });
+    await client.connect(clientSide);
+    const result = await client.callTool({ name: "show_history", arguments: { history_id: "h1", limit: 5 } });
+    const { data } = JSON.parse((result.content as { text: string }[])[0]!.text);
+    expect(data.history_name).toBe("RNA-seq run");
+    expect(data).not.toHaveProperty("history_url");
   });
 
   it("each carry a script that parses", () => {
