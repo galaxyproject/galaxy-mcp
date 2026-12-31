@@ -2731,6 +2731,8 @@ def tool_input_template_cases(add: AddCase) -> None:
                             "name": "datasets",
                             "type": "repeat",
                             "title": "Dataset",
+                            "min": 1,
+                            "default": 1,
                             "inputs": [
                                 {"name": "input", "type": "data", "optional": False},
                                 {
@@ -2771,7 +2773,130 @@ def tool_input_template_cases(add: AddCase) -> None:
                                         ["Identifier", "identifier", False],
                                     ],
                                 },
-                                {"name": "threshold", "type": "integer", "value": 5},
+                                {"name": "threshold", "type": "integer", "value": "5"},
+                            ],
+                        },
+                    ],
+                },
+            )
+        ],
+    )
+    add(
+        "get_tool_input_template",
+        "declared_defaults",
+        "defaults as Galaxy reports them, optional and required params without one, "
+        "and conditionals whose default is not the first case",
+        {"tool_id": "defaults"},
+        lambda: get_tool_input_template_fn("defaults"),
+        [
+            route(
+                "/api/tools/defaults",
+                {
+                    "id": "defaults",
+                    "name": "Defaults",
+                    "version": "1.0.0",
+                    "inputs": [
+                        {"name": "lines", "type": "integer", "optional": False, "value": "10"},
+                        {"name": "header", "type": "boolean", "optional": False, "value": True},
+                        {
+                            "name": "columns",
+                            "type": "data_column",
+                            "optional": False,
+                            "multiple": True,
+                            "value": "1,2",
+                        },
+                        {
+                            "name": "report",
+                            "type": "select",
+                            "optional": True,
+                            "multiple": True,
+                            "value": ["words", "characters"],
+                            "options": [
+                                ["Lines", "lines", False],
+                                ["Words", "words", True],
+                                ["Characters", "characters", True],
+                            ],
+                        },
+                        {
+                            "name": "format",
+                            "type": "select",
+                            "optional": False,
+                            "multiple": True,
+                            "value": "pdf",
+                            "options": [["PDF", "pdf", True], ["PNG", "png", False]],
+                        },
+                        {"name": "color", "type": "color", "optional": True, "value": ""},
+                        {
+                            "name": "tables",
+                            "type": "repeat",
+                            "min": 2,
+                            "default": 2,
+                            "inputs": [{"name": "weight", "type": "float", "value": "0.5"}],
+                        },
+                        {
+                            "name": "adapters",
+                            "type": "repeat",
+                            "min": 0,
+                            "default": 0,
+                            "inputs": [
+                                {
+                                    "name": "adapter",
+                                    "type": "select",
+                                    "value": "TGTAGGCC",
+                                    "options": [["Small RNA", "TGTAGGCC", True]],
+                                }
+                            ],
+                        },
+                        {"name": "seed", "type": "integer", "optional": True, "value": None},
+                        {"name": "cutoff", "type": "float", "optional": False, "value": None},
+                        {
+                            "name": "hashes",
+                            "type": "select",
+                            "optional": False,
+                            "multiple": True,
+                            "value": None,
+                            "options": [["MD5", "md5", False], ["SHA1", "sha1", False]],
+                        },
+                        {"name": "marker", "type": "hidden", "optional": False, "value": None},
+                        {
+                            "name": "reference",
+                            "type": "conditional",
+                            "test_param": {
+                                "name": "source",
+                                "type": "select",
+                                "value": "cached",
+                                "options": [
+                                    ["From history", "user", False],
+                                    ["Built-in", "cached", True],
+                                ],
+                            },
+                            "cases": [
+                                {
+                                    "value": "user",
+                                    "inputs": [{"name": "file", "type": "data", "optional": False}],
+                                },
+                                {
+                                    "value": "cached",
+                                    "inputs": [{"name": "build", "type": "text", "value": "hg38"}],
+                                },
+                            ],
+                        },
+                        {
+                            "name": "filter",
+                            "type": "conditional",
+                            "test_param": {
+                                "name": "enabled",
+                                "type": "boolean",
+                                "value": False,
+                                "truevalue": "--filter",
+                                "falsevalue": "",
+                            },
+                            "cases": [
+                                {
+                                    "value": "--filter",
+                                    "inputs": [{"name": "min", "type": "integer", "value": "3"}],
+                                },
+                                {"value": "", "inputs": []},
                             ],
                         },
                     ],

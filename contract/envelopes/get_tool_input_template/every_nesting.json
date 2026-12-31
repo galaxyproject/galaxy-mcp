@@ -12,7 +12,7 @@
       },
       "datasets_0|id_cond|id_select": "idx",
       "advanced|sort_by": "name",
-      "advanced|threshold": 0
+      "advanced|threshold": 5
     },
     "parameters": [
       {

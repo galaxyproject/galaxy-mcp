@@ -17,13 +17,14 @@ const TOOL_INFO_FIXTURE = {
   version: "1.0",
   inputs: [
     { name: "input1", type: "data" },
-    { name: "header", type: "boolean" },
+    { name: "header", type: "boolean", value: true },
     {
       name: "out_format",
       type: "select",
+      value: "fasta",
       options: [
-        ["FASTQ", "fastq", true],
-        ["FASTA", "fasta", false],
+        ["FASTQ", "fastq", false],
+        ["FASTA", "fasta", true],
       ],
     },
   ],
@@ -44,10 +45,10 @@ describe("get_tool_input_template", () => {
 
     expect(out.tool_id).toBe("cat1");
 
-    // inputs_template: flat key -> placeholder
+    // inputs_template: flat key -> placeholder or declared default
     expect(out.inputs_template["input1"]).toEqual({ src: "hda", id: "<dataset_id>" });
-    expect(out.inputs_template["header"]).toBe(false);
-    expect(out.inputs_template["out_format"]).toBe("fastq");
+    expect(out.inputs_template["header"]).toBe(true);
+    expect(out.inputs_template["out_format"]).toBe("fasta");
 
     // parameters: compact summary, 3 top-level
     expect(out.parameters).toHaveLength(3);

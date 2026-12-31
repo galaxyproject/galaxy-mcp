@@ -1,5 +1,5 @@
 {
-  "$comment": "Pack B: connection, server and user info, the tool catalogue (panel, search, details, templates, test cases, citations), running a tool and reading its job, its logs and the job index, and the biocontainer recommender. Every scenario that names Galaxy tools lists them in requires.tools; built-in sample tools only (upload1, cat1, sort1, plus MAF_To_BED1 for citations and Filter1 for a job that writes stdout).",
+  "$comment": "Pack B: connection, server and user info, the tool catalogue (panel, search, details, templates, test cases, citations), running a tool and reading its job, its logs and the job index, and the biocontainer recommender. Every scenario that names Galaxy tools lists them in requires.tools; built-in sample tools only (upload1, cat1, sort1, plus MAF_To_BED1 for citations, Filter1 for a job that writes stdout and Show beginning1 for a declared default).",
   "pack": "tools-jobs",
   "tools": [
     "connect",
@@ -543,7 +543,7 @@
     },
     {
       "id": "tools.input_template.cat1",
-      "note": "The template uses the legacy flat keys run_tool takes (a repeat as name_0|param), with dataset placeholders, and the compact schema describes the same parameters.",
+      "note": "The template has a dataset placeholder and leaves out the repeat, which the tool starts without; the compact schema describes both, with the flat key a repeat instance takes (name_0|param).",
       "requires": {"tools": ["cat1"]},
       "steps": [
         {
@@ -551,7 +551,7 @@
           "args": {"tool_id": "cat1"},
           "expect": [
             {"path": "data.tool_id", "equals": "cat1"},
-            {"path": "data.inputs_template", "keys_equal": ["input1", "queries_0|input2"]},
+            {"path": "data.inputs_template", "keys_equal": ["input1"]},
             {"path": "data.inputs_template.input1", "equals": {"src": "hda", "id": "<dataset_id>"}},
             {"path": "data.parameters", "has_item": {"name": "input1", "type": "data", "optional": false}},
             {"path": "data.parameters", "has_item": {"name": "queries", "type": "repeat", "repeat_key_hint": "queries_0|<param>"}},
@@ -559,6 +559,39 @@
           ],
           "parity": "exact"
         }
+      ]
+    },
+    {
+      "id": "tools.input_template.declared_defaults",
+      "note": "The template gives lineNum the default the tool declares, 10; running the tool with it returns the first 10 lines.",
+      "requires": {"tools": ["Show beginning1"]},
+      "fixtures": [
+        {"as": "h", "history": {"name": "${run.tag}-tools-jobs"}},
+        {"as": "d", "dataset": {"history": "${h.id}", "content": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n", "name": "twelve.txt"}}
+      ],
+      "steps": [
+        {
+          "call": "get_tool_input_template",
+          "args": {"tool_id": "Show beginning1"},
+          "expect": [
+            {"path": "data.inputs_template.lineNum", "equals": 10},
+            {"path": "data.inputs_template.input", "equals": {"src": "hda", "id": "<dataset_id>"}}
+          ],
+          "save": {"lines": "data.inputs_template.lineNum"},
+          "parity": "exact"
+        },
+        {
+          "call": "run_tool",
+          "args": {
+            "history_id": "${h.id}",
+            "tool_id": "Show beginning1",
+            "inputs": {"lineNum": "${lines}", "input": {"src": "hda", "id": "${d.id}"}}
+          },
+          "expect": [{"path": "data.jobs", "length": {"eq": 1}}],
+          "save": {"out": "data.outputs.0.id"}
+        },
+        {"wait": {"dataset": "${out}", "state": "ok"}},
+        {"verify": {"dataset_text": "${out}"}, "expect": [{"path": "content", "equals": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n"}]}
       ]
     },
     {

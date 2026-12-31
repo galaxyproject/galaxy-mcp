@@ -26,6 +26,8 @@
             "name": "datasets",
             "type": "repeat",
             "title": "Dataset",
+            "min": 1,
+            "default": 1,
             "inputs": [
               {
                 "name": "input",
@@ -96,7 +98,7 @@
               {
                 "name": "threshold",
                 "type": "integer",
-                "value": 5
+                "value": "5"
               }
             ]
           }

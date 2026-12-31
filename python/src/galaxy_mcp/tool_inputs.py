@@ -525,22 +525,74 @@ def _options_truncated(p: dict[str, Any]) -> bool:
     return len(p.get("options") or []) > _MAX_OPTIONS
 
 
-def _placeholder(p: dict[str, Any]) -> Any:
+_INTEGER_RE = re.compile(r"[+-]?\d+", re.ASCII)
+_DECIMAL_RE = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?", re.ASCII)
+
+
+def _flag(p: dict[str, Any], name: str) -> bool:
+    # A group_tag's flags are the XML's own text.
+    return str(p.get(name)).lower() == "true"
+
+
+def _number(value: Any) -> Any:
+    text = value.strip() if isinstance(value, str) else ""
+    if _INTEGER_RE.fullmatch(text):
+        return int(text)
+    return float(text) if _DECIMAL_RE.fullmatch(text) else value
+
+
+def _declared_default(p: dict[str, Any]) -> Any:
+    """A param's default in the shape both POST /api/jobs and POST /api/tools take.
+
+    io_details gives it as Galaxy's web form has it, which /api/jobs refuses in places:
+    a number as text, several columns as "1,2", "" for no column, color or directory,
+    and, before Galaxy 26.2, one choice of several without its list and the one choice
+    of a tree inside a list.
+    """
     ptype = p.get("type")
+    value = p.get("value")
+    if ptype == "genomebuild" and _flag(p, "optional"):
+        # Galaxy reports the first build of its list here, not the param's default: none.
+        return None
+    if value is None or (value == "" and ptype not in ("text", "select", "hidden")):
+        return None
+    if _flag(p, "multiple") and not isinstance(value, list):
+        value = value.split(",") if ptype == "data_column" else [value]
+    elif not _flag(p, "multiple") and isinstance(value, list):
+        value = value[0] if value else None
+    if ptype in ("integer", "float", "data_column"):
+        return [_number(v) for v in value] if isinstance(value, list) else _number(value)
+    return value
+
+
+def _default_or_placeholder(p: dict[str, Any]) -> Any:
+    # Without a default, null leaves an optional param unset; a required one gets a
+    # placeholder Galaxy refuses for a choice, number or column, rather than a setting
+    # nobody chose.
+    ptype = p.get("type")
+    value = _declared_default(p)
+    if value is not None:
+        return value
+    if _flag(p, "optional"):
+        return None
     if ptype == "data":
         return {"src": "hda", "id": "<dataset_id>"}
     if ptype == "data_collection":
         return {"src": "hdca", "id": "<collection_id>"}
-    if ptype == "select":
-        choices = _option_values(p)
-        return choices[0] if choices else "<choice>"
-    if ptype == "boolean":
-        return False
-    if ptype == "integer":
-        return 0
-    if ptype == "float":
-        return 0.0
-    return "<value>"
+    if ptype == "hidden":
+        # Not the caller's to choose; /api/jobs refuses null here.
+        return ""
+    placeholder = "<choice>" if ptype == "select" else "<value>"
+    return [placeholder] if _flag(p, "multiple") else placeholder
+
+
+def _default_case(test_param: dict[str, Any], cases: list[dict[str, Any]]) -> dict[str, Any] | None:
+    # A boolean selector's value is true/false, while its cases are named after its
+    # truevalue and falsevalue (Conditional.get_current_case).
+    value = test_param.get("value")
+    if test_param.get("type") == "boolean":
+        value = test_param.get("truevalue" if value else "falsevalue")
+    return next((case for case in cases if case.get("value") == value), None)
 
 
 def _fill_param(p: dict[str, Any], prefix: str, out: dict[str, Any]) -> None:
@@ -550,8 +602,12 @@ def _fill_param(p: dict[str, Any], prefix: str, out: dict[str, Any]) -> None:
     key = f"{prefix}{name}"
     ptype = p.get("type")
     if ptype == "repeat":
-        for child in p.get("inputs", []):
-            _fill_param(child, prefix=f"{key}_0|", out=out)
+        # Only what the tool starts with: another instance, filled with defaults, would look
+        # like a choice someone made. /api/jobs refuses a list shorter than min, and does
+        # not add up to default.
+        for i in range(max(_as_index(p.get("min")), _as_index(p.get("default")))):
+            for child in p.get("inputs", []):
+                _fill_param(child, prefix=f"{key}_{i}|", out=out)
     elif ptype == "section":
         for child in p.get("inputs", []):
             _fill_param(child, prefix=f"{key}|", out=out)
@@ -559,24 +615,24 @@ def _fill_param(p: dict[str, Any], prefix: str, out: dict[str, Any]) -> None:
         tp = p.get("test_param") or {}
         tp_name = tp.get("name")
         cases = p.get("cases", [])
-        first = cases[0] if cases else None
-        sel_value = first.get("value") if first else "<choice>"
+        case = _default_case(tp, cases) or (cases[0] if cases else {})
         if tp_name:
-            out[f"{key}|{tp_name}"] = sel_value
-        if first:
-            for child in first.get("inputs", []):
-                _fill_param(child, prefix=f"{key}|", out=out)
+            out[f"{key}|{tp_name}"] = _default_or_placeholder(tp)
+        for child in case.get("inputs", []):
+            _fill_param(child, prefix=f"{key}|", out=out)
     else:
-        out[key] = _placeholder(p)
+        out[key] = _default_or_placeholder(p)
 
 
 def build_input_template(tool_info: dict[str, Any]) -> dict[str, Any]:
     """Build a ready-to-fill flattened ``inputs`` skeleton from a tool schema.
 
-    Data params -> ``{"src": "hda", "id": "<dataset_id>"}``; selects -> a valid
-    choice; conditionals -> the first case's selector + that branch's params;
-    repeats -> one ``name_0|...`` instance (duplicate with ``name_1|...`` to add
-    more); sections -> ``name|...``.
+    Params -> the default the tool declares, in the shape both POST /api/jobs and POST
+    /api/tools take, else ``None`` when optional and a placeholder when required
+    (``{"src": "hda", "id": "<dataset_id>"}``, ``"<choice>"``, ``"<value>"``);
+    conditionals -> the selector + the default (else the first) case's params;
+    repeats -> the ``name_0|...``, ``name_1|...`` instances the tool starts with, often
+    none; sections -> ``name|...``.
     """
     out: dict[str, Any] = {}
     if not isinstance(tool_info, dict):

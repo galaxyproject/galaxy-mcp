@@ -84,6 +84,19 @@ and a malformed history id for `list_jobs`. Lookups by job or invocation id stil
 400 as `not_found` and exit 66, such as `get_job_details`, `get_job_logs` and `get_invocations` for
 a single invocation. The exit-code table that `gxy skill` prints has been updated.
 
+### `get_tool_input_template` gives the tool's own defaults
+
+The template carries the defaults the tool declares, and the conditional branch that is its default.
+Before, every number was `0`, every boolean `false`, every select its first choice and every
+conditional its first branch, so passing the template to `run_tool` ran the tool with other settings
+than its own, or was refused. Defaults have the shape that both `POST /api/tools` and the stricter
+`POST /api/jobs` take: numbers and columns as numbers, several choices as a list. (Galaxy
+24.1 and older refuse a single column given as a number: write it as text there.) An optional
+parameter without a default, a dataset included, is `null` (unset); a required one is a placeholder
+to be filled in. A repeat shows only the instances the tool starts with, often none, instead of
+always one: `parameters` describes the params for adding one. The same change as the Python server's,
+held to the same golden envelopes.
+
 ### `create_collection`: datasets in a history, as one collection
 
 A new write operation on both servers over `POST /api/histories/{id}/contents`, the request

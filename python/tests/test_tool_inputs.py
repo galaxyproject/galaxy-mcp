@@ -53,6 +53,7 @@ BUILD_LIST_SCHEMA = {
         {
             "name": "datasets",
             "type": "repeat",
+            "min": 1,
             "inputs": [
                 {"name": "input", "type": "data", "optional": False},
                 {
@@ -123,7 +124,12 @@ CAT1_SCHEMA = {
     "id": "cat1",
     "inputs": [
         {"name": "input1", "type": "data", "optional": False},
-        {"name": "queries", "type": "repeat", "inputs": [{"name": "input2", "type": "data"}]},
+        {
+            "name": "queries",
+            "type": "repeat",
+            "min": 1,
+            "inputs": [{"name": "input2", "type": "data"}],
+        },
     ],
 }
 
@@ -134,11 +140,11 @@ def test_template_flattens_data_and_repeat():
     assert t["queries_0|input2"] == {"src": "hda", "id": "<dataset_id>"}
 
 
-def test_template_conditional_uses_first_case():
+def test_template_conditional_without_a_default_asks_for_the_choice():
     t = build_input_template(BUILD_LIST_SCHEMA)
     assert t["datasets_0|input"] == {"src": "hda", "id": "<dataset_id>"}
-    # first case is "idx" -> selector set, no extra params
-    assert t["datasets_0|id_cond|id_select"] == "idx"
+    # The first case, "idx", has no params to show.
+    assert t["datasets_0|id_cond|id_select"] == "<choice>"
     assert "datasets_0|id_cond|identifier" not in t
 
 
@@ -149,9 +155,160 @@ def test_template_non_dict_returns_empty():
 
 def test_template_section_flattens():
     schema = {
-        "inputs": [{"name": "adv", "type": "section", "inputs": [{"name": "p", "type": "integer"}]}]
+        "inputs": [
+            {
+                "name": "adv",
+                "type": "section",
+                "inputs": [{"name": "p", "type": "integer", "value": "5"}],
+            }
+        ]
     }
-    assert build_input_template(schema)["adv|p"] == 0
+    assert build_input_template(schema)["adv|p"] == 5
+
+
+@pytest.mark.parametrize(
+    ("param", "expected"),
+    [
+        ({"type": "integer", "value": "10"}, 10),
+        ({"type": "integer", "value": "0"}, 0),
+        ({"type": "integer", "value": "-1"}, -1),
+        ({"type": "float", "value": "-1.5"}, -1.5),
+        ({"type": "float", "value": "1e-3"}, 0.001),
+        ({"type": "boolean", "value": True}, True),
+        ({"type": "boolean", "value": False}, False),
+        ({"type": "text", "value": ""}, ""),
+        ({"type": "data_column", "multiple": False, "value": "2"}, 2),
+        ({"type": "data_column", "multiple": True, "value": "1, 2"}, [1, 2]),
+        ({"type": "data_column", "multiple": True, "optional": True, "value": ""}, None),
+        ({"type": "color", "optional": True, "value": ""}, None),
+        ({"type": "select", "value": "", "options": [["None", "", True]]}, ""),
+        ({"type": "data", "optional": True}, None),
+        ({"type": "data_collection", "optional": True}, None),
+        # Before 26.2 Galaxy gives these two the other way round.
+        ({"type": "select", "multiple": True, "value": "b"}, ["b"]),
+        ({"type": "drill_down", "multiple": False, "value": ["a"]}, "a"),
+        ({"type": "genomebuild", "optional": False, "value": "?"}, "?"),
+        ({"type": "genomebuild", "optional": True, "multiple": True, "value": "?"}, None),
+        ({"type": "group_tag", "multiple": "True", "optional": "false"}, ["<value>"]),
+        # Preselected choices, not the first one listed.
+        (
+            {
+                "type": "select",
+                "multiple": True,
+                "value": ["b", "c"],
+                "options": [["A", "a", False], ["B", "b", True], ["C", "c", True]],
+            },
+            ["b", "c"],
+        ),
+        # No default: unset when optional, never a setting nobody chose when required.
+        ({"type": "integer", "optional": True, "value": None}, None),
+        ({"type": "integer", "optional": False, "value": None}, "<value>"),
+        ({"type": "hidden", "optional": False, "value": None}, ""),
+        (
+            {
+                "type": "select",
+                "multiple": True,
+                "optional": True,
+                "value": None,
+                "options": [["A", "a", False]],
+            },
+            None,
+        ),
+        (
+            {
+                "type": "select",
+                "multiple": True,
+                "optional": False,
+                "value": None,
+                "options": [["A", "a", False]],
+            },
+            ["<choice>"],
+        ),
+    ],
+)
+def test_template_takes_the_declared_default(param, expected):
+    value = build_input_template({"inputs": [{"name": "p", **param}]})["p"]
+    assert value == expected
+    assert type(value) is type(expected)
+
+
+@pytest.mark.parametrize(
+    ("counts", "shown"),
+    [({"min": 0, "default": 0}, 0), ({"min": 2, "default": 2}, 2), ({"min": 0, "default": 2}, 2)],
+)
+def test_template_gives_a_repeat_the_instances_it_starts_with(counts, shown):
+    schema = {
+        "inputs": [
+            {
+                "name": "pair",
+                "type": "repeat",
+                **counts,
+                "inputs": [{"name": "n", "type": "integer", "value": "1"}],
+            }
+        ]
+    }
+    assert build_input_template(schema) == {f"pair_{i}|n": 1 for i in range(shown)}
+
+
+def test_template_conditional_uses_the_default_case():
+    schema = {
+        "inputs": [
+            {
+                "name": "refs",
+                "type": "conditional",
+                "test_param": {
+                    "name": "source",
+                    "type": "select",
+                    "value": "cached",
+                    "options": [["History", "user", False], ["Built-in", "cached", True]],
+                },
+                "cases": [
+                    {"value": "user", "inputs": [{"name": "file", "type": "data"}]},
+                    {
+                        "value": "cached",
+                        "inputs": [{"name": "k", "type": "integer", "value": "7"}],
+                    },
+                ],
+            }
+        ]
+    }
+    assert build_input_template(schema) == {"refs|source": "cached", "refs|k": 7}
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (True, {"c|flag": True, "c|when_on": 1}),
+        (False, {"c|flag": False, "c|when_off": 2}),
+    ],
+)
+def test_template_boolean_conditional_matches_the_case_by_its_truevalue(value, expected):
+    schema = {
+        "inputs": [
+            {
+                "name": "c",
+                "type": "conditional",
+                "test_param": {
+                    "name": "flag",
+                    "type": "boolean",
+                    "value": value,
+                    "truevalue": "--on",
+                    "falsevalue": "--off",
+                },
+                "cases": [
+                    {
+                        "value": "--on",
+                        "inputs": [{"name": "when_on", "type": "integer", "value": "1"}],
+                    },
+                    {
+                        "value": "--off",
+                        "inputs": [{"name": "when_off", "type": "integer", "value": "2"}],
+                    },
+                ],
+            }
+        ]
+    }
+    assert build_input_template(schema) == expected
 
 
 def test_message_includes_schema_and_disclaimer_and_original():
