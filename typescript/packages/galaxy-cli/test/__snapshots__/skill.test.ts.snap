@@ -41,8 +41,9 @@ missing from the list below means this file is stale.
   \`GALAXY_API_KEY\` beats the stored login: do not export one, and do not use \`--api-key\` (it shows
   in shell history and process lists).
 - If only the \`.env\` names the Galaxy, only the \`.env\`'s own key is used; any other is refused (exit 77).
-- When a login or the connection fails and stderr does not say why, run \`gxy doctor --json\`. It only
-  reads, prints no token, and gives a fix for each problem. It exits 1 when a check fails.
+- When a login or the connection fails and the error does not say why, run \`gxy doctor --json\` with
+  the failing command's \`--url\`, \`--host\` or \`--profile\`, if any, or it may check another Galaxy. It
+  only reads, prints no token, and gives a fix for each problem. It exits 1 when a check fails.
 
 ## Output
 
@@ -169,8 +170,9 @@ missing from the list below means this file is stale.
   \`GALAXY_API_KEY\` beats the stored login: do not export one, and do not use \`--api-key\` (it shows
   in shell history and process lists).
 - If only the \`.env\` names the Galaxy, only the \`.env\`'s own key is used; any other is refused (exit 77).
-- When a login or the connection fails and stderr does not say why, run \`gxy doctor --json\`. It only
-  reads, prints no token, and gives a fix for each problem. It exits 1 when a check fails.
+- When a login or the connection fails and the error does not say why, run \`gxy doctor --json\` with
+  the failing command's \`--url\`, \`--host\` or \`--profile\`, if any, or it may check another Galaxy. It
+  only reads, prints no token, and gives a fix for each problem. It exits 1 when a check fails.
 
 ## Output
 
