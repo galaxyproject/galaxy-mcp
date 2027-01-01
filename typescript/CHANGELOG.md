@@ -6,15 +6,6 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
-### `gxy auth` acts only on the Galaxy you name
-
-`gxy auth logout --host "$GALAXY"` with the variable unset removed the only stored login, and `token`
-printed its token: an empty `--host` or `--url` was taken as no flag at all. Both are now usage errors (64)
-for every `gxy auth` command, as are a `--host` and a `--url` for different Galaxies. Operations still
-take an empty `--url` as unset. The commands that messages suggest (`gxy auth login --host …`) quote a URL
-that a shell would act on, since it can come from a `.env` in someone else's repository, and the message
-now says when a `.env` named the Galaxy.
-
 ### `gxy auth` and `gxy doctor` wrap long lines to the terminal
 
 On a terminal, a line that is too long is wrapped between words, with the rest of it indented, so only
@@ -66,6 +57,15 @@ that the keyring is locked. The message gives macOS's reason and says to choose 
 `auth login`, `auth status`, `auth token`, `gxy doctor` and operations. A login still falls back to
 the plain-text file, and an admin's is still refused. Each login has a dialog of its own, so denying
 one does not affect the others.
+
+### `gxy auth` acts only on the Galaxy you name
+
+`gxy auth logout --host "$GALAXY"` with the variable unset removed the only stored login, and `token`
+printed its token: an empty `--host` or `--url` was taken as no flag at all. Both are now usage errors (64)
+for every `gxy auth` command, as are a `--host` and a `--url` for different Galaxies. Operations still
+take an empty `--url` as unset. The commands that messages suggest (`gxy auth login --host …`) quote a URL
+that a shell would act on, since it can come from a `.env` in someone else's repository, and the message
+now says when a `.env` named the Galaxy.
 
 ### `gxy` says when a Galaxy is down, and shows the server's message
 
