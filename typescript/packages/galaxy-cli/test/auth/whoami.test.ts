@@ -3,7 +3,9 @@
  * a user, how it tells a bad token from a bad address or a Galaxy that is down, and that nothing
  * reaches the key before the address is shown to be a Galaxy.
  */
-import { beforeEach, describe, expect, it } from "vitest";
+import { createServer, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createWhoami, probeGalaxy } from "../../src/auth/whoami";
 import { discover } from "../../src/auth/oauth";
 import { answeredStatus, wasAnswered } from "../../src/auth/network";
@@ -153,6 +155,57 @@ describe("a request that is never answered", () => {
       })) as typeof fetch;
     const e = await authErrorOf(createWhoami(hang, 50)(base(), "fake-token-xyz"));
     expect(e.kind).toBe("network");
+  });
+});
+
+// The headers of a 200 arrive and then the connection drops or stalls, as on bad wifi. Nobody refused
+// the token and the address is right, so it is a failed request like any other, not "log in again".
+describe("an answer that stops part-way through its body", () => {
+  /** Serve `/api/version` and the user lookup; the one named `broken` sends half a body, then `end`. */
+  async function serve(broken: "probe" | "lookup", end: (res: ServerResponse) => void) {
+    const server = createServer((req, res) => {
+      const probe = req.url?.endsWith("/api/version") === true;
+      const body = probe ? '{"version_major":"26.1"}' : '{"id":"1","username":"fake-user"}';
+      res.writeHead(200, { "content-type": "application/json", "content-length": body.length });
+      if (probe !== (broken === "probe")) {
+        res.end(body);
+        return;
+      }
+      res.write(body.slice(0, 8));
+      end(res);
+    });
+    await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+    servers.push(server);
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}` as BaseUrl;
+  }
+  const servers: Server[] = [];
+  afterEach(() => {
+    for (const s of servers.splice(0)) {
+      s.closeAllConnections();
+      s.close();
+    }
+  });
+  const drops = (res: ServerResponse) => setTimeout(() => res.destroy(), 20);
+  const stalls = () => {};
+
+  it.each([
+    ["the user lookup is cut off", "lookup", drops],
+    ["the user lookup stalls", "lookup", stalls],
+    ["the version probe is cut off", "probe", drops],
+    ["the version probe stalls", "probe", stalls],
+  ] as const)("is a network error when %s", async (_what, broken, end) => {
+    const url = await serve(broken, end);
+    const e = await authErrorOf(createWhoami(fetch, 300)(url, "fake-token-xyz"));
+    expect([e.kind, wasAnswered(e)]).toEqual(["network", false]);
+    expect(e.message).toContain(`Could not reach ${url}`);
+    expect(e.message).not.toMatch(/did not accept|does not look like/);
+  });
+
+  it("is still not a user record when the whole body arrives and is not JSON", async () => {
+    galaxy.setRoute("GET", "/api/users/current", { status: 200, body: "<html>Log in</html>" });
+    expect((await authErrorOf(createWhoami()(base(), "fake-token-xyz"))).kind).toBe(
+      "not_logged_in",
+    );
   });
 });
 

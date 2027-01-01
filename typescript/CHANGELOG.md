@@ -6,6 +6,14 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `gxy auth`: a dropped connection is no longer called a bad token
+
+When a Galaxy began to answer and the connection then dropped or stalled, `gxy auth status` reported the
+login as `invalid` and `gxy auth login` said Galaxy did not accept the token (77), or that the address was
+not a Galaxy (76). Both now say the Galaxy could not be reached: `status` gives `error`, and `login` exits
+69, so a script can try again. A device login still takes its new token back, because it could not be
+checked.
+
 ### `gxy auth` and `gxy doctor` wrap long lines to the terminal
 
 On a terminal, a line that is too long is wrapped between words, with the rest of it indented, so only

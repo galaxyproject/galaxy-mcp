@@ -57,7 +57,17 @@ export async function probeGalaxy(
   let body: { version_major?: unknown } | null | undefined;
   try {
     body = (await res.json()) as typeof body;
-  } catch {
+  } catch (e) {
+    if (signal?.aborted) throw signal.reason ?? e;
+    // `SyntaxError` is a whole body that is not JSON. Anything else is a body that never finished
+    // arriving (a reset, or the timeout), which says nothing about the address.
+    if (res.ok && !(e instanceof SyntaxError)) {
+      throw new AuthError(
+        "network",
+        describeNetworkError(e instanceof Error ? e : new Error(String(e)), baseUrl),
+        { cause: e },
+      );
+    }
     body = undefined;
   }
   if (res.status >= 500) {
@@ -234,7 +244,11 @@ function mapFailure(e: unknown, baseUrl: string, token: string): AuthError {
     http?: { status: number | null; bodyText?: string };
   };
   const status = err.status ?? err.http?.status;
-  if ((err.kind === "connection" && status === undefined) || status === null) {
+  // galaxy-ops gives a `kind` to a request that failed and to an HTTP error, but reads a reply's body
+  // outside both, so a body that is cut off or stalls comes through as it was thrown. The token was
+  // not refused. A `SyntaxError` is a whole body that is not JSON, which is not a user record.
+  const bodyLost = err.kind === undefined && !(e instanceof SyntaxError);
+  if (((err.kind === "connection" || bodyLost) && status === undefined) || status === null) {
     // Names NODE_EXTRA_CA_CERTS / NODE_USE_ENV_PROXY, as the OAuth calls do.
     return new AuthError("network", describeNetworkError(e as Error, baseUrl), { cause: e });
   }
