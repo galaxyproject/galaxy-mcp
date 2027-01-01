@@ -188,9 +188,15 @@ describe("invoke_workflow op", () => {
     // The other server's sentence says nothing about what came back, which is why it
     // reads the same for one invocation and for the list a batch expands to. The ids
     // are in data either way.
-    const one = invokeWorkflowOp.project!({ id: "inv1", state: "scheduled" }, { workflowId: "wf42" } as any);
+    const input = {
+      workflowId: "wf42",
+      inputsBy: "step_index",
+      parametersNormalized: false,
+      allowToolStateCorrections: false,
+    };
+    const one = invokeWorkflowOp.project!({ id: "inv1", state: "scheduled" }, input);
     expect(one.message).toBe("Invoked workflow 'wf42'");
-    const none = invokeWorkflowOp.project!({}, { workflowId: "wf42" } as any);
+    const none = invokeWorkflowOp.project!({}, input);
     expect(none.message).toBe("Invoked workflow 'wf42'");
   });
 
