@@ -13,6 +13,17 @@ the marks and the first line of each entry start at the left edge. A command in 
 login --host …`, `chmod 600 …`) is never broken, so it can still be copied whole. Output to a pipe or a
 file, and `--json`, are unchanged.
 
+### `gxy auth logout` with nothing stored succeeds, and a login that times out says so plainly
+
+`gxy auth logout` without `--host`, when nothing is stored, says "Not logged in to any Galaxy; nothing
+to remove." and exits 0, as it already did with `--host`. Before, it exited 64 and asked for a host.
+With `--format json` its `base_url` is `null`. If the only stored login was written by a newer gxy, it
+says so and exits 65.
+
+`gxy auth login`, when a Galaxy accepts the connection but never answers, ends with "... did not answer
+within 15 s. Check the connection and try again." instead of "Could not reach ...: The operation was
+aborted due to timeout."
+
 ### `gxy doctor` colours its marks
 
 On a terminal, the `✓`, `!` and `✗` that open `gxy doctor`'s lines are green, yellow and red, as they

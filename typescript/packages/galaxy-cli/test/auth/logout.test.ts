@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { logoutCommand } from "../../src/auth/commands/logout";
+import { NoHostError } from "../../src/auth/host";
 import type { FileStore } from "../../src/auth/file-store";
 import { KeyringStore, noKeyringBackend } from "../../src/auth/keyring-store";
 import { CombinedStore } from "../../src/auth/store";
@@ -224,6 +225,19 @@ describe("auth logout", () => {
     expect(await logoutCommand({ host: HOST }, h.deps)).toBe(0);
     expect(h.cap.err).toContain("nothing to remove");
   });
+
+  it("is the same no-op when nothing is stored and no host is named", async () => {
+    const h = harness();
+    h.deps.format = "json";
+    expect(await logoutCommand({}, h.deps)).toBe(0);
+    expect(h.cap.err).toBe("Not logged in to any Galaxy; nothing to remove.\n");
+    expect(JSON.parse(h.cap.out)).toEqual({
+      base_url: null,
+      revoked: null,
+      removed: [],
+      warnings: [],
+    });
+  });
 });
 
 // The real store over a real `hosts.yml` and a fake keyring, because what logout must leave behind
@@ -258,20 +272,32 @@ describe("logout with the Galaxy down, over the real store", () => {
 
   // The list leaves out a login this version cannot read, so "nothing to remove" and a 0 would
   // tell the person it is gone while it stays in the file.
-  it("says a login written by a newer gxy is not removed, exits 65, and leaves the file as it was", async () => {
-    await mkdir(file.dir, { mode: 0o700 });
-    await writeFile(
-      file.path,
-      `hosts:\n  ${HOST}:\n    username: u\n    method: pasted\n    storage: vault\n    obtained_at: "2026-11-06T10:44:00.000Z"\n`,
-      { mode: 0o600 },
-    );
-    const before = await readFile(file.path, "utf8");
-    const h = logoutHarness();
-    expect(await logoutCommand({}, h.deps)).toBe(65);
-    expect(h.cap.err).toContain("written by a newer version of gxy");
-    expect(h.cap.err).not.toContain("nothing to remove");
-    expect(await readFile(file.path, "utf8")).toBe(before);
-  });
+  it.each([
+    ["the host named", async () => HOST],
+    [
+      "no host named",
+      async () => {
+        throw new NoHostError();
+      },
+    ],
+  ])(
+    "with %s, says a login a newer gxy wrote is not removed, exits 65, and leaves the file as it was",
+    async (_, resolveHost) => {
+      await mkdir(file.dir, { mode: 0o700 });
+      await writeFile(
+        file.path,
+        `hosts:\n  ${HOST}:\n    username: u\n    method: pasted\n    storage: vault\n    obtained_at: "2026-11-06T10:44:00.000Z"\n`,
+        { mode: 0o600 },
+      );
+      const before = await readFile(file.path, "utf8");
+      const h = logoutHarness();
+      h.deps.resolveHost = resolveHost;
+      expect(await logoutCommand({}, h.deps)).toBe(65);
+      expect(h.cap.err).toContain("written by a newer version of gxy");
+      expect(h.cap.err).not.toContain("nothing to remove");
+      expect(await readFile(file.path, "utf8")).toBe(before);
+    },
+  );
 
   it("deletes a file-stored token too, leaving no copy in hosts.yml", async () => {
     keyring.mode = "throw";
