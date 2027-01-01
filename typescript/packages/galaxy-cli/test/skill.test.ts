@@ -201,6 +201,13 @@ describe("generated command list", () => {
     for (const name of AUTH_PRINTS_SECRET) expect(auth.commands.map((c) => c.name())).toContain(name);
   });
 
+  it("lists doctor from the program, with its flags", () => {
+    const doctor = buildProgram().commands.find((c) => c.name() === "doctor")!;
+    const line = text.split("\n").find((l) => l.startsWith("- `doctor`"));
+    expect(line).toContain(doctor.description());
+    for (const o of doctor.options) expect(line).toContain(`\`${o.flags}\``);
+  });
+
   it("is deterministic and sorted, whatever order the registry holds", () => {
     expect(renderSkill(program(), "0.0.0")).toBe(text);
     const saved = [...allOperations];
@@ -402,7 +409,7 @@ describe("bin name", () => {
 describe("size", () => {
   // The skill is loaded whole when an agent activates it, and every token is paid on each use.
   // The Agent Skills spec says under 500 lines and about 5000 tokens (roughly 20 KB). The budget
-  // is tighter: 260 lines and 18500 bytes (about 4600 tokens) against 246 lines and 17.9 KB today.
+  // is tighter: 260 lines and 18500 bytes (about 4600 tokens) against 252 lines and 18.3 KB today.
   // Adding operations grows it; if this fails, shorten the prose or the summaries, or raise the
   // budget on purpose. It was 17500 bytes until `api` (its Raw API calls section and its line in
   // the command list) took the file past it.

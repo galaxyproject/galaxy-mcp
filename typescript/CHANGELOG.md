@@ -27,6 +27,15 @@ answered, and a second one was needed to end it. During an upload it printed a s
 `gxy api` and `gxy doctor`. For an operation that changes something, the line also says that Galaxy
 still acts on a request it already has. This affects the CLI only.
 
+### The skill file tells agents about `gxy doctor`
+
+The `SKILL.md` that `gxy skill` prints now lists `gxy doctor` and its flags, and says to run
+`gxy doctor --json`, for the same Galaxy, when a login or the connection fails and the error does
+not say why. Its exit-code table covers `doctor` too: 1 when a check fails, 130 on Ctrl-C.
+After a 403, it now has an agent go by what `gxy auth status --json` says: a login that could not be
+checked may be fine, so the agent waits rather than asking for a new one.
+Regenerate an installed skill file with `gxy skill --out <skills-dir> --force`.
+
 ### `gxy api` reads any Galaxy API path with your login
 
 `gxy api <path>` (also `galaxy-cli api`) makes one GET request to the Galaxy API and prints the body
