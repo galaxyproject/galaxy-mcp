@@ -6,6 +6,15 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `gxy auth`: a request that a firewall blocked is no longer called a bad token
+
+A 403 counts as a bad token only when Galaxy sent it, which its JSON error (`err_msg`, `err_code`) shows.
+Any other 403, such as a firewall's page when it limits requests, now says that something in front of
+Galaxy probably blocked the request and that the token may still be fine: `gxy auth status` gives `error`,
+not `invalid`, and `gxy auth login` exits 69, not 77 (or 76, when the version check was blocked). It also
+says to ask the people who run the Galaxy if it goes on, because a proxy can put its own page over Galaxy's
+refusal of a token. `gxy doctor` says the same when its check of the Galaxy is blocked.
+
 ### `gxy auth`: a dropped connection is no longer called a bad token
 
 When a Galaxy began to answer and the connection then dropped or stalled, `gxy auth status` reported the

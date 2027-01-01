@@ -784,6 +784,30 @@ describe("login when discovery fails with a network error", () => {
     });
   });
 
+  // A firewall that blocks everything, or a proxy that refuses only the metadata (a rule that hides dot
+  // files does): in the first case a pasted key would be blocked too, in the second it is the way in.
+  describe("when the metadata answers 403", () => {
+    const run = async (probeError?: AuthError) => {
+      const h = harness();
+      h.knobs.discoverError = markAnswered(new AuthError("protocol", "metadata: 403."), 403);
+      h.knobs.probeError = probeError;
+      return { code: await loginCommand({ host: HOST_ARG }, h.deps), err: h.cap.err };
+    };
+
+    it("says the request was blocked, and nothing of a key, when the probe is blocked too", async () => {
+      const { code, err } = await run(markAnswered(new AuthError("network", "Blocked."), 403));
+      expect(code).toBe(69);
+      expect(err).toBe(`Logging in to ${HOST}…\n✗ Blocked.\n`);
+    });
+
+    it("adds the paste-a-key line when only the metadata is refused", async () => {
+      const { code, err } = await run();
+      expect(code).toBe(76);
+      expect(err).toContain("✗ metadata: 403.");
+      expect(err).toContain(`paste an API key instead: ${hint}`);
+    });
+  });
+
   // A 429 is rate limiting, not a Galaxy without the feature: pasting a key would not help.
   it("adds no paste-a-key line for a 429, and no proxy hint", async () => {
     const h = harness({ env: PROXY });

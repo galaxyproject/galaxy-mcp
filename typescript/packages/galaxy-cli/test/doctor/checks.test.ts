@@ -460,6 +460,7 @@ describe("Galaxy", () => {
   it.each([
     ["a login page", () => new Response("<html>log in</html>", { status: 200, headers: { "content-type": "text/html" } }), /does not look like a Galaxy API/],
     ["a 502", () => new Response("bad gateway", { status: 502 }), /answered HTTP 502/],
+    ["a firewall's 403", () => new Response("<h1>403 Forbidden</h1>", { status: 403 }), /answered HTTP 403.*firewall or proxy.*blocked the request/],
     ["a version-less JSON", () => Response.json({ hello: 1, err_msg: "x" }), /does not look like a Galaxy API/],
   ])("fails for %s", async (_n, make, re) => {
     const { reach, rows } = await go({ fetch: async () => make() });

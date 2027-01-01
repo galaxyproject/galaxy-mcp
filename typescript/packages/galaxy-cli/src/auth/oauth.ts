@@ -969,10 +969,14 @@ function mapDiscoveryResponse(err: client.ClientError, baseUrl: string, detail: 
       causeOf(err),
     );
   }
-  return new AuthError(
-    "protocol",
-    `${baseUrl} answered ${status} when asked for its OAuth metadata.`,
-    causeOf(err),
+  // Marked, so that `login` can tell a 403 for everything (a firewall) from one for this path.
+  return markAnswered(
+    new AuthError(
+      "protocol",
+      `${baseUrl} answered ${status} when asked for its OAuth metadata.`,
+      causeOf(err),
+    ),
+    status,
   );
 }
 

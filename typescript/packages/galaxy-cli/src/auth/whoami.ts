@@ -1,7 +1,7 @@
 import { createGalaxyContext, getUser } from "@galaxyproject/galaxy-ops";
 import { untilAborted } from "./abort";
 import { Scrubber } from "./debug";
-import { describeNetworkError, markAnswered, serverSaid } from "./network";
+import { blockedBy, describeNetworkError, isBlocked, markAnswered, serverSaid } from "./network";
 import { sanitize } from "./sanitize";
 import { withSlowNotice } from "./slow-request";
 import { AuthError, type BaseUrl, type RequestHooks, type WhoAmI } from "./types";
@@ -20,7 +20,8 @@ export const REQUEST_TIMEOUT_MS = 15_000;
  *
  * `/api/version` is the question because Galaxy answers it to anyone, with JSON that carries
  * `version_major`. A 200 alone proves nothing: a login page is a 200 too. A 5xx says nothing about
- * the address: the Galaxy, or the proxy in front of it, is down, so that is a `network` error.
+ * the address: the Galaxy, or the proxy in front of it, is down, so that is a `network` error. So is
+ * a 403 that Galaxy did not write (`isBlocked`): a firewall that limits requests answers that way.
  */
 export async function probeGalaxy(
   baseUrl: BaseUrl,
@@ -77,6 +78,15 @@ export async function probeGalaxy(
         "network",
         `${baseUrl} answered HTTP ${res.status}. It may be down or restarting; try again later. No token was sent.` +
           (said ? ` ${said}` : ""),
+      ),
+      res.status,
+    );
+  }
+  if (isBlocked(res.status, body)) {
+    throw markAnswered(
+      new AuthError(
+        "network",
+        `${blockedBy(baseUrl)} Wait a few minutes and try again. If it keeps happening, check the address, or ask the people who run that Galaxy. No token was sent.`,
       ),
       res.status,
     );
@@ -218,18 +228,23 @@ export function createWhoami(
   };
 }
 
+/** A reply's body as JSON, or undefined when it is not. */
+function parsed(bodyText: string | undefined): unknown {
+  try {
+    return JSON.parse(bodyText ?? "");
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * `serverSaid` for the reply to the user lookup, unless it repeats the token that was sent. Checked
  * once decoded and cleaned, which can put a token back together, and before spaces and the cap can
  * break one up.
  */
 function replySaid(bodyText: string | undefined, token: string): string | undefined {
-  let body: { err_msg?: unknown } | null | undefined;
-  try {
-    body = JSON.parse(bodyText ?? "") as typeof body;
-  } catch {
-    return undefined;
-  }
+  const body = parsed(bodyText) as { err_msg?: unknown } | null | undefined;
+  if (body === undefined) return undefined;
   const scrubber = new Scrubber();
   scrubber.add(token);
   // Far past what `serverSaid` shows, so a token that starts there is seen whole.
@@ -274,6 +289,17 @@ function mapFailure(e: unknown, baseUrl: string, token: string): AuthError {
         ),
         status,
       );
+    // A firewall's rate limit, say. Galaxy answers a bad key with 401, or a 403 in its own JSON. But a
+    // proxy can also put its page over Galaxy's refusal, so the token is not called good either.
+    if (isBlocked(status, parsed(err.http?.bodyText)))
+      return markAnswered(
+        new AuthError(
+          "network",
+          `${blockedBy(baseUrl)} The token may still be fine, so keep it. Wait a few minutes and try again. If it keeps happening, ask the people who run that Galaxy: a proxy can also hide Galaxy's own refusal of a token.`,
+          { cause: e },
+        ),
+        status,
+      );
     // galaxy-ops refuses to follow a redirect with a key on the request, so the key went nowhere
     // else. Not a refusal of the token either: the address is wrong, as the probe says of a redirect.
     if (status >= 300 && status < 400)
@@ -290,6 +316,6 @@ function mapFailure(e: unknown, baseUrl: string, token: string): AuthError {
       );
     }
   }
-  // Auth refusals, HTML or non-JSON bodies, anything else that is not a user record.
+  // Galaxy's own refusals, HTML or non-JSON bodies, anything else that is not a user record.
   return new AuthError("not_logged_in", NOT_LOGGED_IN, { cause: e });
 }

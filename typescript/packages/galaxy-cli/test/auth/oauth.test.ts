@@ -104,7 +104,7 @@ describe("discover", () => {
     expect(e.kind).toBe(kind);
     expect(e.message).toContain(status);
     // The status tells a login that is told to retry later from one that is rate limited.
-    expect(answeredStatus(e)).toBe(kind === "network" ? 429 : undefined);
+    expect(answeredStatus(e)).toBe(Number(status));
   });
 
   // A 429 is not a restart: it is worded as whoami words it.

@@ -76,6 +76,20 @@ export function serverSaid(body: unknown): string | undefined {
   return `The server said: ${shown}...`;
 }
 
+/**
+ * Whether a parsed 403 body is missing what Galaxy puts in every error of its API: an `err_msg` or an
+ * `err_code`. Then something in front of Galaxy answered (a firewall, a proxy), and not about the token.
+ */
+export function isBlocked(status: number, body: unknown): boolean {
+  if (status !== 403) return false;
+  const b = body as { err_msg?: unknown; err_code?: unknown } | null | undefined;
+  return typeof b?.err_msg !== "string" && typeof b?.err_code !== "number";
+}
+
+/** What a blocked request (`isBlocked`) is called, before the advice that fits what was asked. */
+export const blockedBy = (target: string): string =>
+  `${target} answered HTTP 403, but not with one of Galaxy's own errors, so a firewall or proxy in front of it probably blocked the request.`;
+
 const answered = new WeakMap<AuthError, number | undefined>();
 
 /**

@@ -3,7 +3,7 @@ import { normalizeBaseUrl } from "../auth/base-url";
 import { proxyHint, describeStorage, formatTimeLeft, hostOf } from "../auth/commands/common";
 import { checkExpiry, describeExpiry, formatExpiry, isExpired } from "../auth/expiry";
 import { isKeychainRefusal, KeyringUnavailableError } from "../auth/keyring-store";
-import { isTlsError, describeNetworkError, serverSaid, wasAnswered } from "../auth/network";
+import { blockedBy, isBlocked, isTlsError, describeNetworkError, serverSaid, wasAnswered } from "../auth/network";
 import { sanitize } from "../auth/sanitize";
 import { AuthError, type BaseUrl, type CredentialStore, type LoginSummary } from "../auth/types";
 import { USER_AGENT } from "../auth/user-agent";
@@ -548,6 +548,9 @@ async function reach(ctx: Ctx, t: Target, multi: boolean): Promise<Reach> {
   if (!res.ok || typeof major !== "string") {
     if (res.status >= 500) {
       return fail(`${t.display} answered HTTP ${res.status}`, "The Galaxy may be down or restarting. Try again in a few minutes.", serverSaid(body));
+    }
+    if (isBlocked(res.status, body)) {
+      return fail(blockedBy(t.display), "Wait a few minutes and try again. If it keeps happening, check the address, or ask the people who run that Galaxy.");
     }
     return fail(
       `${t.display} does not look like a Galaxy API (GET /api/version gave HTTP ${res.status} without a Galaxy version)`,

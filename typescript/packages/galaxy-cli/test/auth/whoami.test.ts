@@ -59,12 +59,52 @@ describe("whoami", () => {
   // A refusal says the token is bad and a 5xx says Galaxy is down. The next two are neither, and are
   // named for what they are: otherwise a person re-creates a good key for nothing.
   it.each([
-    ["a 403", 403, "not_logged_in"],
     ["a 401", 401, "not_logged_in"],
     ["a 503", 503, "network"],
   ] as const)("treats %s as %s", async (_what, status, kind) => {
     galaxy.setUsersCurrentStatus(status);
     expect((await authErrorOf(createWhoami()(base(), "fake-token-xyz"))).kind).toBe(kind);
+  });
+
+  // Galaxy answers a bad key with 401, and puts `err_msg` and `err_code` in its own 403s.
+  it.each([
+    ["err_msg and err_code", { err_msg: "Provided API key is not valid.", err_code: 403002 }],
+    ["err_msg", { err_msg: "No." }],
+    ["err_code", { err_code: 403002 }],
+  ])("treats a 403 with Galaxy's %s as a bad token", async (_what, body) => {
+    galaxy.setUsersCurrentStatus(403, body);
+    const e = await authErrorOf(createWhoami()(base(), "fake-token-xyz"));
+    expect(e.kind).toBe("not_logged_in");
+  });
+
+  // What a firewall sends when it limits requests. The token is as good as it was, but a proxy that
+  // puts its own page over Galaxy's refusal looks just the same, so the message allows for both.
+  it.each([
+    ["an HTML page", "<html><h1>403 Forbidden</h1></html>", "text/html"],
+    ["an empty body", "", "text/plain"],
+    ["somebody else's JSON", '{"message":"Forbidden"}', "application/json"],
+    ["JSON null", "null", "application/json"],
+  ])("does not blame the token for a 403 with %s", async (_what, body, type) => {
+    galaxy.setRoute("GET", "/api/users/current", {
+      status: 403,
+      body,
+      headers: { "content-type": type },
+    });
+    const e = await authErrorOf(createWhoami()(base(), "fake-token-xyz"));
+    expect([e.kind, wasAnswered(e), answeredStatus(e)]).toEqual(["network", true, 403]);
+    expect(e.message).toBe(
+      `${base()} answered HTTP 403, but not with one of Galaxy's own errors, so a firewall or proxy in front of it probably blocked the request. The token may still be fine, so keep it. Wait a few minutes and try again. If it keeps happening, ask the people who run that Galaxy: a proxy can also hide Galaxy's own refusal of a token.`,
+    );
+  });
+
+  it("says the same of a 403 to the version probe, and sends no token", async () => {
+    galaxy.setVersionOverride({ status: 403, body: "<h1>403</h1>", contentType: "text/html" });
+    const e = await authErrorOf(createWhoami()(base(), "fake-token-xyz"));
+    expect([e.kind, answeredStatus(e)]).toEqual(["network", 403]);
+    expect(e.message).toContain("probably blocked the request");
+    expect(e.message).toContain("check the address");
+    expect(e.message).toContain("No token was sent.");
+    expect(galaxy.requestsTo("/api/users/current")).toHaveLength(0);
   });
 
   it("calls a 404 a non-Galaxy address, not a bad token", async () => {

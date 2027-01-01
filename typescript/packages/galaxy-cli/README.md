@@ -68,7 +68,12 @@ gxy auth logout                               # revoke the token and delete it
 On a Galaxy that doesn't offer device login, `gxy auth login --host <url>` says it "does not offer
 device login yet" (exit 76) and prints the `--with-token` command to use instead. A Galaxy whose
 proxy answers 5xx for the metadata path only (usegalaxy.eu today) exits 69, with the same
-`--with-token` line; one that is down altogether exits 69 too, and says so instead. If you already
+`--with-token` line; one that is down altogether exits 69 too, and says so instead. So does a 403 that
+Galaxy itself did not send, which usually means that a firewall or proxy in front of it blocked the
+request (it may limit how many you can send): `auth login` keeps nothing and exits 69, and `auth status`
+says `error`, not `invalid`. The stored token may be fine, so wait and try again before you replace it. If
+it goes on, ask the people who run that Galaxy, since a proxy can also hide Galaxy's own refusal of a
+token. A 403 for the metadata path only exits 76, with the `--with-token` line. If you already
 have a key, pipe it in the same way:
 `printf %s "$KEY" | gxy auth login --host <url> --with-token`.
 At a terminal, `--with-token` asks for the key without echoing it. If stdin is a terminal but stderr
