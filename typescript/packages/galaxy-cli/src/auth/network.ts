@@ -39,9 +39,14 @@ export function isTlsError(err: Error): boolean {
  * environment, so `fail` in commands/common.ts adds it. The advice never includes turning
  * certificate checking off: a login that skipped verification would hand its token to whoever
  * answered.
+ *
+ * `limitMs` is the time the request was given. With it, running out of that time is said in the words
+ * the device flow uses, and not in the runtime's ("The operation was aborted due to timeout").
  */
-export function describeNetworkError(err: Error, target: string): string {
+export function describeNetworkError(err: Error, target: string, limitMs?: number): string {
   const cause = rootCause(err);
+  if (limitMs !== undefined && cause.name === "TimeoutError")
+    return `${target} did not answer within ${limitMs / 1000} s. Check the connection and try again.`;
   const detail = sanitize(cause.message || err.message);
   if (isTlsError(err)) {
     return (
@@ -75,6 +80,20 @@ export function serverSaid(body: unknown): string | undefined {
   const shown = text.slice(0, SERVER_MESSAGE_MAX).replace(/[\ud800-\udbff]$/, "");
   return `The server said: ${shown}...`;
 }
+
+/**
+ * Whether a parsed 403 body is missing what Galaxy puts in every error of its API: an `err_msg` or an
+ * `err_code`. Then something in front of Galaxy answered (a firewall, a proxy), and not about the token.
+ */
+export function isBlocked(status: number, body: unknown): boolean {
+  if (status !== 403) return false;
+  const b = body as { err_msg?: unknown; err_code?: unknown } | null | undefined;
+  return typeof b?.err_msg !== "string" && typeof b?.err_code !== "number";
+}
+
+/** What a blocked request (`isBlocked`) is called, before the advice that fits what was asked. */
+export const blockedBy = (target: string): string =>
+  `${target} answered HTTP 403, but not with one of Galaxy's own errors, so a firewall or proxy in front of it probably blocked the request.`;
 
 const answered = new WeakMap<AuthError, number | undefined>();
 

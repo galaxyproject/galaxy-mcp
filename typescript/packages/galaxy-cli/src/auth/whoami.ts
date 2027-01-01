@@ -1,9 +1,10 @@
 import { createGalaxyContext, getUser } from "@galaxyproject/galaxy-ops";
 import { untilAborted } from "./abort";
 import { Scrubber } from "./debug";
-import { describeNetworkError, markAnswered, serverSaid } from "./network";
+import { blockedBy, describeNetworkError, isBlocked, markAnswered, serverSaid } from "./network";
 import { sanitize } from "./sanitize";
 import { withSlowNotice } from "./slow-request";
+import { isPlainToken } from "./token-shape";
 import { AuthError, type BaseUrl, type RequestHooks, type WhoAmI } from "./types";
 import { USER_AGENT } from "./user-agent";
 
@@ -20,7 +21,8 @@ export const REQUEST_TIMEOUT_MS = 15_000;
  *
  * `/api/version` is the question because Galaxy answers it to anyone, with JSON that carries
  * `version_major`. A 200 alone proves nothing: a login page is a 200 too. A 5xx says nothing about
- * the address: the Galaxy, or the proxy in front of it, is down, so that is a `network` error.
+ * the address: the Galaxy, or the proxy in front of it, is down, so that is a `network` error. So is
+ * a 403 that Galaxy did not write (`isBlocked`): a firewall that limits requests answers that way.
  */
 export async function probeGalaxy(
   baseUrl: BaseUrl,
@@ -42,7 +44,7 @@ export async function probeGalaxy(
     if (signal?.aborted) throw signal.reason ?? e;
     throw new AuthError(
       "network",
-      describeNetworkError(e instanceof Error ? e : new Error(String(e)), baseUrl),
+      describeNetworkError(e instanceof Error ? e : new Error(String(e)), baseUrl, timeoutMs),
       { cause: e },
     );
   }
@@ -57,7 +59,18 @@ export async function probeGalaxy(
   let body: { version_major?: unknown } | null | undefined;
   try {
     body = (await res.json()) as typeof body;
-  } catch {
+  } catch (e) {
+    if (signal?.aborted) throw signal.reason ?? e;
+    // `SyntaxError` is a whole body that is not JSON. Anything else is a body that never finished
+    // arriving (a reset, or the timeout), which says nothing about the address. Nor can it be said who
+    // sent a 403 without it.
+    if ((res.ok || res.status === 403) && !(e instanceof SyntaxError)) {
+      throw new AuthError(
+        "network",
+        describeNetworkError(e instanceof Error ? e : new Error(String(e)), baseUrl, timeoutMs),
+        { cause: e },
+      );
+    }
     body = undefined;
   }
   if (res.status >= 500) {
@@ -67,6 +80,15 @@ export async function probeGalaxy(
         "network",
         `${baseUrl} answered HTTP ${res.status}. It may be down or restarting; try again later. No token was sent.` +
           (said ? ` ${said}` : ""),
+      ),
+      res.status,
+    );
+  }
+  if (isBlocked(res.status, body)) {
+    throw markAnswered(
+      new AuthError(
+        "network",
+        `${blockedBy(baseUrl)} Wait a few minutes and try again. If it keeps happening, check the address, or ask the people who run that Galaxy. No token was sent.`,
       ),
       res.status,
     );
@@ -170,9 +192,16 @@ export function createWhoami(
     }
     signal?.throwIfAborted();
 
+    // As `fetch` trims a header's value: a key read from a file often ends in a line break, and
+    // operations work with one.
+    const sent = token.replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, "");
+    // No header can carry it, and the error for trying quotes it in full. `login` refuses such a key,
+    // but one from GALAXY_API_KEY or a hand-edited `hosts.yml` gets this far.
+    if (!isPlainToken(sent)) throw new AuthError("not_logged_in", NOT_LOGGED_IN);
+
     const ctx = createGalaxyContext({
       baseUrl,
-      apiKey: token,
+      apiKey: sent,
       fetchImpl: (input, init) => {
         // galaxy-ops knows nothing of our signal, timeout or User-Agent, so all three go on here.
         const timeout = AbortSignal.timeout(timeoutMs);
@@ -189,7 +218,7 @@ export function createWhoami(
       user = await getUser({}, ctx);
     } catch (e) {
       if (signal?.aborted) throw signal.reason ?? e;
-      throw mapFailure(e, baseUrl, token);
+      throw mapFailure(e, baseUrl, sent, timeoutMs);
     }
     const u = user as { id?: unknown; username?: unknown; email?: unknown; is_admin?: unknown };
     const name =
@@ -208,18 +237,23 @@ export function createWhoami(
   };
 }
 
+/** A reply's body as JSON, or undefined when it is not. */
+function parsed(bodyText: string | undefined): unknown {
+  try {
+    return JSON.parse(bodyText ?? "");
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * `serverSaid` for the reply to the user lookup, unless it repeats the token that was sent. Checked
  * once decoded and cleaned, which can put a token back together, and before spaces and the cap can
  * break one up.
  */
 function replySaid(bodyText: string | undefined, token: string): string | undefined {
-  let body: { err_msg?: unknown } | null | undefined;
-  try {
-    body = JSON.parse(bodyText ?? "") as typeof body;
-  } catch {
-    return undefined;
-  }
+  const body = parsed(bodyText) as { err_msg?: unknown } | null | undefined;
+  if (body === undefined) return undefined;
   const scrubber = new Scrubber();
   scrubber.add(token);
   // Far past what `serverSaid` shows, so a token that starts there is seen whole.
@@ -227,16 +261,22 @@ function replySaid(bodyText: string | undefined, token: string): string | undefi
   return scrubber.mask(text) === text ? serverSaid(body) : undefined;
 }
 
-function mapFailure(e: unknown, baseUrl: string, token: string): AuthError {
+function mapFailure(e: unknown, baseUrl: string, token: string, timeoutMs: number): AuthError {
   const err = e as {
     kind?: string;
     status?: number;
     http?: { status: number | null; bodyText?: string };
   };
   const status = err.status ?? err.http?.status;
-  if ((err.kind === "connection" && status === undefined) || status === null) {
+  // galaxy-ops gives a `kind` to a request that failed and to an HTTP error, but reads a reply's body
+  // outside both, so a body that is cut off or stalls comes through as it was thrown. The token was
+  // not refused. A `SyntaxError` is a whole body that is not JSON, which is not a user record.
+  const bodyLost = err.kind === undefined && !(e instanceof SyntaxError);
+  if (((err.kind === "connection" || bodyLost) && status === undefined) || status === null) {
     // Names NODE_EXTRA_CA_CERTS / NODE_USE_ENV_PROXY, as the OAuth calls do.
-    return new AuthError("network", describeNetworkError(e as Error, baseUrl), { cause: e });
+    return new AuthError("network", describeNetworkError(e as Error, baseUrl, timeoutMs), {
+      cause: e,
+    });
   }
   if (typeof status === "number") {
     // The server answered, so these are `network` (retry later) without being a transport failure:
@@ -260,6 +300,17 @@ function mapFailure(e: unknown, baseUrl: string, token: string): AuthError {
         ),
         status,
       );
+    // A firewall's rate limit, say. Galaxy answers a bad key with 401, or a 403 in its own JSON. But a
+    // proxy can also put its page over Galaxy's refusal, so the token is not called good either.
+    if (isBlocked(status, parsed(err.http?.bodyText)))
+      return markAnswered(
+        new AuthError(
+          "network",
+          `${blockedBy(baseUrl)} The token may still be fine, so keep it. Wait a few minutes and try again. If it keeps happening, ask the people who run that Galaxy: a proxy can also hide Galaxy's own refusal of a token.`,
+          { cause: e },
+        ),
+        status,
+      );
     // galaxy-ops refuses to follow a redirect with a key on the request, so the key went nowhere
     // else. Not a refusal of the token either: the address is wrong, as the probe says of a redirect.
     if (status >= 300 && status < 400)
@@ -276,6 +327,6 @@ function mapFailure(e: unknown, baseUrl: string, token: string): AuthError {
       );
     }
   }
-  // Auth refusals, HTML or non-JSON bodies, anything else that is not a user record.
+  // Galaxy's own refusals, HTML or non-JSON bodies, anything else that is not a user record.
   return new AuthError("not_logged_in", NOT_LOGGED_IN, { cause: e });
 }

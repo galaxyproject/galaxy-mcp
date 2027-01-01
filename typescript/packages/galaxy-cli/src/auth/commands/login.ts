@@ -19,7 +19,7 @@ import { fail, hostOf, sanitize, wantsJson } from "./common";
 import { untilAborted, withDeadline } from "../abort";
 import { formatExpiry } from "../expiry";
 import { show } from "../file-store";
-import { answeredStatus, markAnswered, wasAnswered } from "../network";
+import { answeredStatus, blockedBy, markAnswered } from "../network";
 import { configDir, fileAccessPhrase } from "../paths";
 import { NoLoginHostError } from "../host";
 import { colourEnabled, paintMarks } from "../marks";
@@ -366,17 +366,21 @@ async function loginWithToken(ctx: LoginContext): Promise<number> {
 }
 
 /**
- * After a 5xx for the metadata: throw if all of Galaxy is down and not only that path. A pasted key
- * would not work either, so the person is told that, with what the server says about it, and not to
- * paste one. Anything else the check finds leaves the metadata failure to be reported.
+ * After a 5xx or a 403 for the metadata: throw if all of Galaxy is down, or blocked, and not only that
+ * path. A pasted key would not work either, so the person is told that, with what the server says about
+ * it, and not to paste one. Anything else the check finds leaves the metadata failure to be reported.
  */
 async function refuseIfDown({ deps, signal, baseUrl, hooks }: LoginContext): Promise<void> {
   try {
     await untilAborted(deps.probe(baseUrl, signal, hooks), signal);
   } catch (e) {
-    if (signal.aborted || (e instanceof AuthError && (answeredStatus(e) ?? 0) >= 500)) throw e;
+    if (signal.aborted || (e instanceof AuthError && isDownOrBlocked(answeredStatus(e)))) throw e;
   }
 }
+
+/** A status that whatever stands in front of Galaxy may give for one path, or for all of them. */
+const isDownOrBlocked = (status: number | undefined): boolean =>
+  status !== undefined && (status >= 500 || status === 403);
 
 /** The device flow (RFC 8628). */
 async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
@@ -399,17 +403,13 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
     // stays 69, but a person who cannot get past it can still paste a key, as for `unsupported`.
     // Only when the server answered with a 5xx: after a DNS failure or a refused connection
     // `--with-token` would fail the same way, and a 429 is rate limiting, not a missing feature.
-    // `markAnswered` carries over, so no proxy hint is added.
-    if (
-      e instanceof AuthError &&
-      e.kind === "network" &&
-      wasAnswered(e) &&
-      (answeredStatus(e) ?? 0) >= 500
-    ) {
+    // `markAnswered` carries over, so no proxy hint is added. A 403 is the same: a firewall that
+    // blocks everything, or a proxy that refuses only this path, as one that hides dot files does.
+    if (e instanceof AuthError && isDownOrBlocked(answeredStatus(e))) {
       await refuseIfDown(ctx);
       throw markAnswered(
         new AuthError(
-          "network",
+          e.kind,
           `${e.message}\nIf it doesn't offer device login yet, paste an API key instead: ${keyHint}`,
           { cause: e },
         ),
@@ -559,6 +559,17 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
         "not_logged_in",
         `${baseUrl} did not accept the login token it just issued. This is a problem on the server's side; you can log in with an API key instead: ${keyHint}`,
         { cause: e },
+      );
+    // The message for a blocked request says to keep the token, which fits a stored or pasted one. This
+    // one has just been revoked.
+    if (e instanceof AuthError && answeredStatus(e) === 403)
+      throw markAnswered(
+        new AuthError(
+          e.kind,
+          `${blockedBy(baseUrl)} Wait a few minutes and log in again. If it keeps happening, ask the people who run that Galaxy.`,
+          { cause: e },
+        ),
+        403,
       );
     throw e;
   }

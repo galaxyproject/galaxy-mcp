@@ -266,6 +266,19 @@ describe("login (device flow)", () => {
       expect(h.server.revoked).toEqual([FAKE_TOKEN]);
     });
 
+    // whoami's words for a blocked request say to keep the token, which has just been revoked here.
+    it("does not say to keep the token when a firewall blocks the check of it", async () => {
+      const h = harness();
+      h.knobs.whoami = markAnswered(new AuthError("network", "Blocked, so keep it."), 403);
+      expect(await loginCommand({ host: HOST_ARG }, h.deps)).toBe(69);
+      expect(h.server.revoked).toEqual([FAKE_TOKEN]);
+      expect(h.cap.err).toContain("could not be kept, so it was revoked");
+      expect(h.cap.err).toContain(
+        "probably blocked the request. Wait a few minutes and log in again.",
+      );
+      expect(h.cap.err).not.toContain("keep it");
+    });
+
     // 77 is EX_NOPERM and 69 EX_UNAVAILABLE (exit.ts): being refused and not being able to ask stay
     // different codes.
     it.each([
@@ -781,6 +794,30 @@ describe("login when discovery fails with a network error", () => {
       expect(await loginCommand({ host: HOST_ARG, signal: ac.signal }, h.deps)).toBe(130);
       expect(h.cap.err).toContain("Cancelled.");
       expect(h.cap.err).not.toContain("metadata: 503.");
+    });
+  });
+
+  // A firewall that blocks everything, or a proxy that refuses only the metadata (a rule that hides dot
+  // files does): in the first case a pasted key would be blocked too, in the second it is the way in.
+  describe("when the metadata answers 403", () => {
+    const run = async (probeError?: AuthError) => {
+      const h = harness();
+      h.knobs.discoverError = markAnswered(new AuthError("protocol", "metadata: 403."), 403);
+      h.knobs.probeError = probeError;
+      return { code: await loginCommand({ host: HOST_ARG }, h.deps), err: h.cap.err };
+    };
+
+    it("says the request was blocked, and nothing of a key, when the probe is blocked too", async () => {
+      const { code, err } = await run(markAnswered(new AuthError("network", "Blocked."), 403));
+      expect(code).toBe(69);
+      expect(err).toBe(`Logging in to ${HOST}…\n✗ Blocked.\n`);
+    });
+
+    it("adds the paste-a-key line when only the metadata is refused", async () => {
+      const { code, err } = await run();
+      expect(code).toBe(76);
+      expect(err).toContain("✗ metadata: 403.");
+      expect(err).toContain(`paste an API key instead: ${hint}`);
     });
   });
 

@@ -13,6 +13,17 @@ the marks and the first line of each entry start at the left edge. A command in 
 login --host …`, `chmod 600 …`) is never broken, so it can still be copied whole. Output to a pipe or a
 file, and `--json`, are unchanged.
 
+### `gxy auth logout` with nothing stored succeeds, and a login that times out says so plainly
+
+`gxy auth logout` without `--host`, when nothing is stored, says "Not logged in to any Galaxy; nothing
+to remove." and exits 0, as it already did with `--host`. Before, it exited 64 and asked for a host.
+With `--format json` its `base_url` is `null`. If the only stored login was written by a newer gxy, it
+says so and exits 65.
+
+`gxy auth login`, when a Galaxy accepts the connection but never answers, ends with "... did not answer
+within 15 s. Check the connection and try again." instead of "Could not reach ...: The operation was
+aborted due to timeout."
+
 ### `gxy doctor` colours its marks
 
 On a terminal, the `✓`, `!` and `✗` that open `gxy doctor`'s lines are green, yellow and red, as they
@@ -33,6 +44,24 @@ characters are removed. On an error the body still goes to stdout, with one line
 Galaxy's `err_msg`, and the exit code is the one an operation has for the same status. `GXY_DEBUG`
 traces the request. The skill file has a section on it, and its exit-code table now says not to
 retry a write that got a 5xx or no answer, since it may have gone through.
+
+### `gxy auth`: a request that a firewall blocked is no longer called a bad token
+
+A 403 counts as a bad token only when Galaxy sent it, which its JSON error (`err_msg`, `err_code`) shows.
+Any other 403, such as a firewall's page when it limits requests, now says that something in front of
+Galaxy probably blocked the request and that the token may still be fine: `gxy auth status` gives `error`,
+not `invalid`, and `gxy auth login` exits 69, not 77 (or 76, when the version check was blocked). It also
+says to ask the people who run the Galaxy if it goes on, because a proxy can put its own page over Galaxy's
+refusal of a token. `gxy doctor` says the same when its check of the Galaxy is blocked.
+
+### `gxy auth`: a dropped connection is no longer called a bad token
+
+When a Galaxy began to answer and the connection then dropped or stalled, `gxy auth status` reported the
+login as `invalid` and `gxy auth login` said Galaxy did not accept the token (77), or that the address was
+not a Galaxy (76). Both now say the Galaxy could not be reached: `status` gives `error`, and `login` exits
+69, so a script can try again. So does `gxy doctor`. A device login keeps waiting for approval through such
+a drop, as it does when a request fails outright, and still takes its new token back if it could not be
+checked.
 
 ### `gxy auth`: an unlock dialog you dismiss is not raised again
 

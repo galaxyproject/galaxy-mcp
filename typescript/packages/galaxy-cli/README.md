@@ -68,7 +68,12 @@ gxy auth logout                               # revoke the token and delete it
 On a Galaxy that doesn't offer device login, `gxy auth login --host <url>` says it "does not offer
 device login yet" (exit 76) and prints the `--with-token` command to use instead. A Galaxy whose
 proxy answers 5xx for the metadata path only (usegalaxy.eu today) exits 69, with the same
-`--with-token` line; one that is down altogether exits 69 too, and says so instead. If you already
+`--with-token` line; one that is down altogether exits 69 too, and says so instead. So does a 403 that
+Galaxy itself did not send, which usually means that a firewall or proxy in front of it blocked the
+request (it may limit how many you can send): `auth login` keeps nothing and exits 69, and `auth status`
+says `error`, not `invalid`. The stored token may be fine, so wait and try again before you replace it. If
+it goes on, ask the people who run that Galaxy, since a proxy can also hide Galaxy's own refusal of a
+token. A 403 for the metadata path only exits 76, with the `--with-token` line. If you already
 have a key, pipe it in the same way:
 `printf %s "$KEY" | gxy auth login --host <url> --with-token`.
 At a terminal, `--with-token` asks for the key without echoing it. If stdin is a terminal but stderr
@@ -324,7 +329,7 @@ a failure is still the `✗` line on stderr with the same exit code, with nothin
 | `env` | `{"GALAXY_URL":…,"GALAXY_API_KEY":…}` instead of shell syntax (`--shell` is then unused) |
 | `headers` | no change: it is always JSON |
 | `login` | on success, `{"base_url":…,"username":…,"is_admin":…,"storage":"keyring"\|"file","method":"device"\|"pasted","scopes":[…],"expires_at":…}`. Never the token |
-| `logout` | `{"base_url":…,"revoked":true\|false\|null,"removed":["keyring","file"],"warnings":[…]}`; `revoked` is true when the server revoked the token, false when it should have been and was not (the server was unreachable, offers no revocation, or the stored token could not be read), and null when there was nothing to revoke (a pasted key, which is never revoked, or a device token that had already expired); `removed` lists what was actually removed, which on a failed delete (exit 1) can be only `["file"]` (the keyring would not confirm the secret is gone), only `["keyring"]`, or `[]` |
+| `logout` | `{"base_url":…,"revoked":true\|false\|null,"removed":["keyring","file"],"warnings":[…]}`; `revoked` is true when the server revoked the token, false when it should have been and was not (the server was unreachable, offers no revocation, or the stored token could not be read), and null when there was nothing to revoke (a pasted key, which is never revoked, or a device token that had already expired); `base_url` is null when nothing was stored and no `--host` given; `removed` lists what was actually removed, which on a failed delete (exit 1) can be only `["file"]` (the keyring would not confirm the secret is gone), only `["keyring"]`, or `[]` |
 
 `table` and `text` are today's human output.
 

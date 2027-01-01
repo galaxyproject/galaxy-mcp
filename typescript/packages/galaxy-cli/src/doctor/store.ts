@@ -25,6 +25,7 @@ export function readOnceStore(
       }
       return one;
     },
+    skipped: () => withDeadline(store.skipped(), limits.storeMs, signal),
     put: () => Promise.reject(new Error("doctor does not write to the credential store")),
     delete: () => Promise.reject(new Error("doctor does not write to the credential store")),
     preflight: () => Promise.reject(new Error("doctor does not write to the credential store")),

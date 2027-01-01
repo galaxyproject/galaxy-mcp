@@ -160,7 +160,13 @@ function releaseCapture(capture: TokenCapture): void {
   held?.body?.cancel().catch(() => undefined);
 }
 
-/** `base`, keeping a clone of each 2xx answer to a POST to the token endpoint in `capture`. */
+/**
+ * `base`, keeping a clone of each 2xx answer to a POST to the token endpoint in `capture`.
+ *
+ * A 4xx is read whole here. That is how a server says "still waiting" (RFC 8628 §3.5), and when its
+ * body stops part-way the library drops the reason and calls the answer malformed, which would end
+ * the login. Read here, it fails as a request that got no answer does, and the poll is retried.
+ */
 function capturingTokenResponses(
   base: typeof fetch,
   tokenEndpoint: string,
@@ -181,6 +187,10 @@ function capturingTokenResponses(
       } catch {
         /* a body that cannot be cloned cannot be read later either: nothing to revoke from */
       }
+    }
+    if (response.status >= 400 && response.status < 500) {
+      const { status, statusText, headers } = response;
+      return new Response(await response.arrayBuffer(), { status, statusText, headers });
     }
     return response;
   };
@@ -277,6 +287,19 @@ function isRequestTimeout(err: unknown): boolean {
 }
 
 /**
+ * Whether the connection dropped part-way through the body of an answer. openid-client gives that the
+ * same code as a body that is not JSON; only the cause tells them apart.
+ */
+function isCutOff(err: unknown): boolean {
+  return (
+    err instanceof client.ClientError &&
+    err.code === "OAUTH_PARSE_ERROR" &&
+    err.cause instanceof Error &&
+    !(rootCause(err) instanceof SyntaxError)
+  );
+}
+
+/**
  * An error's message, safe to print and to keep. V8's `JSON.parse` errors quote the first bytes of
  * the input (`Unexpected token 'd', "device_cod"... is not valid JSON`), and when a response body
  * that is not JSON starts with a device code or a token, so would the message. Those are replaced
@@ -313,7 +336,7 @@ function causeOf(err: unknown, depth = 0): { cause?: Error } {
 }
 
 /**
- * Transient failures worth another poll: no answer, a timeout, a 5xx or a 429. Never TLS
+ * Transient failures worth another poll: no answer or half of one, a timeout, a 5xx or a 429. Never TLS
  * trouble, which would only fail the same way until the code ran out.
  *
  * Returns the least the server wants us to wait in milliseconds (`Retry-After`, or 0), or
@@ -337,7 +360,7 @@ function transientDelayMs(err: unknown): number | undefined {
     // `isRequestTimeout`); the library wraps it, so it never arrives as a bare `TimeoutError`. RFC
     // 8628 §3.5: after a connection timeout the client MUST reduce its polling frequency, and
     // doubling the interval is RECOMMENDED; the backoff below already does that.
-    if (isRequestTimeout(err)) return 0;
+    if (isRequestTimeout(err) || isCutOff(err)) return 0;
     const response = err.cause instanceof Response ? err.cause : undefined;
     return retryableStatus(response) ? retryAfter(response) : undefined;
   }
@@ -969,10 +992,14 @@ function mapDiscoveryResponse(err: client.ClientError, baseUrl: string, detail: 
       causeOf(err),
     );
   }
-  return new AuthError(
-    "protocol",
-    `${baseUrl} answered ${status} when asked for its OAuth metadata.`,
-    causeOf(err),
+  // Marked, so that `login` can tell a 403 for everything (a firewall) from one for this path.
+  return markAnswered(
+    new AuthError(
+      "protocol",
+      `${baseUrl} answered ${status} when asked for its OAuth metadata.`,
+      causeOf(err),
+    ),
+    status,
   );
 }
 
@@ -1021,6 +1048,9 @@ function mapError(
         `${baseUrl} did not answer within ${requestTimeoutMs / 1000} s. Check the connection and try again.`,
         cause,
       );
+    }
+    if (isCutOff(err)) {
+      return new AuthError("network", describeNetworkError(err, baseUrl), cause);
     }
     switch (err.code) {
       case "OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED":

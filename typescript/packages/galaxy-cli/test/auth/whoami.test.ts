@@ -3,7 +3,10 @@
  * a user, how it tells a bad token from a bad address or a Galaxy that is down, and that nothing
  * reaches the key before the address is shown to be a Galaxy.
  */
-import { beforeEach, describe, expect, it } from "vitest";
+import { createServer, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { inspect } from "node:util";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createWhoami, probeGalaxy } from "../../src/auth/whoami";
 import { discover } from "../../src/auth/oauth";
 import { answeredStatus, wasAnswered } from "../../src/auth/network";
@@ -57,12 +60,70 @@ describe("whoami", () => {
   // A refusal says the token is bad and a 5xx says Galaxy is down. The next two are neither, and are
   // named for what they are: otherwise a person re-creates a good key for nothing.
   it.each([
-    ["a 403", 403, "not_logged_in"],
     ["a 401", 401, "not_logged_in"],
     ["a 503", 503, "network"],
   ] as const)("treats %s as %s", async (_what, status, kind) => {
     galaxy.setUsersCurrentStatus(status);
     expect((await authErrorOf(createWhoami()(base(), "fake-token-xyz"))).kind).toBe(kind);
+  });
+
+  // Galaxy answers a bad key with 401, and puts `err_msg` and `err_code` in its own 403s.
+  it.each([
+    ["err_msg and err_code", { err_msg: "Provided API key is not valid.", err_code: 403002 }],
+    ["err_msg", { err_msg: "No." }],
+    ["err_code", { err_code: 403002 }],
+  ])("treats a 403 with Galaxy's %s as a bad token", async (_what, body) => {
+    galaxy.setUsersCurrentStatus(403, body);
+    const e = await authErrorOf(createWhoami()(base(), "fake-token-xyz"));
+    expect(e.kind).toBe("not_logged_in");
+  });
+
+  // GALAXY_API_KEY set from a file, say. Operations accept such a key, so this must too.
+  it.each(["\n", "\r\n", " \t"])("accepts a good key followed by %j", async (end) => {
+    const who = await createWhoami()(base(), `${galaxy.issueToken()}${end}`);
+    expect(who.username).toBe("fake-user");
+  });
+
+  // The error for putting such a key in a header quotes it in full. It comes from GALAXY_API_KEY or a
+  // `hosts.yml` edited by hand, as `login` refuses it.
+  it.each([
+    ["a line break", "first-SECRET\nsecond-SECRET"],
+    ["curly quotes", "\u201cSECRET\u201d"],
+  ])("calls a key with %s a bad token, without showing or sending it", async (_what, token) => {
+    const e = await authErrorOf(createWhoami()(base(), token));
+    expect(e.kind).toBe("not_logged_in");
+    expect(inspect(e, { depth: 9 })).not.toContain("SECRET");
+    expect(galaxy.requestsTo("/api/users/current")).toHaveLength(0);
+  });
+
+  // What a firewall sends when it limits requests. The token is as good as it was, but a proxy that
+  // puts its own page over Galaxy's refusal looks just the same, so the message allows for both.
+  it.each([
+    ["an HTML page", "<html><h1>403 Forbidden</h1></html>", "text/html"],
+    ["an empty body", "", "text/plain"],
+    ["somebody else's JSON", '{"message":"Forbidden"}', "application/json"],
+    ["JSON null", "null", "application/json"],
+  ])("does not blame the token for a 403 with %s", async (_what, body, type) => {
+    galaxy.setRoute("GET", "/api/users/current", {
+      status: 403,
+      body,
+      headers: { "content-type": type },
+    });
+    const e = await authErrorOf(createWhoami()(base(), "fake-token-xyz"));
+    expect([e.kind, wasAnswered(e), answeredStatus(e)]).toEqual(["network", true, 403]);
+    expect(e.message).toBe(
+      `${base()} answered HTTP 403, but not with one of Galaxy's own errors, so a firewall or proxy in front of it probably blocked the request. The token may still be fine, so keep it. Wait a few minutes and try again. If it keeps happening, ask the people who run that Galaxy: a proxy can also hide Galaxy's own refusal of a token.`,
+    );
+  });
+
+  it("says the same of a 403 to the version probe, and sends no token", async () => {
+    galaxy.setVersionOverride({ status: 403, body: "<h1>403</h1>", contentType: "text/html" });
+    const e = await authErrorOf(createWhoami()(base(), "fake-token-xyz"));
+    expect([e.kind, answeredStatus(e)]).toEqual(["network", 403]);
+    expect(e.message).toContain("probably blocked the request");
+    expect(e.message).toContain("check the address");
+    expect(e.message).toContain("No token was sent.");
+    expect(galaxy.requestsTo("/api/users/current")).toHaveLength(0);
   });
 
   it("calls a 404 a non-Galaxy address, not a bad token", async () => {
@@ -140,7 +201,9 @@ describe("a request that is never answered", () => {
     const { fetchImpl, lookups } = stallingAfterProbe();
     const e = await authErrorOf(createWhoami(fetchImpl, 50)(base(), "fake-token-xyz"));
     expect(e.kind).toBe("network");
-    expect(e.message).toMatch(/Could not reach/);
+    expect(e.message).toBe(
+      `${base()} did not answer within 0.05 s. Check the connection and try again.`,
+    );
     expect(lookups).toHaveLength(1);
   });
 
@@ -153,6 +216,71 @@ describe("a request that is never answered", () => {
       })) as typeof fetch;
     const e = await authErrorOf(createWhoami(hang, 50)(base(), "fake-token-xyz"));
     expect(e.kind).toBe("network");
+    expect(e.message).toContain("did not answer within 0.05 s");
+  });
+});
+
+// The headers of a 200 arrive and then the connection drops or stalls, as on bad wifi. Nobody refused
+// the token and the address is right, so it is a failed request like any other, not "log in again".
+describe("an answer that stops part-way through its body", () => {
+  /** Serve `/api/version` and the user lookup; the one named `broken` sends half a body, then `end`. */
+  async function serve(broken: "probe" | "lookup", end: (res: ServerResponse) => void) {
+    const server = createServer((req, res) => {
+      const probe = req.url?.endsWith("/api/version") === true;
+      const body = probe ? '{"version_major":"26.1"}' : '{"id":"1","username":"fake-user"}';
+      res.writeHead(200, { "content-type": "application/json", "content-length": body.length });
+      if (probe !== (broken === "probe")) {
+        res.end(body);
+        return;
+      }
+      res.write(body.slice(0, 8));
+      end(res);
+    });
+    await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+    servers.push(server);
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}` as BaseUrl;
+  }
+  const servers: Server[] = [];
+  afterEach(() => {
+    for (const s of servers.splice(0)) {
+      s.closeAllConnections();
+      s.close();
+    }
+  });
+  const drops = (res: ServerResponse) => setTimeout(() => res.destroy(), 20);
+  const stalls = () => {};
+
+  it.each([
+    ["the user lookup is cut off", "lookup", drops, "Could not reach"],
+    ["the user lookup stalls", "lookup", stalls, "did not answer within 0.3 s"],
+    ["the version probe is cut off", "probe", drops, "Could not reach"],
+    ["the version probe stalls", "probe", stalls, "did not answer within 0.3 s"],
+  ] as const)("is a network error when %s", async (_what, broken, end, says) => {
+    const url = await serve(broken, end);
+    const e = await authErrorOf(createWhoami(fetch, 300)(url, "fake-token-xyz"));
+    expect([e.kind, wasAnswered(e)]).toEqual(["network", false]);
+    expect(e.message).toContain(url);
+    expect(e.message).toContain(says);
+    expect(e.message).not.toMatch(/did not accept|does not look like/);
+  });
+
+  // Who sent a 403 is told from its body, so without one it can't be blamed on a firewall either.
+  it("is a network error, not a blocked request, when a 403 to the probe is cut off", async () => {
+    galaxy.setRoute("GET", "/api/version", {
+      status: 403,
+      body: '{"err_msg":"No.","err_code":403002}',
+      truncate: true,
+    });
+    const e = await authErrorOf(createWhoami()(base(), "fake-token-xyz"));
+    expect([e.kind, wasAnswered(e)]).toEqual(["network", false]);
+    expect(e.message).toMatch(/^Could not reach/);
+  });
+
+  it("is still not a user record when the whole body arrives and is not JSON", async () => {
+    galaxy.setRoute("GET", "/api/users/current", { status: 200, body: "<html>Log in</html>" });
+    expect((await authErrorOf(createWhoami()(base(), "fake-token-xyz"))).kind).toBe(
+      "not_logged_in",
+    );
   });
 });
 
