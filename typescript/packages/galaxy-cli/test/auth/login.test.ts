@@ -1455,13 +1455,14 @@ describe("logging in again over an earlier login", () => {
     over: Partial<StoredLogin> = {},
     setUp: (h: Harness) => void = () => {},
     withToken = false,
+    signal?: AbortSignal,
   ) => {
     const h = harness({
       stored: [fakeLogin({ token: OLD_TOKEN, ...over })],
       ...(withToken ? { stdinText: "fake-pasted-key\n" } : {}),
     });
     setUp(h);
-    const code = await loginCommand({ host: HOST_ARG, withToken }, h.deps);
+    const code = await loginCommand({ host: HOST_ARG, withToken, signal }, h.deps);
     expect(h.cap.err + h.cap.out).not.toContain(OLD_TOKEN);
     return { h, code };
   };
@@ -1492,32 +1493,60 @@ describe("logging in again over an earlier login", () => {
       "the revocation fails",
       (h: Harness) => (h.server.revokeError = new Error("server said no.")),
       "server said no",
+      "may stay",
     ],
     [
       "the server cannot revoke",
       (h: Harness) => (h.server.supportsRevocation = false),
       `${HOST} does not offer token revocation`,
+      "stays",
     ],
     [
       "the earlier token cannot be read",
       (h: Harness) => (h.store.replacedUnreadable = true),
       "it could not be read",
+      "stays",
     ],
-  ])("still logs in, and says the token stays valid, when %s", async (_what, setUp, why) => {
+  ])("still logs in, and says the token stays valid, when %s", async (_what, setUp, why, stays) => {
     const { h, code } = await again({}, setUp);
     expect(code).toBe(0);
     expect(h.store.logins.get(HOST)?.token).toBe(FAKE_TOKEN);
     expect(h.cap.err).toContain(
-      `! Could not revoke the token of your earlier login (${why}). It stays valid until it expires (2026-11-06 18:42 UTC).`,
+      `! Could not revoke the token of your earlier login (${why}). It ${stays} valid until it expires (2026-11-06 18:42 UTC).`,
     );
   });
 
   it("does not wait for a server that never answers once Ctrl-C is pressed", async () => {
     const ac = new AbortController();
     const h = harness({ stored: [fakeLogin({ token: OLD_TOKEN })] });
-    h.server.revoke = () => (ac.abort(), never());
-    expect(await loginCommand({ host: HOST_ARG, signal: ac.signal }, h.deps)).toBe(0);
-    expect(h.cap.err).toContain("earlier login (interrupted). It stays valid");
+    let asked: AbortSignal | undefined;
+    h.server.revoke = (_token, signal) => {
+      asked = signal;
+      ac.abort();
+      return never();
+    };
+    expect(await loginCommand({ host: HOST_ARG, signal: ac.signal }, h.deps)).toBe(130);
+    expect(h.cap.err).toContain("earlier login (interrupted). It may stay valid");
+    expect(h.store.logins.get(HOST)?.token).toBe(FAKE_TOKEN);
+    expect(asked?.aborted).toBe(true); // or the request would keep the process alive
+  });
+
+  it("says what a cancelled login left behind in the keyring", async () => {
+    const ac = new AbortController();
+    const { h, code } = await again(
+      {},
+      (x) => {
+        x.deps.store.put = (_login, opts) => {
+          ac.abort();
+          opts?.onLeftover?.("The earlier login may no longer work");
+          return Promise.reject(new Error("cancelled"));
+        };
+      },
+      false,
+      ac.signal,
+    );
+    expect(code).toBe(130);
+    expect(h.cap.err).toContain("! The earlier login may no longer work.\n");
   });
 
   it("keeps the earlier token working when the new login is not stored", async () => {
@@ -1684,6 +1713,7 @@ describe("tokens that carry admin rights", () => {
         insecureStorage: undefined,
         requireKeyring: true,
         signal: ac.signal,
+        onLeftover: expect.any(Function) as unknown,
       });
     },
   );

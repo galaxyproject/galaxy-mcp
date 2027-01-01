@@ -508,6 +508,15 @@ describe("storage lines", () => {
     expect(l.lines.at(-1)).toBe("[debug +0ms] later: [masked] [masked]\n");
   });
 
+  // A new process has not seen it, and `login` goes on to revoke it.
+  it("debugStore registers the token of the login a put replaced", async () => {
+    const l = logger();
+    const store = debugStore(new FakeStore().seed(fakeLogin({ token: SECRET })), l.debug);
+    await store.put(fakeLogin({ token: "another-token-123456" }));
+    l.debug.log("later", SECRET);
+    expect(l.lines.at(-1)).toBe("[debug +0ms] later: [masked]\n");
+  });
+
   it("debugStore says why a put went to the file, and a failure's kind", async () => {
     const l = logger();
     const keyring = new FakeKeyring();

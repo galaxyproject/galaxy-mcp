@@ -142,7 +142,8 @@ work and that logging in again will fix it.
 
 Logging in again to a Galaxy replaces the login you had there, so `gxy` revokes the earlier token if it
 came from the device flow, as `auth logout` would (waiting at most 5 seconds). If it can't, the login
-still succeeds and `gxy` says how long the earlier token stays valid. A pasted API key isn't revoked.
+still succeeds and `gxy` says how long the earlier token stays valid. Ctrl-C ends that wait (exit 130, with
+the new login kept). A pasted API key isn't revoked.
 
 On a Mac, a login in the Keychain belongs to the `node` that stored it, so after you upgrade node macOS
 may ask whether the new one can use each login. Type your Mac login password and choose Always Allow. If

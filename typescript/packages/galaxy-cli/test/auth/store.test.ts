@@ -235,6 +235,18 @@ describe("replacing a login", () => {
     expect(kr.data.size).toBe(0);
   });
 
+  // Its dialog is for a read only, and the delete is what the person asked for.
+  it("still removes the old entry when nobody answers macOS's dialog for reading it", async () => {
+    await store.put(fakeLogin());
+    const real = kr.get.bind(kr);
+    kr.get = (s, a) => (kr.data.size ? new Promise<never>(() => {}) : real(s, a));
+    const mac = new CombinedStore(file, new KeyringStore(kr, 50, { platform: "darwin" }));
+    const put = await mac.put(fakeLogin({ token: SECOND_TOKEN }), { insecureStorage: true });
+    expect(kr.data.size).toBe(0);
+    expect(put.warning).toBeUndefined();
+    expect(put.replaced?.token).toBeUndefined(); // so it is said that it could not be revoked
+  });
+
   // No record points at the old token after this, so the caller is handed it to revoke.
   describe("hands back the device login it replaced", () => {
     it.each([
@@ -581,6 +593,53 @@ describe("a keyring write that cannot be kept", () => {
       expect(e.message).not.toMatch(/may no longer work/);
       expect(set).toHaveBeenCalledTimes(1);
       expect(kr.data.get(entryKey)).toBe(FAKE_TOKEN);
+    });
+
+    it("says the earlier login may not work when a failed write cannot be checked", async () => {
+      await store.put(fakeLogin());
+      vi.spyOn(kr, "set").mockImplementationOnce(async () => {
+        kr.mode = "throw"; // the reads after it too
+        throw new Error("DBus error: Did not receive a reply");
+      });
+      const e = await authErrorOf(
+        store.put(fakeLogin({ token: SECOND_TOKEN }), { requireKeyring: true }),
+      );
+      expect(e.message).toMatch(
+        /earlier login for .* may no longer work: the system keyring failed/,
+      );
+    });
+
+    it("does not say so when the write was stopped at its prompt", async () => {
+      await store.put(fakeLogin());
+      vi.spyOn(kr, "set").mockImplementationOnce(() => {
+        kr.mode = "dismiss";
+        return Promise.reject(new Error("Secret Service: unlock prompt was dismissed"));
+      });
+      const e = await authErrorOf(
+        store.put(fakeLogin({ token: SECOND_TOKEN }), { requireKeyring: true }),
+      );
+      expect(e.message).not.toMatch(/may no longer work/);
+    });
+
+    it("tells the caller so when the put is cancelled, and checks for 2 s at most", async () => {
+      const slow = new CombinedStore(file, new KeyringStore(kr, 60_000));
+      await slow.put(fakeLogin());
+      const ac = new AbortController();
+      vi.spyOn(kr, "set").mockImplementationOnce(async () => {
+        ac.abort();
+        kr.mode = "hang";
+        throw new Error("helper killed by SIGINT");
+      });
+      const notes: string[] = [];
+      const started = Date.now();
+      await expect(
+        slow.put(fakeLogin({ token: SECOND_TOKEN }), {
+          signal: ac.signal,
+          onLeftover: (note) => notes.push(note),
+        }),
+      ).rejects.toMatchObject({ name: "AbortError" });
+      expect(Date.now() - started).toBeLessThan(4000);
+      expect(notes).toEqual([expect.stringMatching(/earlier login for .* may no longer work/)]);
     });
 
     it("says the earlier login may not work when the keyring stops answering mid-write", async () => {

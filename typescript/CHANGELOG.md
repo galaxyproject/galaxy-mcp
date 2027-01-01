@@ -55,7 +55,8 @@ login` now revokes it once the new login is stored, and if it can't, it says how
 valid. A pasted key is left alone, as `gxy auth logout` leaves it. When a write to the system keyring fails
 part-way and nothing new is stored, the earlier token is checked and put back: an admin's login could be
 left with an empty token while the error said nothing was stored. `gxy auth status` with several logins in
-a locked keyring raises one unlock prompt, not one for each login.
+a locked keyring raises one unlock prompt, not one for each login. And a macOS Keychain dialog that nobody
+answers now holds up only the login it is about, not every other one in the same command.
 
 ### `gxy auth`: Deny on the macOS Keychain's dialog is an answer
 

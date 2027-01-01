@@ -240,10 +240,8 @@ interface LoginSession {
  * keyring, login refuses unless `--insecure-storage` says a plaintext file is acceptable.
  */
 async function storeLogin(
-  deps: AuthDeps,
+  { deps, signal, baseUrl, err }: LoginContext,
   opts: LoginOptions,
-  signal: AbortSignal,
-  baseUrl: string,
   who: WhoAmI,
   login: StoredLogin,
 ): Promise<PutResult> {
@@ -257,6 +255,9 @@ async function storeLogin(
     insecureStorage: opts.insecureStorage,
     ...(who.isAdmin ? { requireKeyring: true } : {}),
     signal,
+    onLeftover: (note) => {
+      err(`! ${note}.`);
+    },
   });
 }
 
@@ -281,25 +282,30 @@ function reportLogin(
  * Logging in again replaces the record of the earlier login, and after that `logout` cannot find its
  * token: take it back here, as `logout` would have (a device login's only, and not one that has
  * expired). Done once the new login is kept, so a login that fails leaves the earlier one working. It
- * never fails the login: what could not be revoked is said, and so is how long it stays valid.
+ * never fails the login: what could not be revoked is said, and so is how long it stays valid. Returns
+ * the exit code: 130 for a Ctrl-C during the wait, as for `logout`, though the new login is kept.
  */
 async function revokeReplaced(
   ctx: LoginContext,
   put: PutResult,
   token: string,
   server?: AuthServer,
-): Promise<void> {
+): Promise<number> {
   const { deps, signal, baseUrl, err } = ctx;
   const old = put.replaced;
-  if (!old || old.token === token) return;
+  if (!old || old.token === token) return 0;
   const expiry = checkExpiry(old.expiresAt, deps.now());
-  if (expiry.state === "expired" && expiry.at.getTime() <= deps.now().getTime()) return;
+  if (expiry.state === "expired" && expiry.at.getTime() <= deps.now().getTime()) return 0;
   let problem: string | null;
+  // "may": a server that was asked and did not say so can have revoked it all the same.
+  let stays = "stays";
   if (old.token === undefined) problem = "it could not be read";
   else {
     try {
-      problem = await untilAborted(revokeAt(deps, baseUrl, old.token, server), signal);
+      const revoking = revokeAt(deps, baseUrl, old.token, { server, cancel: signal });
+      problem = await untilAborted(revoking, signal);
     } catch (e) {
+      stays = "may stay";
       problem = signal.aborted
         ? "interrupted"
         : sanitize(e instanceof Error ? e.message : String(e)).replace(/\.+$/, "");
@@ -307,12 +313,15 @@ async function revokeReplaced(
   }
   if (problem === null) {
     err("✓ Revoked the token of your earlier login");
-    return;
+    return 0;
   }
   const until = old.expiresAt
     ? `until it expires (${formatExpiry(old.expiresAt)})`
     : "until it is revoked in Galaxy";
-  err(`! Could not revoke the token of your earlier login (${problem}). It stays valid ${until}.`);
+  err(
+    `! Could not revoke the token of your earlier login (${problem}). It ${stays} valid ${until}.`,
+  );
+  return signal.aborted ? EX_INTERRUPTED : 0;
 }
 
 /**
@@ -397,11 +406,11 @@ async function loginWithToken(ctx: LoginContext): Promise<number> {
     expiresAt: null,
     obtainedAt: deps.now().toISOString(),
   };
-  const put = await storeLogin(deps, opts, signal, baseUrl, who, login);
+  const put = await storeLogin(ctx, opts, who, login);
   reportLogin(err, baseUrl, who, put, null, configDir(deps.env, homedir()));
-  await revokeReplaced(ctx, put, raw);
+  const code = await revokeReplaced(ctx, put, raw);
   printLoginJson(deps, baseUrl, who, put, login);
-  return 0;
+  return code;
 }
 
 /**
@@ -582,7 +591,7 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
       expiresAt,
       obtainedAt: now.toISOString(),
     };
-    put = await storeLogin(deps, opts, signal, baseUrl, who, stored);
+    put = await storeLogin(ctx, opts, who, stored);
   } catch (e) {
     session.cancelled = await revokeAfterFailure(
       server,
@@ -602,9 +611,9 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
     throw e;
   }
   reportLogin(err, baseUrl, who, put, expiresAt, configDir(deps.env, homedir()));
-  await revokeReplaced(ctx, put, grant.accessToken, server);
+  const code = await revokeReplaced(ctx, put, grant.accessToken, server);
   printLoginJson(deps, baseUrl, who, put, stored);
-  return 0;
+  return code;
 }
 
 /**

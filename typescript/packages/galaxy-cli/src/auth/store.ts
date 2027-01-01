@@ -3,6 +3,7 @@ import { abortReason } from "./abort";
 import { debugKeyring, type Debug } from "./debug";
 import { FileStore, type HostRecord } from "./file-store";
 import {
+  isDismissed,
   isGarbledSecret,
   isKeychainRefusal,
   KEYCHAIN_ADVICE,
@@ -18,11 +19,15 @@ import {
   type BaseUrl,
   type CredentialStore,
   type LoginSummary,
+  type PutOptions,
   type PutResult,
   type StoredLogin,
   type StorageKind,
   withRemoved,
 } from "./types";
+
+/** After a Ctrl-C the person waits for nothing but this, so it is short. */
+const CHECK_AFTER_CANCEL_MS = 2000;
 
 /**
  * Metadata always lives in `hosts.yml`; the token lives in the system keyring when that
@@ -90,10 +95,7 @@ export class CombinedStore implements CredentialStore {
     this.refuseToOrphan(baseUrl, await this.file.get(baseUrl));
   }
 
-  async put(
-    login: StoredLogin,
-    opts: { insecureStorage?: boolean; requireKeyring?: boolean; signal?: AbortSignal } = {},
-  ): Promise<PutResult> {
+  async put(login: StoredLogin, opts: PutOptions = {}): Promise<PutResult> {
     const { token, ...summary } = login;
     // Read first: what the old record points at decides what must be cleaned up afterwards.
     const prior = await this.file.get(login.baseUrl);
@@ -119,12 +121,22 @@ export class CombinedStore implements CredentialStore {
       // the KDE note below). So look, and only put the old secret back over something else.
       if (!wrote) {
         if (!samePrior || typeof oldSecret !== "string") return undefined;
-        const held = await this.keyring.get(login.baseUrl, login.username).catch(() => undefined);
+        const held = await this.keyring
+          .get(
+            login.baseUrl,
+            login.username,
+            opts.signal?.aborted ? CHECK_AFTER_CANCEL_MS : undefined,
+          )
+          .catch(() => undefined);
         if (held === oldSecret) return undefined;
         if (held === undefined) {
-          return writeError instanceof KeyringUnavailableError && writeError.timedOut
-            ? `The earlier login for ${login.baseUrl} (user ${user}) may no longer work: the system keyring stopped answering while its token was being replaced. If it does not work, log in again`
-            : undefined;
+          // A prompt that was dismissed, or access that was refused, stopped the write before it began.
+          if (isDismissed(writeError) || isKeychainRefusal(writeError)) return undefined;
+          const how =
+            writeError instanceof KeyringUnavailableError && writeError.timedOut
+              ? "stopped answering"
+              : "failed";
+          return `The earlier login for ${login.baseUrl} (user ${user}) may no longer work: the system keyring ${how} while its token was being replaced. If it does not work, log in again`;
         }
       }
       try {
@@ -177,7 +189,10 @@ export class CombinedStore implements CredentialStore {
         // A Ctrl-C while the keyring was working (an unlock prompt can last a minute) kills its
         // helper with the process group, which looks like an unavailable keyring. It is a cancel:
         // no fallback to the file and no warning, so the caller's abort handling takes over.
-        if (opts.signal?.aborted) throw abortReason(opts.signal);
+        if (opts.signal?.aborted) {
+          if (note) opts.onLeftover?.(note);
+          throw abortReason(opts.signal);
+        }
         // A write that failed can still have created the item, with an empty secret (KDE's
         // ksecretd does when the session is lost mid-call). Nothing points at it, so `logout`
         // would never find it. Remove it, best effort: an error here changes nothing the person

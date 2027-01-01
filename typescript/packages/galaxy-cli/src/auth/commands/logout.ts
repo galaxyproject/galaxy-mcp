@@ -106,7 +106,7 @@ export async function logoutCommand(opts: LogoutOptions, deps: AuthDeps): Promis
     } else if (login.method === "device") {
       // Only a device login has a revocation call to make.
       try {
-        const work = revokeAt(deps, baseUrl, login.token);
+        const work = revokeAt(deps, baseUrl, login.token, { cancel: opts.signal });
         const problem = opts.signal ? await raceAbort(work, opts.signal) : await work;
         revokeProblem = problem;
         revoked = problem === null;

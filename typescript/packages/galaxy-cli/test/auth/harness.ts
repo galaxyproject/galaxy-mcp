@@ -24,6 +24,7 @@ import {
   type LoginSummary,
   type PendingDeviceLogin,
   type PollEvent,
+  type PutOptions,
   type PutResult,
   type RequestHooks,
   type StorageKind,
@@ -67,7 +68,7 @@ export class FakeStore implements CredentialStore {
   logins = new Map<string, StoredLogin & { storage: StorageKind }>();
   putCalls: {
     login: StoredLogin;
-    opts?: { insecureStorage?: boolean; requireKeyring?: boolean; signal?: AbortSignal };
+    opts?: PutOptions;
   }[] = [];
   nextStorage: StorageKind = "keyring";
   nextWarning: string | undefined;
@@ -92,10 +93,7 @@ export class FakeStore implements CredentialStore {
   async get(baseUrl: BaseUrl) {
     return this.logins.get(baseUrl) ?? null;
   }
-  async put(
-    login: StoredLogin,
-    opts?: { insecureStorage?: boolean; requireKeyring?: boolean; signal?: AbortSignal },
-  ): Promise<PutResult> {
+  async put(login: StoredLogin, opts?: PutOptions): Promise<PutResult> {
     this.putCalls.push({ login, opts });
     if (this.putError) throw this.putError;
     if (opts?.requireKeyring && !opts.insecureStorage && !this.keyringAvailable) {
