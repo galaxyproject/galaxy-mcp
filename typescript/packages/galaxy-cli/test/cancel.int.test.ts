@@ -30,8 +30,15 @@ describe.skipIf(process.platform === "win32")("Ctrl-C during an operation", () =
   it.each([
     ["a read", ["get_user"], "GET", "/api/users/current", "Cancelled.\n"],
     ["a write", ["create_history", "x"], "POST", "/api/histories", WROTE],
+    [
+      "a download",
+      ["download_dataset", "1e1d0c0b0a090807"],
+      "GET",
+      "/api/datasets/1e1d0c0b0a090807",
+      "Cancelled. If the file was already being written, it is incomplete.\n",
+    ],
   ] as const)(
-    "ends %s that Galaxy has not answered, with exit 130",
+    "ends %s that Galaxy has not answered, as the signal itself would",
     async (_what, args, method, path, said) => {
       const galaxy = await startFakeGalaxy();
       galaxy.setRoute(method, path, { hang: true });
@@ -57,9 +64,9 @@ describe.skipIf(process.platform === "win32")("Ctrl-C during an operation", () =
         );
         child.kill("SIGINT");
         const r = await child;
-        expect(r.signal).toBeUndefined(); // handled, not killed by the signal
-        expect({ exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr }).toEqual({
-          exitCode: 130,
+        // Ended by the signal, which a shell needs to see to stop a loop, and reports as 130.
+        expect({ signal: r.signal, stdout: r.stdout, stderr: r.stderr }).toEqual({
+          signal: "SIGINT",
           stdout: "",
           stderr: said,
         });

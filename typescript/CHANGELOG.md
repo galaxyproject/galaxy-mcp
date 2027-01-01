@@ -23,9 +23,10 @@ now sets the summary apart from the checks, in a pipe too. `--json` is unchanged
 
 Ctrl-C during an operation (`gxy get_histories`, `gxy run_tool` and the rest) did nothing until Galaxy
 answered, and a second one was needed to end it. During an upload it printed a stack trace and exited
-70. Now the first ends the command, with "Cancelled." on stderr and exit code 130, as for `gxy auth`,
-`gxy api` and `gxy doctor`. For an operation that changes something, the line also says that Galaxy
-still acts on a request it already has. This affects the CLI only.
+70. Now the first ends the command, with "Cancelled." on stderr and the exit code 130 in a shell, and a
+loop or script that runs operations stops with it. For an operation that changes something in Galaxy, the
+line also says that Galaxy still acts on a request it already has; for `download_dataset`, that the file
+may be incomplete. The skill file says the same. This affects the CLI only.
 
 ### The skill file tells agents about `gxy doctor`
 

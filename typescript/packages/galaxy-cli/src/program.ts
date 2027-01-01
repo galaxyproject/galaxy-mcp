@@ -33,6 +33,26 @@ export interface CliDeps {
   invokedAs?: string;
 }
 
+/** What Ctrl-C leaves a person to check: nothing, a file here, or something in Galaxy. */
+function cancelledLine(op: { name: string; readOnly?: boolean }): string {
+  // Not read-only, but what it writes is a file on this machine.
+  if (op.name === "download_dataset")
+    return "Cancelled. If the file was already being written, it is incomplete.";
+  return op.readOnly === false
+    ? "Cancelled. Galaxy still acts on any request it already has, so check what changed before you run this again."
+    : "Cancelled.";
+}
+
+/**
+ * End as the signal itself would. A shell stops a loop or a script at Ctrl-C only if the command died
+ * of the signal; for one that exits 130 by itself, it goes on to the next. The shell reports 130 either
+ * way. Windows has no such signals, so there it is the exit code. Call it with no SIGINT handler left.
+ */
+function endBySigint(): void {
+  if (process.platform === "win32") process.exit(EX_INTERRUPTED);
+  process.kill(process.pid, "SIGINT");
+}
+
 export function buildProgram(deps: CliDeps = {}): Command {
   const program = new Command();
   program
@@ -89,16 +109,14 @@ export function buildProgram(deps: CliDeps = {}): Command {
         conn = connected;
       }
 
-      // Ends the process here, rather than asking the operation to stop: it has nothing to tidy up,
-      // and a request to a Galaxy (or quay.io) that has stopped answering would hold it for minutes.
-      // Nothing is half printed: the result goes out in one go, after which this is removed.
+      // Ends the process here, rather than asking the operation to stop: a request to a Galaxy that
+      // has stopped answering would hold it for minutes. Nothing is half printed: the result goes out
+      // in one go, after which this is removed.
       const onSig = () => {
-        const line =
-          op.readOnly === false
-            ? "Cancelled. Galaxy still acts on any request it already has, so check what changed before you run this again."
-            : "Cancelled.";
-        // Once written: on Windows a write can still be pending when the call returns.
-        process.stderr.write(`${line}\n`, () => process.exit(EX_INTERRUPTED));
+        // Once the line is written, as that can finish after the call returns, but not for ever: a
+        // stderr that nobody reads may never take it.
+        process.stderr.write(`${cancelledLine(op)}\n`, endBySigint);
+        setTimeout(endBySigint, 500);
       };
       process.once("SIGINT", onSig);
       const ctx = (deps.makeContext ?? ((c) => createGalaxyContext({ ...c, poll: globals.timeout ? { timeoutMs: Number(globals.timeout) } : undefined })))(conn);
