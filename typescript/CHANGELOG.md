@@ -19,6 +19,24 @@ On a terminal, the `✓`, `!` and `✗` that open `gxy doctor`'s lines are green
 already are in `gxy auth`, and `NO_COLOR`, `CLICOLOR` and `CLICOLOR_FORCE` work the same. A blank line
 now sets the summary apart from the checks, in a pipe too. `--json` is unchanged.
 
+### Ctrl-C stops an operation at once
+
+Ctrl-C during an operation (`gxy get_histories`, `gxy run_tool` and the rest) did nothing until Galaxy
+answered, and a second one was needed to end it. During an upload it printed a stack trace and exited
+70. Now the first ends the command, with "Cancelled." on stderr and the exit code 130 in a shell, and a
+loop or script that runs operations stops with it. For an operation that changes something in Galaxy, the
+line also says that Galaxy still acts on a request it already has; for `download_dataset`, that the file
+may be incomplete. The skill file says the same. This affects the CLI only.
+
+### The skill file tells agents about `gxy doctor`
+
+The `SKILL.md` that `gxy skill` prints now lists `gxy doctor` and its flags, and says to run
+`gxy doctor --json`, for the same Galaxy, when a login or the connection fails and the error does
+not say why. Its exit-code table covers `doctor` too: 1 when a check fails, 130 on Ctrl-C.
+After a 403, it now has an agent go by what `gxy auth status --json` says: a login that could not be
+checked may be fine, so the agent waits rather than asking for a new one.
+Regenerate an installed skill file with `gxy skill --out <skills-dir> --force`.
+
 ### `gxy api` reads any Galaxy API path with your login
 
 `gxy api <path>` (also `galaxy-cli api`) makes one GET request to the Galaxy API and prints the body

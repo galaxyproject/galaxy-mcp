@@ -11,7 +11,7 @@ import { connectForRun, warnApiKeyFlag } from "./connect";
 import { applyInputs } from "./flags-apply";
 import { buildInput, inCliNames, keptPositionals } from "./flags";
 import { render, type Format } from "./render";
-import { exitCodeFor, EX_USAGE, EX_SOFTWARE } from "./exit";
+import { exitCodeFor, EX_INTERRUPTED, EX_USAGE, EX_SOFTWARE } from "./exit";
 import { registerSkill } from "./skill";
 import { registerAuth } from "./auth/register";
 import { registerCompletion } from "./completion/register";
@@ -21,7 +21,7 @@ import { registerApi } from "./api/register";
 import type { AuthDeps } from "./auth/types";
 
 export interface CliDeps {
-  makeContext?: (conn: Connection, signal: AbortSignal) => GalaxyContext;
+  makeContext?: (conn: Connection) => GalaxyContext;
   /** Tests inject fakes here; by default the real wiring in `auth/deps.ts`. */
   makeAuthDeps?: (commandName: string) => AuthDeps;
   /**
@@ -31,6 +31,26 @@ export interface CliDeps {
    * is the file and never the command.
    */
   invokedAs?: string;
+}
+
+/** What Ctrl-C leaves a person to check: nothing, a file here, or something in Galaxy. */
+function cancelledLine(op: { name: string; readOnly?: boolean }): string {
+  // Not read-only, but what it writes is a file on this machine.
+  if (op.name === "download_dataset")
+    return "Cancelled. If the file was already being written, it is incomplete.";
+  return op.readOnly === false
+    ? "Cancelled. Galaxy still acts on any request it already has, so check what changed before you run this again."
+    : "Cancelled.";
+}
+
+/**
+ * End as the signal itself would. A shell stops a loop or a script at Ctrl-C only if the command died
+ * of the signal; for one that exits 130 by itself, it goes on to the next. The shell reports 130 either
+ * way. Windows has no such signals, so there it is the exit code. Call it with no SIGINT handler left.
+ */
+function endBySigint(): void {
+  if (process.platform === "win32") process.exit(EX_INTERRUPTED);
+  process.kill(process.pid, "SIGINT");
 }
 
 export function buildProgram(deps: CliDeps = {}): Command {
@@ -89,10 +109,17 @@ export function buildProgram(deps: CliDeps = {}): Command {
         conn = connected;
       }
 
-      const ac = new AbortController();
-      const onSig = () => ac.abort();
+      // Ends the process here, rather than asking the operation to stop: a request to a Galaxy that
+      // has stopped answering would hold it for minutes. Nothing is half printed: the result goes out
+      // in one go, after which this is removed.
+      const onSig = () => {
+        // Once the line is written, as that can finish after the call returns, but not for ever: a
+        // stderr that nobody reads may never take it.
+        process.stderr.write(`${cancelledLine(op)}\n`, endBySigint);
+        setTimeout(endBySigint, 500);
+      };
       process.once("SIGINT", onSig);
-      const ctx = (deps.makeContext ?? ((c, s) => createGalaxyContext({ ...c, signal: s, poll: globals.timeout ? { timeoutMs: Number(globals.timeout) } : undefined })))(conn, ac.signal);
+      const ctx = (deps.makeContext ?? ((c) => createGalaxyContext({ ...c, poll: globals.timeout ? { timeoutMs: Number(globals.timeout) } : undefined })))(conn);
       try {
         // No serializer of its own: the budget is measured on the compact line,
         // as it is on the MCP surface and on the Python server, and the indented

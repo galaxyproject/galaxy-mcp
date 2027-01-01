@@ -33,7 +33,9 @@ Credentials come from the `--url`/`--api-key` flags, the `GALAXY_URL`/`GALAXY_AP
 environment variables, a stored login (`gxy auth login`), a `.env` file in the current
 directory, or a planemo profile (`--profile <name>`); see "Which key and which Galaxy" below. Output is a table by
 default; `--format json` prints the full result envelope for scripting. Exit
-codes follow `sysexits.h` conventions (e.g. `77` for auth failures).
+codes follow `sysexits.h` conventions (e.g. `77` for auth failures). Ctrl-C ends an operation at
+once, and a shell reports `130`. If the operation changes something, Galaxy may already have acted on it,
+so check before you run it again.
 
 Run `galaxy-cli --help`, or `galaxy-cli <command> --help`, for the full list of
 commands and their arguments.

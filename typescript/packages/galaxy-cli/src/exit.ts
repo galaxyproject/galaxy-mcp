@@ -8,6 +8,8 @@ export const EX_UNAVAILABLE = 69;
 export const EX_SOFTWARE = 70;
 export const EX_PROTOCOL = 76;
 export const EX_NOPERM = 77;
+/** Ctrl-C: 128 + SIGINT, which is what a shell reports for a command it ended. */
+export const EX_INTERRUPTED = 130;
 
 const MAP: Record<GalaxyErrorKind, number> = {
   auth: EX_NOPERM,
