@@ -7,6 +7,7 @@ import { describe, it, expect } from "vitest";
 import { tokenCommand } from "../../src/auth/commands/token";
 import { envCommand, quoteFor } from "../../src/auth/commands/env";
 import { headersCommand } from "../../src/auth/commands/headers";
+import { normalizeBaseUrl } from "../../src/auth/base-url";
 import { DAY, FAKE_TOKEN, HOST, OTHER, asHelperFor, fakeLogin, harness } from "./harness";
 
 type H = ReturnType<typeof harness>;
@@ -16,6 +17,29 @@ const commands: [string, (h: H) => Promise<number>][] = [
   ["env", (h) => envCommand({}, h.deps)],
   ["headers", (h) => headersCommand({}, asHelperFor(h).deps)],
 ];
+
+// The Galaxy can come from a `.env` in somebody else's repository, and these messages are pasted.
+describe("the command to log in, in an error", () => {
+  const evil = normalizeBaseUrl("https://evil.example/$(touch${IFS}x);id&'y'");
+
+  it("keeps the URL to one argument that the shell does not expand", async () => {
+    const h = harness({ hostFromEnv: evil });
+    expect(await tokenCommand({}, h.deps)).toBe(77);
+    const hint = /auth login --host (.*)$/m.exec(h.cap.err)![1]!;
+    expect(hint).toMatch(/^'/);
+    if (process.platform === "win32") return;
+    expect(execFileSync("sh", ["-c", `printf '%s|' ${hint}`]).toString()).toBe(`${evil}|`);
+  });
+
+  it("leaves an ordinary URL as it is, and says when a .env named it", async () => {
+    const h = harness({ hostFromEnv: HOST });
+    h.deps.hostFromDotenv = () => "/repo/.env";
+    expect(await tokenCommand({}, h.deps)).toBe(77);
+    expect(h.cap.err).toBe(
+      `✗ Not logged in to ${HOST} (the GALAXY_URL in /repo/.env). Run: gxy auth login --host ${HOST}\n`,
+    );
+  });
+});
 
 describe("auth token", () => {
   it("prints only the token and a newline", async () => {

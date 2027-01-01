@@ -1,5 +1,6 @@
 import { untilAborted } from "../auth/abort";
 import { sanitize } from "../auth/sanitize";
+import { shellWord } from "../auth/shell";
 
 /** A step ran out of time. */
 export class DeadlineError extends Error {
@@ -78,11 +79,10 @@ export function parseHttpDate(header: string | null): Date | undefined {
  * or expand is single-quoted. Plain paths stay as they are, so the usual case reads as `~/.config/gxy`.
  */
 export function shellPath(path: string, home: string): string {
-  const quote = (x: string): string => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(x) ? x : `'${x.replace(/'/g, "'\\''")}'`);
   const root = home.replace(/\/+$/, "");
   if (root.length >= 2 && path === root) return "~";
-  if (root.length >= 2 && path.startsWith(`${root}/`)) return `~/${quote(path.slice(root.length + 1))}`;
-  return quote(path);
+  if (root.length >= 2 && path.startsWith(`${root}/`)) return `~/${shellWord(path.slice(root.length + 1))}`;
+  return shellWord(path);
 }
 
 /** The same rule as `createCredentialStore`: set to anything but "", "0" or "false". */

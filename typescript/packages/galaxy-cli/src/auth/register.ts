@@ -9,6 +9,7 @@ import { headersCommand, type HeadersOptions } from "./commands/headers";
 import { logoutCommand, type LogoutOptions } from "./commands/logout";
 import { FORMATS } from "./commands/common";
 import { EX_SOFTWARE, EX_USAGE } from "../exit";
+import { checkHostFlags } from "./host";
 import { exitQuietlyOnEpipe } from "./epipe";
 
 /**
@@ -78,7 +79,7 @@ export function registerAuth(program: Command, makeDeps: (commandName: string) =
   let refused = false;
   auth.hook("preAction", (_auth, action) => {
     refused = false;
-    const g = program.opts<{ apiKey?: string; profile?: string }>();
+    const g = program.opts<{ url?: string; apiKey?: string; profile?: string }>();
     const name = `${commandName} auth ${action.name()}`;
     const problems: string[] = [];
     // The operations fall back to a table for a format they do not know; a typo here would print a
@@ -86,6 +87,17 @@ export function registerAuth(program: Command, makeDeps: (commandName: string) =
     const format = program.opts<{ format?: string }>().format;
     if (format !== undefined && !(FORMATS as readonly string[]).includes(format)) {
       problems.push(`Unknown --format "${format}". Use one of: ${FORMATS.join(", ")}.`);
+    }
+    try {
+      checkHostFlags(action.opts<{ host?: string }>().host, g.url, {
+        mayDiffer: action.name() === "status",
+      });
+    } catch (e) {
+      problems.push((e as Error).message);
+    }
+    // Empty is an unset variable, as for `--host`; `login` and `headers` refuse any --profile below.
+    if (g.profile?.trim() === "" && action.name() !== "login" && action.name() !== "headers") {
+      problems.push("--profile is empty. Give it a profile's name, or leave it out.");
     }
     if (g.profile !== undefined && action.name() === "login") {
       problems.push(
@@ -189,7 +201,9 @@ export function registerAuth(program: Command, makeDeps: (commandName: string) =
     .command("headers")
     .description("Print the request headers as JSON, for an MCP headersHelper")
     .addOption(host("the Galaxy CLAUDE_CODE_MCP_SERVER_URL names, which it must match"))
-    .action((o: HeadersOptions) => run((deps) => headersCommand(o, deps)));
+    .action((o: HeadersOptions) =>
+      run((deps) => headersCommand({ host: o.host ?? program.opts<{ url?: string }>().url }, deps)),
+    );
 
   auth
     .command("logout")

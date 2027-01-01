@@ -6,6 +6,7 @@ import { normalizeBaseUrl } from "./auth/base-url";
 import { NoHostError, pickHost, type HostSource } from "./auth/host";
 import { createCredentialStore } from "./auth/store";
 import { sanitize } from "./auth/sanitize";
+import { loginHint } from "./auth/shell";
 import { describeExpiry, isExpired } from "./auth/expiry";
 import { AuthError, type BaseUrl, type CredentialStore, type KeySourceId, type StoredLogin } from "./auth/types";
 
@@ -208,7 +209,8 @@ export function chooseKey(flags: GlobalFlags, src: Sources, opts: { unreadableSt
 const expiredText = (login: StoredLogin, now: Date) => `Your login to ${login.baseUrl} ${describeExpiry(login.expiresAt!, now)}`;
 
 /** The error for a Galaxy that was named, or none, that no key can be used for. */
-function noCredentialsError(named: string | undefined, src: Sources, commandName: string): Error {
+function noCredentialsError(choice: { named?: string; picked?: PickedHost }, src: Sources, commandName: string): Error {
+  const { named, picked } = choice;
   const problem = src.storeProblem ? ` (${src.storeProblem})` : "";
   // A Galaxy was named, and logins are stored, but none of them is for it: say so, rather than the
   // generic advice, which reads as if a login existed and were not found. Shown as a URL without
@@ -216,10 +218,14 @@ function noCredentialsError(named: string | undefined, src: Sources, commandName
   if (named && src.storedBaseUrls?.length) {
     let key: string | undefined;
     let shown: string;
+    let login: string;
     try {
       key = normalizeBaseUrl(named);
       shown = key;
+      login = loginHint(commandName, shown);
     } catch {
+      // No URL to log in to, so the command to do it keeps its placeholder.
+      login = `${commandName} auth login --host <url>`;
       try {
         shown = new URL(named).host;
       } catch {
@@ -228,9 +234,11 @@ function noCredentialsError(named: string | undefined, src: Sources, commandName
     }
     if (!key || !src.storedBaseUrls.includes(key as BaseUrl)) {
       const logins = src.storedBaseUrls.join(", ");
+      // A `.env` comes with the directory, so a person told to log in there should know it did.
+      const from = picked?.source === "dotenv" ? ` (the GALAXY_URL in ${sanitize(src.dotenvPath ?? ".env")})` : "";
       return new Error(
-        `No Galaxy credentials for ${shown}: the stored login${src.storedBaseUrls.length > 1 ? "s are" : " is"} for ${logins}. ` +
-          `Run ${commandName} auth login --host ${shown}, or set GALAXY_API_KEY (env, a .env file, or --api-key) for it.${problem}`,
+        `No Galaxy credentials for ${shown}${from}: the stored login${src.storedBaseUrls.length > 1 ? "s are" : " is"} for ${logins}. ` +
+          `Run ${login}, or set GALAXY_API_KEY (env, a .env file, or --api-key) for it.${problem}`,
       );
     }
   }
@@ -267,9 +275,9 @@ export function resolveConnection(flags: GlobalFlags, src: Sources, commandName 
       case "host":
         throw choice.error;
       case "no_credentials":
-        throw noCredentialsError(choice.named, src, commandName);
+        throw noCredentialsError(choice, src, commandName);
       case "stored_unreadable": {
-        const e = noCredentialsError(choice.named, src, commandName);
+        const e = noCredentialsError(choice, src, commandName);
         throw choice.dotenvKeyNotUsed ? new Error(`${e.message} GALAXY_API_KEY in ${dotenvFile} is not used in its place.`) : e;
       }
       case "profile_no_url":
@@ -281,7 +289,7 @@ export function resolveConnection(flags: GlobalFlags, src: Sources, commandName 
         throw new CredentialScopeError(scopeMessage(choice.keySource, flags, dotenvFile));
       case "login_expired": {
         const notUsed = choice.dotenvKeyNotUsed ? ` GALAXY_API_KEY in ${dotenvFile} is not used in its place.` : "";
-        throw new AuthError("not_logged_in", `${choice.expiry}; run ${commandName} auth login --host ${choice.baseUrl}.${notUsed}`);
+        throw new AuthError("not_logged_in", `${choice.expiry}; run ${loginHint(commandName, choice.baseUrl)}.${notUsed}`);
       }
     }
   }

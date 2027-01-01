@@ -24,6 +24,43 @@ export class NoLoginHostError extends AuthError {
   }
 }
 
+/**
+ * Check what an `auth` command was given for its `--host` and the global `--url`, which mean the same
+ * thing there. (Not for `status`, which passes `mayDiffer`: its `--host` is the login to show, and
+ * `--url` is what an operation would be given, for the "Key used by operations" line.)
+ *
+ * Neither may be empty, which is what `--host "$GALAXY"` gives when the variable is not set: taken as
+ * "no flag", it would go on to `GALAXY_URL` or the only stored login, and print a token or remove a
+ * login for a Galaxy the person did not name. (Operations do take an empty `--url` as unset.) And if
+ * the two name different Galaxies, neither is picked over the other.
+ */
+export function checkHostFlags(
+  host: string | undefined,
+  url: string | undefined,
+  { mayDiffer = false } = {},
+): void {
+  for (const [flag, value] of [
+    ["--host", host],
+    ["--url", url],
+  ] as const) {
+    if (value?.trim() === "")
+      throw new AuthError("usage", `${flag} is empty. Give it a Galaxy's URL, or leave it out.`);
+  }
+  if (mayDiffer || host === undefined || url === undefined) return;
+  let named: BaseUrl;
+  try {
+    named = normalizeBaseUrl(host);
+  } catch {
+    return; // `--host` is the one the command uses, so the command refuses it, with the real reason.
+  }
+  // A `--url` that cannot be used throws its own reason here: nothing later would look at it.
+  if (normalizeBaseUrl(url) !== named)
+    throw new AuthError(
+      "usage",
+      "--host and --url name different Galaxies. They mean the same thing, so give only one.",
+    );
+}
+
 export type HostSource = "flag" | "env" | "dotenv" | "profile" | "stored";
 
 interface PickHostInput {

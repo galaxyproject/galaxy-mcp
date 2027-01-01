@@ -504,9 +504,15 @@ describe("the error when no credentials fit the Galaxy named", () => {
       /^No Galaxy credentials for https:\/\/b\.example\.org: the stored logins are for https:\/\/a\.example\.org, https:\/\/c\.example\.org\. Run galaxy-cli auth login --host https:\/\/b\.example\.org,/,
     );
   });
-  it("names the Galaxy a .env or GALAXY_URL chose just the same", () => {
-    expect(message({}, src([A], { dotenv: { GALAXY_URL: B } }))).toContain(`credentials for ${B}:`);
+  it("names the Galaxy that GALAXY_URL or a .env chose, and says when it was a .env", () => {
     expect(message({}, src([A], { env: { GALAXY_URL: B } }))).toContain(`credentials for ${B}:`);
+    expect(message({}, src([A], { dotenv: { GALAXY_URL: B }, dotenvPath: "/repo/.env" }))).toContain(
+      `credentials for ${B} (the GALAXY_URL in /repo/.env):`,
+    );
+  });
+  it("quotes a URL that a shell would run part of, in the command to log in", () => {
+    const evil = "https://evil.example/$(touch${IFS}x)";
+    expect(message({}, src([A], { dotenv: { GALAXY_URL: evil } }))).toContain(`Run gxy auth login --host '${normalizeBaseUrl(evil)}',`);
   });
   it("keeps the generic advice when nothing is named or nothing is stored", () => {
     expect(message({}, src([]))).toMatch(/^No Galaxy credentials\. Set GALAXY_URL and GALAXY_API_KEY/);
@@ -524,6 +530,9 @@ describe("the error when no credentials fit the Galaxy named", () => {
     expect(m).not.toContain("secret");
     expect(m).toContain("credentials for b.example.org:");
     expect(message({ url: "http://remote.example/x" }, src([A]))).toContain("credentials for remote.example:");
+  });
+  it("does not make up a login command for a Galaxy that is no URL at all", () => {
+    expect(message({ url: "https://a b" }, src([A]))).toContain("for the Galaxy named: the stored login is for https://a.example.org. Run gxy auth login --host <url>,");
   });
 });
 

@@ -1436,6 +1436,16 @@ describe("login --with-token", () => {
       expect(h.cap.err + h.cap.out).not.toContain(FAKE_TOKEN);
       expect(h.whoamiCalls).toEqual([]);
     });
+
+    it("quotes a URL that a shell would run part of, in the command to pipe the key in", async () => {
+      const h = harness({ interactive: false });
+      Object.assign(h.stdin, { isTTY: true, setRawMode: () => {} });
+      const host = "https://evil.example/$(x);y";
+      expect(await loginCommand({ host, withToken: true }, h.deps)).toBe(64);
+      expect(h.cap.err).toContain(
+        `printf %s "$KEY" | gxy auth login --host '${host}' --with-token`,
+      );
+    });
   });
 });
 

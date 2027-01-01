@@ -58,6 +58,16 @@ that the keyring is locked. The message gives macOS's reason and says to choose 
 the plain-text file, and an admin's is still refused. Each login has a dialog of its own, so denying
 one does not affect the others.
 
+### `gxy auth` acts only on the Galaxy you name
+
+`gxy auth logout --host "$GALAXY"` with the variable unset removed the only stored login, and `token`
+printed its token: an empty `--host` or `--url` was taken as no flag at all. An empty `--profile`, or a
+profile with no `galaxy_url`, did the same. All are now usage errors (64) for every `gxy auth` command, as
+are a `--host` and a `--url` for different Galaxies (except for `status`, where they mean different things).
+Operations still take an empty `--url` or `--profile` as unset. The commands that messages suggest (`gxy auth login --host …`) quote a URL
+that a shell would act on, since it can come from a `.env` in someone else's repository, and the message
+now says when a `.env` named the Galaxy.
+
 ### `gxy` says when a Galaxy is down, and shows the server's message
 
 When a Galaxy, or a proxy in front of it, answers the `/api/version` check with 5xx,

@@ -2,12 +2,13 @@ import { describeKeyReport, keySourceFor, loadSources, requireProfile } from "..
 import { version } from "../../package.json";
 import { openBrowser, canOpenBrowser } from "./browser";
 import { createDebug, debugFetch, debugStore, debugWhoami, describeEnvironment } from "./debug";
-import { resolveHost } from "./host";
+import { pickHost, resolveHost } from "./host";
 import { colourEnabled, paintMarks } from "./marks";
 import { discover, type DiscoverOptions } from "./oauth";
+import { sanitize } from "./sanitize";
 import { withSlowNotice } from "./slow-request";
 import { createCredentialStore } from "./store";
-import type { AuthDeps } from "./types";
+import { AuthError, type AuthDeps } from "./types";
 import { withUserAgent } from "./user-agent";
 import { createWhoami, probeGalaxy, REQUEST_TIMEOUT_MS } from "./whoami";
 import { wrapLines } from "./wrap";
@@ -89,14 +90,37 @@ export function createAuthDeps(
       const g = globals();
       const src = loadSources();
       requireProfile(g, src);
+      const flag = explicit ?? g.url;
+      const profileUrl = g.profile ? src.profiles[g.profile]?.galaxy_url : undefined;
+      // A profile that names no Galaxy must not end at the only stored login: that prints the token,
+      // or removes the login, of a Galaxy the person did not name.
+      if (g.profile && !(flag || profileUrl || env.GALAXY_URL || src.dotenv.GALAXY_URL)) {
+        throw new AuthError(
+          "usage",
+          `--profile ${sanitize(g.profile)} has no galaxy_url in ~/.planemo.yml, and no Galaxy is named. Add galaxy_url to the profile, or pass --host.`,
+        );
+      }
       return resolveHost({
-        explicit: explicit ?? g.url,
+        explicit: flag,
         env,
         dotenv: src.dotenv,
-        profileUrl: g.profile ? src.profiles[g.profile]?.galaxy_url : undefined,
+        profileUrl,
         forLogin: purpose === "login",
         store,
       });
+    },
+    hostFromDotenv: (explicit) => {
+      const g = globals();
+      const src = loadSources();
+      if (!src.dotenv.GALAXY_URL) return undefined;
+      const { source } = pickHost({
+        flag: explicit ?? g.url,
+        env,
+        dotenv: src.dotenv,
+        profileUrl: g.profile ? src.profiles[g.profile]?.galaxy_url : undefined,
+        storedBaseUrls: [],
+      });
+      return source === "dotenv" ? (src.dotenvPath ?? ".env") : undefined;
     },
     // The same refusal `resolveHost` makes, for `status`, which lists logins without resolving a host.
     checkProfile: () => {

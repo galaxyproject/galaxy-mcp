@@ -5,6 +5,7 @@ import { checkExpiry, describeExpiry, formatExpiry, isExpired } from "../auth/ex
 import { isKeychainRefusal, KeyringUnavailableError } from "../auth/keyring-store";
 import { isTlsError, describeNetworkError, serverSaid, wasAnswered } from "../auth/network";
 import { sanitize } from "../auth/sanitize";
+import { loginHint, shellWord } from "../auth/shell";
 import { AuthError, type BaseUrl, type CredentialStore, type LoginSummary } from "../auth/types";
 import { USER_AGENT } from "../auth/user-agent";
 import {
@@ -205,8 +206,8 @@ export async function checkLogins(
         ? "plaintext file (not private to you: see Credential file)"
         : describeStorage(s.storage, s.baseUrl, deps.configDir, deps.home, deps.node.platform as NodeJS.Platform);
     lines.push(`${host}: user ${sanitize(s.username)}, ${where}, ${method}, ${when}`);
-    const relogin = `${cmd} auth login --host ${s.baseUrl}`;
-    const allow = `run ${cmd} auth status --host ${s.baseUrl} in a terminal and choose Always Allow`;
+    const relogin = loginHint(cmd, s.baseUrl);
+    const allow = `run ${cmd} auth status --host ${shellWord(s.baseUrl)} in a terminal and choose Always Allow`;
     if (expiry.state === "unreadable") {
       warnings.push(`the login to ${host} has an unreadable expiry time, so it cannot be used`);
       fixes.push(relogin);
@@ -281,8 +282,8 @@ function refusalFix(choice: KeyChoice, cmd: string): string {
   if (choice.ok) return "";
   switch (choice.reason) {
     case "no_credentials": {
-      const host = choice.named ? displayUrl(choice.named) : "<url>";
-      return `${cmd} auth login --host ${host}  (or set GALAXY_URL and GALAXY_API_KEY)`;
+      const login = choice.named ? loginHint(cmd, displayUrl(choice.named)) : `${cmd} auth login --host <url>`;
+      return `${login}  (or set GALAXY_URL and GALAXY_API_KEY)`;
     }
     case "host":
       return choice.error instanceof AuthError && choice.error.kind === "ambiguous_host"
@@ -293,10 +294,11 @@ function refusalFix(choice: KeyChoice, cmd: string): string {
     case "dotenv_host":
       return "Set GALAXY_URL in the environment, or pass --url, to send that key to this Galaxy.";
     case "login_expired":
-      return `${cmd} auth login --host ${choice.baseUrl}`;
+      return loginHint(cmd, choice.baseUrl);
     case "stored_unreadable": {
-      const host = choice.named ? displayUrl(choice.named) : (choice.picked ? displayUrl(choice.picked.url) : "<url>");
-      return `Unlock the keyring (on a Mac, allow access if it asks), or log in again: ${cmd} auth login --host ${host}`;
+      const url = choice.named ?? choice.picked?.url;
+      const login = url ? loginHint(cmd, displayUrl(url)) : `${cmd} auth login --host <url>`;
+      return `Unlock the keyring (on a Mac, allow access if it asks), or log in again: ${login}`;
     }
   }
 }
@@ -648,10 +650,10 @@ async function login(ctx: Ctx, t: Target, multi: boolean, r: Reach): Promise<Fin
     }
     if (e instanceof AuthError && e.kind === "not_logged_in") {
       const fixFor: Record<string, string> = {
-        "stored login": `${cmd} auth login --host ${t.baseUrl}`,
+        "stored login": loginHint(cmd, t.baseUrl),
         GALAXY_API_KEY: "Check GALAXY_API_KEY, or unset it to use a stored login. Make a new key in Galaxy: User > Preferences > Manage API Key.",
         ".env": "Check GALAXY_API_KEY in .env, or make a new key in Galaxy: User > Preferences > Manage API Key.",
-        "--api-key": `${cmd} auth login --host ${t.baseUrl}, and drop --api-key.`,
+        "--api-key": `${loginHint(cmd, t.baseUrl)}, and drop --api-key.`,
       };
       return {
         id,
@@ -659,7 +661,7 @@ async function login(ctx: Ctx, t: Target, multi: boolean, r: Reach): Promise<Fin
         status: "fail",
         summary: `Galaxy did not accept the ${label ?? "key"}`,
         detail: sanitize(e.message),
-        fix: fixFor[label ?? ""] ?? (label?.startsWith("--profile") ? "Check the key in that profile in ~/.planemo.yml." : `${cmd} auth login --host ${t.baseUrl}`),
+        fix: fixFor[label ?? ""] ?? (label?.startsWith("--profile") ? "Check the key in that profile in ~/.planemo.yml." : loginHint(cmd, t.baseUrl)),
       };
     }
     const proxy = e instanceof AuthError && e.kind === "network" && !wasAnswered(e) ? proxyHint(deps.env) : undefined;

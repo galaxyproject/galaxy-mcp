@@ -11,6 +11,7 @@ import { fail, wantsJson, formatTimeLeft, maskToken, describeStorage, sanitize }
 import { untilAborted } from "../abort";
 import { colourEnabled, paintMarks } from "../marks";
 import { configDir } from "../paths";
+import { loginHint } from "../shell";
 import { wrapLines } from "../wrap";
 
 export interface StatusOptions {
@@ -70,7 +71,7 @@ export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promis
       // "not logged in": `get` says so, and that error ends the command, `--json` or not.
       if (summaries.length === 0) await deps.store.get(baseUrl);
       if (summaries.length === 0 && !json) {
-        err(`Not logged in to ${baseUrl}. Run: ${deps.commandName} auth login --host ${baseUrl}`);
+        err(`Not logged in to ${baseUrl}. Run: ${loginHint(deps.commandName, baseUrl)}`);
         return 77;
       }
     } else if (summaries.length === 0 && !json) {
@@ -210,9 +211,9 @@ export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promis
       err(sanitize(l.baseUrl));
       if (c.state === "ok") err(`  ✓ Logged in as ${sanitize(c.username)}`);
       else if (c.state === "expired")
-        err(`  ✗ Login ${c.problem}. Run: ${deps.commandName} auth login --host ${l.baseUrl}`);
+        err(`  ✗ Login ${c.problem}. Run: ${loginHint(deps.commandName, l.baseUrl)}`);
       else if (c.state === "unavailable")
-        err(`  ✗ ${c.problem}. Run: ${deps.commandName} auth login --host ${l.baseUrl}`);
+        err(`  ✗ ${c.problem}. Run: ${loginHint(deps.commandName, l.baseUrl)}`);
       else err(`  ✗ ${c.problem}`);
       err(
         `  Storage  ${describeStorage(l.storage, l.baseUrl, configDir(deps.env, homedir()), homedir())}`,

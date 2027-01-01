@@ -75,7 +75,9 @@ export async function logoutCommand(opts: LogoutOptions, deps: AuthDeps): Promis
       // The list leaves out a login this version cannot read (one a newer gxy wrote), and that is
       // not "nothing to remove": `get` says so, and it ends here with its error rather than a 0.
       await deps.store.get(baseUrl);
-      err(`Not logged in to ${host}; nothing to remove.`);
+      const dotenv = deps.hostFromDotenv?.(opts.host);
+      const from = dotenv === undefined ? "" : ` (the GALAXY_URL in ${sanitize(dotenv)})`;
+      err(`Not logged in to ${host}${from}; nothing to remove.`);
       result(baseUrl, null, []);
       return 0;
     }
