@@ -262,6 +262,21 @@ describe("operations and auth pick the same Galaxy", () => {
     expect(deps.hostFromDotenv?.()).toBeUndefined();
   });
 
+  // The only stored login is for A. A profile with no URL does not name it, so `logout --profile` must
+  // not remove it nor `token --profile` print its token.
+  it("auth refuses a --profile with no galaxy_url rather than use the only stored login", async () => {
+    await writeFile(join(tmp.path, ".planemo.yml"), "profiles:\n  p:\n    galaxy_user_key: K\n");
+    const deps = createAuthDeps("gxy", () => ({ profile: "p" }));
+    await expect(deps.resolveHost()).rejects.toMatchObject({
+      kind: "usage",
+      message:
+        "--profile p has no galaxy_url in ~/.planemo.yml, and no Galaxy is named. Add galaxy_url to the profile, or pass --host.",
+    });
+    expect(await deps.resolveHost(B)).toBe(B); // something else names the Galaxy
+    vi.stubEnv("GALAXY_URL", B);
+    expect(await deps.resolveHost()).toBe(B);
+  });
+
   // An unknown profile is refused by both, rather than quietly falling back to the stored login.
   it("both refuse an unknown --profile", async () => {
     const flags = { profile: "typo" };

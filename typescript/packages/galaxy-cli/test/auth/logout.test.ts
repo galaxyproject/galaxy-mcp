@@ -8,6 +8,7 @@ import { AuthError } from "../../src/auth/types";
 import {
   FAKE_TOKEN,
   HOST,
+  OTHER,
   FakeKeyring,
   fakeLogin,
   harness,
@@ -223,6 +224,18 @@ describe("auth logout", () => {
     const h = harness();
     expect(await logoutCommand({ host: HOST }, h.deps)).toBe(0);
     expect(h.cap.err).toContain("nothing to remove");
+  });
+
+  // Otherwise "nothing to remove" reads as "logged out", while the login the person meant remains.
+  it("says when it was a .env that named the Galaxy with nothing stored", async () => {
+    const h = harness({ stored: [fakeLogin()] });
+    h.deps.resolveHost = async () => OTHER;
+    h.deps.hostFromDotenv = () => "/repo/.env";
+    expect(await logoutCommand({}, h.deps)).toBe(0);
+    expect(h.cap.err).toBe(
+      `Not logged in to ${OTHER} (the GALAXY_URL in /repo/.env); nothing to remove.\n`,
+    );
+    expect(h.store.logins.size).toBe(1);
   });
 });
 

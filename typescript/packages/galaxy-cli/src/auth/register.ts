@@ -89,9 +89,15 @@ export function registerAuth(program: Command, makeDeps: (commandName: string) =
       problems.push(`Unknown --format "${format}". Use one of: ${FORMATS.join(", ")}.`);
     }
     try {
-      checkHostFlags(action.opts<{ host?: string }>().host, g.url);
+      checkHostFlags(action.opts<{ host?: string }>().host, g.url, {
+        mayDiffer: action.name() === "status",
+      });
     } catch (e) {
       problems.push((e as Error).message);
+    }
+    // Empty is an unset variable, as for `--host`; `login` and `headers` refuse any --profile below.
+    if (g.profile?.trim() === "" && action.name() !== "login" && action.name() !== "headers") {
+      problems.push("--profile is empty. Give it a profile's name, or leave it out.");
     }
     if (g.profile !== undefined && action.name() === "login") {
       problems.push(
@@ -195,7 +201,9 @@ export function registerAuth(program: Command, makeDeps: (commandName: string) =
     .command("headers")
     .description("Print the request headers as JSON, for an MCP headersHelper")
     .addOption(host("the Galaxy CLAUDE_CODE_MCP_SERVER_URL names, which it must match"))
-    .action((o: HeadersOptions) => run((deps) => headersCommand(o, deps)));
+    .action((o: HeadersOptions) =>
+      run((deps) => headersCommand({ host: o.host ?? program.opts<{ url?: string }>().url }, deps)),
+    );
 
   auth
     .command("logout")

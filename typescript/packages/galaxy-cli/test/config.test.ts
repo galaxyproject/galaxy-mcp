@@ -531,6 +531,9 @@ describe("the error when no credentials fit the Galaxy named", () => {
     expect(m).toContain("credentials for b.example.org:");
     expect(message({ url: "http://remote.example/x" }, src([A]))).toContain("credentials for remote.example:");
   });
+  it("does not make up a login command for a Galaxy that is no URL at all", () => {
+    expect(message({ url: "https://a b" }, src([A]))).toContain("for the Galaxy named: the stored login is for https://a.example.org. Run gxy auth login --host <url>,");
+  });
 });
 
 describe("loadSourcesAsync", () => {

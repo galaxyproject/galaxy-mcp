@@ -218,10 +218,14 @@ function noCredentialsError(choice: { named?: string; picked?: PickedHost }, src
   if (named && src.storedBaseUrls?.length) {
     let key: string | undefined;
     let shown: string;
+    let login: string;
     try {
       key = normalizeBaseUrl(named);
       shown = key;
+      login = loginHint(commandName, shown);
     } catch {
+      // No URL to log in to, so the command to do it keeps its placeholder.
+      login = `${commandName} auth login --host <url>`;
       try {
         shown = new URL(named).host;
       } catch {
@@ -234,7 +238,7 @@ function noCredentialsError(choice: { named?: string; picked?: PickedHost }, src
       const from = picked?.source === "dotenv" ? ` (the GALAXY_URL in ${sanitize(src.dotenvPath ?? ".env")})` : "";
       return new Error(
         `No Galaxy credentials for ${shown}${from}: the stored login${src.storedBaseUrls.length > 1 ? "s are" : " is"} for ${logins}. ` +
-          `Run ${loginHint(commandName, shown)}, or set GALAXY_API_KEY (env, a .env file, or --api-key) for it.${problem}`,
+          `Run ${login}, or set GALAXY_API_KEY (env, a .env file, or --api-key) for it.${problem}`,
       );
     }
   }

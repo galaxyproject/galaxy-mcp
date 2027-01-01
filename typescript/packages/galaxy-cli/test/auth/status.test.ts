@@ -232,6 +232,20 @@ describe("auth status", () => {
     expect(h.cap.err).toBe(`Not logged in to ${OTHER}. Run: gxy auth login --host ${OTHER}\n`);
   });
 
+  it("keeps the URL in the login command to one argument a shell does not expand", async () => {
+    const evil = normalizeBaseUrl("https://evil.example/$(x);y");
+    const h = harness();
+    expect(await statusCommand({ host: evil }, h.deps)).toBe(77);
+    expect(h.cap.err).toBe(
+      `Not logged in to ${evil}. Run: gxy auth login --host 'https://evil.example/$(x);y'\n`,
+    );
+    const old = harness({
+      stored: [fakeLogin({ baseUrl: evil, expiresAt: new Date(0).toISOString() })],
+    });
+    expect(await statusCommand({}, old.deps)).toBe(1);
+    expect(old.cap.err).toContain("Run: gxy auth login --host 'https://evil.example/$(x);y'");
+  });
+
   it("with --host and no login for it, says so, names the login command, and exits 77", async () => {
     const h = harness({ stored: [fakeLogin()] });
     expect(await statusCommand({ host: OTHER }, h.deps)).toBe(77);

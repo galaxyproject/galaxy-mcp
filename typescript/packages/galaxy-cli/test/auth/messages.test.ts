@@ -118,7 +118,7 @@ describe("naming the Galaxy", () => {
     h.deps.env.CLAUDE_CODE_MCP_SERVER_URL = `${HOST}/api/mcp`;
     expect(await headersCommand({ host: OTHER }, h.deps)).toBe(77);
     expect(h.cap.err).toContain(
-      `--host ${OTHER} is not the server Claude Code is connecting to (${HOST})`,
+      `${OTHER} (from --host or --url) is not the server Claude Code is connecting to (${HOST})`,
     );
   });
 });

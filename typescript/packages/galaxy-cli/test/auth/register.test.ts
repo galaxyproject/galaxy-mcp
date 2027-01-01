@@ -130,18 +130,69 @@ describe("the auth commands", () => {
       }
     });
 
-    it.each(commands)("auth %s with a --host and a --url for two Galaxies", async (cmd) => {
-      const { code, err, makeAuthDeps } = await refusal([
+    it.each(["status", "token", "env", "logout"])(
+      "auth %s with an empty --profile",
+      async (cmd) => {
+        const { h, code, err, makeAuthDeps } = await refusal(["--profile", "", "auth", cmd]);
+        expect(err).toBe("--profile is empty. Give it a profile's name, or leave it out.\n");
+        expect(code).toBe(64);
+        expect(makeAuthDeps).not.toHaveBeenCalled();
+        expect(h.store.logins.size).toBe(1);
+      },
+    );
+
+    it.each(commands.filter((c) => c !== "status"))(
+      "auth %s with a --host and a --url for two Galaxies",
+      async (cmd) => {
+        const { code, err, makeAuthDeps } = await refusal([
+          "--url",
+          "https://other.example.org",
+          "auth",
+          cmd,
+          "--host",
+          HOST_ARG,
+        ]);
+        expect(err).toMatch(/^--host and --url name different Galaxies\./);
+        expect(code).toBe(64);
+        expect(makeAuthDeps).not.toHaveBeenCalled();
+      },
+    );
+
+    // There `--url` is what an operation would be given, not the login to show.
+    it("but not auth status with the two for different Galaxies", async () => {
+      const { h, code, err } = await refusal([
         "--url",
         "https://other.example.org",
         "auth",
-        cmd,
+        "status",
         "--host",
         HOST_ARG,
       ]);
-      expect(err).toMatch(/^--host and --url name different Galaxies\./);
-      expect(code).toBe(64);
-      expect(makeAuthDeps).not.toHaveBeenCalled();
+      expect(err).toBe("");
+      expect(code).toBe(0);
+      expect(h.cap.err).toContain(HOST);
+    });
+
+    it("gives the real reason when one of the two is no good, not that they differ", async () => {
+      const bad = "http://u:pw@galaxy.example.org";
+      const inUrl = await refusal(["--url", bad, "auth", "token", "--host", HOST_ARG]);
+      const inHost = await refusal(["--url", HOST_ARG, "auth", "token", "--host", bad]);
+      for (const said of [inUrl.err, inHost.h.cap.err]) {
+        expect(said).not.toBe("");
+        expect(said).not.toContain("different Galaxies");
+        expect(said).not.toContain("pw");
+      }
+      expect(inUrl.h.cap.out + inHost.h.cap.out).toBe("");
+      expect(inUrl.code).toBe(64);
+      expect(inHost.code).not.toBe(0);
+    });
+
+    it("auth headers checks --url against the server as it does --host", async () => {
+      const h = harness({ stored: [fakeLogin()] });
+      h.deps.env.CLAUDE_CODE_MCP_SERVER_URL = `${HOST}/api/mcp`;
+      const { code } = await run(["--url", "https://other.example.org", "auth", "headers"], h);
+      expect(code).toBe(77);
+      expect(h.cap.out).toBe("");
     });
 
     it("but not two spellings of one Galaxy", async () => {

@@ -4,6 +4,7 @@
  * keyring or a clock.
  */
 import { describe, expect, it, vi } from "vitest";
+import { normalizeBaseUrl } from "../../src/auth/base-url";
 import { KEYCHAIN_ADVICE, KeyringUnavailableError } from "../../src/auth/keyring-store";
 import { AuthError } from "../../src/auth/types";
 import { resolveConnection, describeKeySource } from "../../src/config";
@@ -183,6 +184,11 @@ describe("Stored logins", () => {
       expect(r.summary).toMatch(re);
       expect(r.fix).toContain(`gxy auth login --host ${HOST}`);
     }
+  });
+  it("quotes a URL that a shell would run part of, in the login command", async () => {
+    const evil = normalizeBaseUrl("https://evil.example/$(x);y");
+    const { r } = await logins({ stored: [login({ baseUrl: evil, expiresAt: at(-HOUR) })] });
+    expect(r.fix).toContain("gxy auth login --host 'https://evil.example/$(x);y'");
   });
   it("does not call a login with under a minute left expired: it says it is about to expire", async () => {
     const { r } = await logins({ stored: [login({ expiresAt: at(30_000) })] });

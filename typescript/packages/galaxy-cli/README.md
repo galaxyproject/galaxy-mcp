@@ -196,9 +196,11 @@ exits as above.
 
 The `auth` commands (except `login`) pick their Galaxy by this same order, so `gxy auth status` and
 `gxy get_user` cannot disagree about which Galaxy a set of flags and variables means; `--host` is
-the same as `--url`. An empty `--host` or `--url` (a script's variable that was not set) and a `--host`
-and `--url` for two different Galaxies are usage errors (exit 64) for every `auth` command, so that none
-of them acts on a Galaxy you did not name. They never use a key from `--api-key`, `GALAXY_API_KEY`, `.env` or a profile,
+the same as `--url` (except for `status`, where `--host` is the login to show and `--url` is what an
+operation would be given). An empty `--host`, `--url` or `--profile` (a script's variable that was not
+set) is a usage error (exit 64) for every `auth` command, and so are a `--host` and `--url` for two
+different Galaxies, and a `--profile` with no `galaxy_url` when nothing else names a Galaxy. So none of
+them falls back to a login for a Galaxy you did not name. They never use a key from `--api-key`, `GALAXY_API_KEY`, `.env` or a profile,
 so they refuse `--api-key` with a usage error (exit 64, even with `--quiet`) before they do
 anything, except `auth status`, which reports on the key an operation would use, `--api-key`
 included. `auth login` picks its Galaxy by `--host`, then `GALAXY_URL` in the environment, and
