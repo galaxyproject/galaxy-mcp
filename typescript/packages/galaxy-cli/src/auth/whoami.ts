@@ -43,7 +43,7 @@ export async function probeGalaxy(
     if (signal?.aborted) throw signal.reason ?? e;
     throw new AuthError(
       "network",
-      describeNetworkError(e instanceof Error ? e : new Error(String(e)), baseUrl),
+      describeNetworkError(e instanceof Error ? e : new Error(String(e)), baseUrl, timeoutMs),
       { cause: e },
     );
   }
@@ -209,7 +209,7 @@ export function createWhoami(
       user = await getUser({}, ctx);
     } catch (e) {
       if (signal?.aborted) throw signal.reason ?? e;
-      throw mapFailure(e, baseUrl, token);
+      throw mapFailure(e, baseUrl, token, timeoutMs);
     }
     const u = user as { id?: unknown; username?: unknown; email?: unknown; is_admin?: unknown };
     const name =
@@ -252,7 +252,7 @@ function replySaid(bodyText: string | undefined, token: string): string | undefi
   return scrubber.mask(text) === text ? serverSaid(body) : undefined;
 }
 
-function mapFailure(e: unknown, baseUrl: string, token: string): AuthError {
+function mapFailure(e: unknown, baseUrl: string, token: string, timeoutMs: number): AuthError {
   const err = e as {
     kind?: string;
     status?: number;
@@ -265,7 +265,9 @@ function mapFailure(e: unknown, baseUrl: string, token: string): AuthError {
   const bodyLost = err.kind === undefined && !(e instanceof SyntaxError);
   if (((err.kind === "connection" || bodyLost) && status === undefined) || status === null) {
     // Names NODE_EXTRA_CA_CERTS / NODE_USE_ENV_PROXY, as the OAuth calls do.
-    return new AuthError("network", describeNetworkError(e as Error, baseUrl), { cause: e });
+    return new AuthError("network", describeNetworkError(e as Error, baseUrl, timeoutMs), {
+      cause: e,
+    });
   }
   if (typeof status === "number") {
     // The server answered, so these are `network` (retry later) without being a transport failure:

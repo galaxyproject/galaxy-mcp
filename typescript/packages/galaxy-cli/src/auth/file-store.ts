@@ -135,6 +135,12 @@ export class FileStore {
     });
   }
 
+  /** The hosts `list` leaves out: their entries are kept, but this build cannot read them. */
+  async skipped(): Promise<BaseUrl[]> {
+    const { hosts } = await this.readAll();
+    return [...hosts].flatMap(([k, entry]) => (entry.kind === "unknown" ? [k as BaseUrl] : []));
+  }
+
   async put(record: HostRecord): Promise<void> {
     const doc = await this.readAll();
     const old = doc.hosts.get(record.baseUrl);

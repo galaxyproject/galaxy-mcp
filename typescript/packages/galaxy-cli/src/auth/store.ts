@@ -296,6 +296,10 @@ export class CombinedStore implements CredentialStore {
   async list(): Promise<LoginSummary[]> {
     return (await this.file.list()).map(({ token: _token, ...s }) => s);
   }
+
+  async skipped(): Promise<BaseUrl[]> {
+    return this.file.skipped();
+  }
 }
 
 /**

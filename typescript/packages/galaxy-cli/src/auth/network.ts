@@ -39,9 +39,14 @@ export function isTlsError(err: Error): boolean {
  * environment, so `fail` in commands/common.ts adds it. The advice never includes turning
  * certificate checking off: a login that skipped verification would hand its token to whoever
  * answered.
+ *
+ * `limitMs` is the time the request was given. With it, running out of that time is said in the words
+ * the device flow uses, and not in the runtime's ("The operation was aborted due to timeout").
  */
-export function describeNetworkError(err: Error, target: string): string {
+export function describeNetworkError(err: Error, target: string, limitMs?: number): string {
   const cause = rootCause(err);
+  if (limitMs !== undefined && cause.name === "TimeoutError")
+    return `${target} did not answer within ${limitMs / 1000} s. Check the connection and try again.`;
   const detail = sanitize(cause.message || err.message);
   if (isTlsError(err)) {
     return (
