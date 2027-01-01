@@ -78,6 +78,12 @@ describe("whoami", () => {
     expect(e.kind).toBe("not_logged_in");
   });
 
+  // GALAXY_API_KEY set from a file, say. Operations accept such a key, so this must too.
+  it.each(["\n", "\r\n", " \t"])("accepts a good key followed by %j", async (end) => {
+    const who = await createWhoami()(base(), `${galaxy.issueToken()}${end}`);
+    expect(who.username).toBe("fake-user");
+  });
+
   // The error for putting such a key in a header quotes it in full. It comes from GALAXY_API_KEY or a
   // `hosts.yml` edited by hand, as `login` refuses it.
   it.each([

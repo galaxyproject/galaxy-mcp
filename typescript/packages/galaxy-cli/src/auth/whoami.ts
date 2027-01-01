@@ -192,13 +192,16 @@ export function createWhoami(
     }
     signal?.throwIfAborted();
 
+    // As `fetch` trims a header's value: a key read from a file often ends in a line break, and
+    // operations work with one.
+    const sent = token.replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, "");
     // No header can carry it, and the error for trying quotes it in full. `login` refuses such a key,
     // but one from GALAXY_API_KEY or a hand-edited `hosts.yml` gets this far.
-    if (!isPlainToken(token)) throw new AuthError("not_logged_in", NOT_LOGGED_IN);
+    if (!isPlainToken(sent)) throw new AuthError("not_logged_in", NOT_LOGGED_IN);
 
     const ctx = createGalaxyContext({
       baseUrl,
-      apiKey: token,
+      apiKey: sent,
       fetchImpl: (input, init) => {
         // galaxy-ops knows nothing of our signal, timeout or User-Agent, so all three go on here.
         const timeout = AbortSignal.timeout(timeoutMs);
@@ -215,7 +218,7 @@ export function createWhoami(
       user = await getUser({}, ctx);
     } catch (e) {
       if (signal?.aborted) throw signal.reason ?? e;
-      throw mapFailure(e, baseUrl, token, timeoutMs);
+      throw mapFailure(e, baseUrl, sent, timeoutMs);
     }
     const u = user as { id?: unknown; username?: unknown; email?: unknown; is_admin?: unknown };
     const name =
