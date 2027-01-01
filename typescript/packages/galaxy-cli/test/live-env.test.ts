@@ -40,6 +40,14 @@ describe("the developer's live Galaxy credentials", () => {
       expect(process.env.GXY_LIVE_URL).toBeUndefined();
     });
 
+    it("does the same with the token the contract tests may be given", () => {
+      vi.stubEnv("GXY_CONTRACT_TOKEN", "canary-key");
+      const provide = vi.fn();
+      teardown = setup({ provide });
+      expect(provide).toHaveBeenCalledWith("gxyContractToken", "canary-key");
+      expect(process.env.GXY_CONTRACT_TOKEN).toBeUndefined();
+    });
+
     it("provides nothing when they are not set", () => {
       vi.stubEnv("GALAXY_URL", "");
       vi.stubEnv("GALAXY_API_KEY", "");

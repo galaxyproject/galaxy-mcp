@@ -21,7 +21,7 @@
  *   `expired_token`, or the token
  * - RFC 7009 revocation
  * - `/api/users/current`, which knows a user only by a token this server issued and has not
- *   revoked or expired
+ *   revoked or expired, sent as `x-api-key` (or as Bearer, with `acceptBearer`)
  *
  * It is a real HTTP server, not a stubbed `fetch`, for two reasons. The built binary in
  * e2e.int.test.ts is a separate process and cannot see anything mocked in this one. And the
@@ -51,6 +51,13 @@ export interface FakeGalaxyOptions {
   deviceExpiresIn?: number;
   /** Whether the metadata lists a `revocation_endpoint`. Default true. */
   revocationEndpoint?: boolean;
+  /**
+   * Whether a token is accepted as `Authorization: Bearer <token>` too. Default false, as Galaxy is
+   * today: it reads Bearer as an OIDC token, so a client of ours that switched to it has to fail.
+   * The contract tests turn it on, since RFC 6750 requires it of a server that says
+   * `token_type: "Bearer"`. A token is accepted as `x-api-key` whatever this says.
+   */
+  acceptBearer?: boolean;
   /** The one `client_id` the server knows. Default `galaxy-cli`; any other is `invalid_client`. */
   clientId?: string;
   /**
@@ -246,6 +253,7 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
   const deviceExpiresIn = options.deviceExpiresIn ?? 600;
   let deviceFlow = true;
   let revocation = options.revocationEndpoint ?? true;
+  const acceptBearer = options.acceptBearer ?? false;
   let metadataMode: MetadataMode = "ok";
   let versionMode: VersionMode = "ok";
   let invalidKey: "anonymous" | "forbidden" = "anonymous";
@@ -542,7 +550,9 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
         return;
       }
       const key = req.headers["x-api-key"];
-      const t = typeof key === "string" ? tokens.get(key) : undefined;
+      const bearer = /^Bearer (\S+)$/i.exec(req.headers.authorization ?? "")?.[1];
+      const presented = typeof key === "string" ? key : acceptBearer ? bearer : undefined;
+      const t = presented === undefined ? undefined : tokens.get(presented);
       if (tokenIsValid(t)) {
         json(res, 200, {
           id: `fake-id-${t.username}`,
