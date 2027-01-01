@@ -139,6 +139,11 @@ fails too, it says to revoke it in Galaxy's user preferences. A login over one t
 old secret back if it fails or is cancelled; if it cannot, it says the earlier login may no longer
 work and that logging in again will fix it.
 
+On a Mac, a login in the Keychain belongs to the `node` that stored it, so after you upgrade node macOS
+may ask whether the new one can use each login. Type your Mac login password and choose Always Allow. If
+you choose Deny, `gxy` can't use that login, and logging in again puts the new token in `hosts.yml` and
+leaves the old one in the Keychain. You can delete it in Keychain Access: it's named `gxy:<url>`.
+
 ### Which key and which Galaxy an operation uses
 
 The key, first match wins: `--api-key`, then the key of the `--profile` you name, then
@@ -280,7 +285,9 @@ Every line `gxy auth` prints for a person goes to stderr, and starts with a mark
 `✓` for something finished (`✓ Logged in to https://galaxy.example.org as ada`, `✓ Approved.`),
 `!` for something to notice (a retry, a warning, a token kept in plain text) and `✗` for the failure
 that ends a command, whose follow-on lines are indented under it. A wait has no mark and ends with
-`…`. Only the mark is coloured (green, yellow, red), and only on a terminal; see the variables below.
+`…`. Only the mark is coloured (green, yellow, red), and only on a terminal; see the variables below. A line too long for the terminal is wrapped between
+words and the rest of it indented, but a command in it is never broken, so it can be copied whole. In a
+pipe or a file nothing is wrapped.
 
 Whenever `gxy` is waiting, it says what for, how long it will wait at most, and what happens next,
 and it does not go quiet for more than about five seconds:
@@ -494,8 +501,12 @@ summary (abridged here):
 ✓ Galaxy: Galaxy 26.1.0 at https://usegalaxy.example.org, answered in 143 ms
 ✗ Login: Galaxy did not accept the GALAXY_API_KEY
   Fix: Check GALAXY_API_KEY, or unset it to use a stored login. Make a new key in Galaxy: ...
+
 7 checks, 1 warning, 1 problem
 ```
+
+On a terminal the marks are green, yellow and red, as in `gxy auth`, and `NO_COLOR`, `CLICOLOR` and
+`CLICOLOR_FORCE` work the same. Long lines are wrapped there as `gxy auth`'s are.
 
 What it checks, each on its own and with a time limit, so one that fails or hangs does not stop the
 rest:

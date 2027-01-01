@@ -319,6 +319,111 @@ describe("KeyringStore after an unlock prompt is dismissed", () => {
   });
 });
 
+// Deny on macOS's dialog is an answer for the one entry it is about.
+describe("KeyringStore after macOS refuses access to an entry", () => {
+  const mac = { platform: "darwin" } as const;
+  async function refusing() {
+    const kr = new FakeKeyring();
+    await new KeyringStore(kr, 30).set(baseUrl, "a", "x");
+    kr.calls.length = 0;
+    kr.mode = "deny";
+    return kr;
+  }
+
+  it("does not read or write that entry again, and gives the reason", async () => {
+    const kr = await refusing();
+    const s = new KeyringStore(kr, 30, mac);
+    await expect(s.get(baseUrl, "a")).rejects.toMatchObject({
+      message: "gxy could not use this login in the macOS Keychain (User canceled the operation).",
+      refused: true,
+    });
+    await expect(s.set(baseUrl, "a", "y")).rejects.toMatchObject({
+      message:
+        "gxy could not use this login in the macOS Keychain (User canceled the operation), so a write was not tried.",
+      refused: true,
+    });
+    expect(kr.calls).toEqual(["get"]);
+  });
+
+  it("still tries a delete, which macOS answers without a dialog", async () => {
+    const kr = await refusing();
+    const s = new KeyringStore(kr, 30, mac);
+    await s.get(baseUrl, "a").catch(() => undefined);
+    await expect(s.delete(baseUrl, "a")).rejects.toThrow(/Invalid attempt to change the owner/);
+    kr.mode = "ok";
+    expect(await s.delete(baseUrl, "a")).toBe(true);
+    expect(kr.data.size).toBe(0);
+  });
+
+  it("does not take a delete that found nothing as proof, when it may not look", async () => {
+    const kr = await refusing();
+    const s = new KeyringStore(kr, 30, mac);
+    await s.get(baseUrl, "a").catch(() => undefined);
+    kr.delete = async () => false;
+    await expect(s.delete(baseUrl, "a")).rejects.toThrow(/so a check after delete was not tried/);
+  });
+
+  it("still asks for another account's entry, and for another Galaxy's", async () => {
+    const kr = await refusing();
+    const s = new KeyringStore(kr, 30, mac);
+    await s.get(baseUrl, "a").catch(() => undefined);
+    kr.mode = "ok";
+    expect(await s.get(baseUrl, "b")).toBeNull();
+    expect(await s.get("https://other.example" as typeof baseUrl, "a")).toBeNull();
+    await expect(s.get(baseUrl, "a")).rejects.toThrow(/was not tried/);
+  });
+
+  it("knows a refusal in another language", async () => {
+    const kr = await refusing();
+    kr.get = async () => {
+      kr.calls.push("get");
+      throw new Error("Platform failure: Der Vorgang wurde vom Benutzer abgebrochen.");
+    };
+    const s = new KeyringStore(kr, 30, mac);
+    await s.get(baseUrl, "a").catch(() => undefined);
+    await expect(s.set(baseUrl, "a", "y")).rejects.toThrow(/abgebrochen\), so a write was not/);
+    expect(kr.calls).toEqual(["get"]);
+  });
+
+  // @napi-rs/keyring words the same failure differently from one version to the next.
+  it.each(["Platform failure", "Couldn't access platform storage"])(
+    "knows a refused write that starts with %s",
+    async (prefix) => {
+      const kr = await refusing();
+      kr.set = async () => {
+        throw new Error(`${prefix}: The specified item already exists in the keychain.`);
+      };
+      await expect(new KeyringStore(kr, 30, mac).set(baseUrl, "a", "y")).rejects.toMatchObject({
+        refused: true,
+        message:
+          "gxy could not use this login in the macOS Keychain (The specified item already exists in the keychain).",
+      });
+    },
+  );
+
+  // The suite runs on a Mac too, where the platform is not passed in: these must not turn into refusals.
+  it("leaves a Secret Service handshake flake its retry, though it starts with the same words", async () => {
+    const kr = await refusing();
+    kr.mode = "ok";
+    const real = kr.get.bind(kr);
+    let failed = false;
+    kr.get = async (...args) => {
+      if (failed) return real(...args);
+      failed = true;
+      throw new Error("Platform failure: DBus error: Client public key size is invalid");
+    };
+    expect(await new KeyringStore(kr, 30, mac).get(baseUrl, "a")).toBe("x");
+  });
+
+  it("is only for macOS: the same words from a Secret Service are an ordinary failure", async () => {
+    const kr = await refusing();
+    const s = new KeyringStore(kr, 30, { platform: "linux" });
+    await expect(s.get(baseUrl, "a")).rejects.toMatchObject({ refused: false });
+    kr.mode = "ok";
+    expect(await s.get(baseUrl, "a")).toBe("x");
+  });
+});
+
 // A backend can report a delete that did not happen (a locked collection, a different item
 // matched). `FakeKeyring` in "undeletable" mode does exactly that: it answers true and keeps the
 // secret. A token that quietly stays after `logout` is the outcome the read-back exists to prevent.

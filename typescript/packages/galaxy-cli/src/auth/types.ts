@@ -276,8 +276,11 @@ interface AuthIo {
   stdin: NodeJS.ReadableStream;
   /** Machine-readable output only: a token, a JSON object. */
   stdout: { write(s: string): void };
-  /** Everything meant for a person. `isTTY` is set on a terminal, where a status line can be redrawn. */
-  stderr: { write(s: string): void; isTTY?: boolean };
+  /**
+   * Everything meant for a person. `isTTY` is set on a terminal, where a status line can be redrawn
+   * and long lines are wrapped to `columns`.
+   */
+  stderr: { write(s: string): void; isTTY?: boolean; columns?: number };
   /** stdin and stderr are both terminals, so it is safe to prompt. */
   interactive: boolean;
 }
