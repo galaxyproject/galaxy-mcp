@@ -332,6 +332,11 @@ export interface AuthDeps {
    */
   ignoredLoginHost?(): { source: "dotenv"; url: string } | undefined;
   /**
+   * The `.env` whose `GALAXY_URL` is the Galaxy `resolveHost(explicit)` gives, or undefined when
+   * something else names it.
+   */
+  hostFromDotenv?(explicit?: string): string | undefined;
+  /**
    * Which source an operation run now would take its key from for this Galaxy (`config.ts`'s
    * order, with the flags and environment of this run), with the text to show for it. `id` is
    * null when the operation would go to another Galaxy or would not run, and the label says so.

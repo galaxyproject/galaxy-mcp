@@ -246,6 +246,22 @@ describe("operations and auth pick the same Galaxy", () => {
     });
   }
 
+  // Only when it is the `.env` that decides, which is what the "not logged in" message goes by.
+  it.each([
+    ["dotenv", true],
+    ["stored", false],
+    ["profile over .env", false],
+  ])("know whether the .env named it, on the %s step", async (name, fromDotenv) => {
+    const c = cases[name]!;
+    await writeFile(join(tmp.path, ".env"), c.dotenv ?? "");
+    const deps = createAuthDeps("gxy", () => c.flags);
+    const file = join(tmp.path, ".env");
+    expect(deps.hostFromDotenv?.()).toBe(fromDotenv ? file : undefined);
+    expect(deps.hostFromDotenv?.(A)).toBeUndefined(); // `--host` is given
+    vi.stubEnv("GALAXY_URL", A);
+    expect(deps.hostFromDotenv?.()).toBeUndefined();
+  });
+
   // An unknown profile is refused by both, rather than quietly falling back to the stored login.
   it("both refuse an unknown --profile", async () => {
     const flags = { profile: "typo" };

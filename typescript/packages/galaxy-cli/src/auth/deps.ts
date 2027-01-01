@@ -2,7 +2,7 @@ import { describeKeyReport, keySourceFor, loadSources, requireProfile } from "..
 import { version } from "../../package.json";
 import { openBrowser, canOpenBrowser } from "./browser";
 import { createDebug, debugFetch, debugStore, debugWhoami, describeEnvironment } from "./debug";
-import { resolveHost } from "./host";
+import { pickHost, resolveHost } from "./host";
 import { colourEnabled, paintMarks } from "./marks";
 import { discover, type DiscoverOptions } from "./oauth";
 import { withSlowNotice } from "./slow-request";
@@ -97,6 +97,19 @@ export function createAuthDeps(
         forLogin: purpose === "login",
         store,
       });
+    },
+    hostFromDotenv: (explicit) => {
+      const g = globals();
+      const src = loadSources();
+      if (!src.dotenv.GALAXY_URL) return undefined;
+      const { source } = pickHost({
+        flag: explicit ?? g.url,
+        env,
+        dotenv: src.dotenv,
+        profileUrl: g.profile ? src.profiles[g.profile]?.galaxy_url : undefined,
+        storedBaseUrls: [],
+      });
+      return source === "dotenv" ? (src.dotenvPath ?? ".env") : undefined;
     },
     // The same refusal `resolveHost` makes, for `status`, which lists logins without resolving a host.
     checkProfile: () => {

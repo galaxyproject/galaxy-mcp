@@ -6,6 +6,7 @@ import { wasAnswered } from "../network";
 import { keyringService } from "../keyring-store";
 import { fileAccessPhrase, hostsFile, tildePath } from "../paths";
 import { sanitize } from "../sanitize";
+import { loginHint } from "../shell";
 import {
   AuthError,
   type AuthDeps,
@@ -153,14 +154,24 @@ export async function requireLogin(deps: AuthDeps, explicitHost?: string): Promi
       );
     throw e;
   }
-  return requireLoginAt(deps, baseUrl);
+  return requireLoginAt(deps, baseUrl, deps.hostFromDotenv?.(explicitHost));
 }
 
-/** `requireLogin` for a Galaxy the caller has already settled on. */
-export async function requireLoginAt(deps: AuthDeps, baseUrl: BaseUrl): Promise<StoredLogin> {
+/**
+ * `requireLogin` for a Galaxy the caller has already settled on. `dotenv` is the `.env` that named it,
+ * if one did: a person about to log in where a repository's file points them should know that it did.
+ */
+export async function requireLoginAt(
+  deps: AuthDeps,
+  baseUrl: BaseUrl,
+  dotenv?: string,
+): Promise<StoredLogin> {
   const login = await deps.store.get(baseUrl);
-  const hint = `${deps.commandName} auth login --host ${baseUrl}`;
-  if (!login) throw new AuthError("not_logged_in", `Not logged in to ${baseUrl}. Run: ${hint}`);
+  const hint = loginHint(deps.commandName, baseUrl);
+  if (!login) {
+    const named = dotenv === undefined ? "" : ` (the GALAXY_URL in ${sanitize(dotenv)})`;
+    throw new AuthError("not_logged_in", `Not logged in to ${baseUrl}${named}. Run: ${hint}`);
+  }
   if (login.expiresAt !== null && isExpired(login.expiresAt, deps.now())) {
     throw new AuthError(
       "not_logged_in",

@@ -30,6 +30,7 @@ import {
   nextStamp,
   type StatusLine,
 } from "../status-line";
+import { loginHint } from "../shell";
 import { trustedVerificationUri } from "../verification-uri";
 import { wrapLines } from "../wrap";
 
@@ -122,7 +123,7 @@ function tokenWarnings(expiresAt: string | null): string[] {
 function noDeviceLogin(deps: AuthDeps, baseUrl: string, why: string): AuthError {
   return new AuthError(
     "unsupported",
-    `${baseUrl} does not offer device login yet (${why}). Paste an API key instead: ${deps.commandName} auth login --host ${baseUrl} --with-token`,
+    `${baseUrl} does not offer device login yet (${why}). Paste an API key instead: ${loginHint(deps.commandName, baseUrl)} --with-token`,
   );
 }
 
@@ -306,7 +307,7 @@ function printLoginJson(
 /** A key pasted on stdin, or typed at a terminal (without echo, so it stays off the screen and out of scrollback). */
 async function loginWithToken(ctx: LoginContext): Promise<number> {
   const { deps, opts, signal, baseUrl, err, hooks } = ctx;
-  const pipeIn = `printf %s "$KEY" | ${deps.commandName} auth login --host ${baseUrl} --with-token`;
+  const pipeIn = `printf %s "$KEY" | ${loginHint(deps.commandName, baseUrl)} --with-token`;
   let typed: string;
   // Whether to prompt follows stdin alone: a terminal on stdin is read in cooked mode, which
   // echoes the key and waits for Ctrl-D, whatever stderr is. The prompt goes to stderr, so when
@@ -381,7 +382,7 @@ async function refuseIfDown({ deps, signal, baseUrl, hooks }: LoginContext): Pro
 /** The device flow (RFC 8628). */
 async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
   const { deps, opts, signal, baseUrl, err, session, status, hooks } = ctx;
-  const keyHint = `${deps.commandName} auth login --host ${baseUrl} --with-token`;
+  const keyHint = `${loginHint(deps.commandName, baseUrl)} --with-token`;
   // This flow issues a token before it can store one, so what would stop it being stored is
   // found first: a login a newer gxy wrote for this Galaxy, a `hosts.yml` that cannot be read, a
   // keyring login that GXY_NO_KEYRING stops being replaced. Otherwise a token would be issued and

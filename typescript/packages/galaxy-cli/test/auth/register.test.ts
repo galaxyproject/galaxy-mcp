@@ -100,6 +100,65 @@ describe("the auth commands", () => {
     });
   });
 
+  // `--host "$GALAXY"` with the variable unset is an empty flag, not a missing one: going on to
+  // GALAXY_URL or the only stored login would act on a Galaxy nobody named.
+  describe("refuse a Galaxy that is not clearly named", () => {
+    const refusal = async (argv: string[]) => {
+      const write = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+      try {
+        const result = await run(argv);
+        return { ...result, err: write.mock.calls.map((c) => String(c[0])).join("") };
+      } finally {
+        write.mockRestore();
+      }
+    };
+    const commands = ["login", "status", "token", "env", "headers", "logout"];
+
+    it.each(commands)("auth %s with an empty --host or --url", async (cmd) => {
+      for (const value of ["", "  "]) {
+        for (const [argv, flag] of [
+          [["auth", cmd, "--host", value], "--host"],
+          [["--url", value, "auth", cmd], "--url"],
+        ] as const) {
+          const { h, code, err, makeAuthDeps } = await refusal([...argv]);
+          expect(err).toBe(`${flag} is empty. Give it a Galaxy's URL, or leave it out.\n`);
+          expect(code).toBe(64);
+          expect(makeAuthDeps).not.toHaveBeenCalled();
+          expect(h.cap.out).toBe("");
+          expect(h.store.logins.size).toBe(1); // the stored login is still there
+        }
+      }
+    });
+
+    it.each(commands)("auth %s with a --host and a --url for two Galaxies", async (cmd) => {
+      const { code, err, makeAuthDeps } = await refusal([
+        "--url",
+        "https://other.example.org",
+        "auth",
+        cmd,
+        "--host",
+        HOST_ARG,
+      ]);
+      expect(err).toMatch(/^--host and --url name different Galaxies\./);
+      expect(code).toBe(64);
+      expect(makeAuthDeps).not.toHaveBeenCalled();
+    });
+
+    it("but not two spellings of one Galaxy", async () => {
+      const argv = [
+        "--url",
+        `${HOST_ARG}/api/`,
+        "auth",
+        "token",
+        "--host",
+        "dev.galaxy.example.org",
+      ];
+      const { h, code } = await run(argv);
+      expect(code).toBe(0);
+      expect(h.cap.out).toBe(`${FAKE_TOKEN}\n`);
+    });
+  });
+
   // The other auth commands: `--profile` finds their host (an unknown name is refused by
   // `requireProfile`, not here), and `--api-key` is ignored by all of them but `status`, so it is
   // refused too. `status` reports on the key operations would use, `--api-key` included.

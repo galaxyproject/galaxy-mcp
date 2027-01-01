@@ -24,6 +24,38 @@ export class NoLoginHostError extends AuthError {
   }
 }
 
+/**
+ * Check what an `auth` command was given for its `--host` and the global `--url`, which mean the same
+ * thing there.
+ *
+ * Neither may be empty, which is what `--host "$GALAXY"` gives when the variable is not set: taken as
+ * "no flag", it would go on to `GALAXY_URL` or the only stored login, and print a token or remove a
+ * login for a Galaxy the person did not name. (Operations do take an empty `--url` as unset.) And if
+ * the two name different Galaxies, neither is picked over the other.
+ */
+export function checkHostFlags(host: string | undefined, url: string | undefined): void {
+  for (const [flag, value] of [
+    ["--host", host],
+    ["--url", url],
+  ] as const) {
+    if (value?.trim() === "")
+      throw new AuthError("usage", `${flag} is empty. Give it a Galaxy's URL, or leave it out.`);
+  }
+  if (host === undefined || url === undefined) return;
+  let same: boolean;
+  try {
+    same = normalizeBaseUrl(host) === normalizeBaseUrl(url);
+  } catch {
+    // One that cannot be read is only the same as itself; what is wrong with it is said later.
+    same = host.trim() === url.trim();
+  }
+  if (!same)
+    throw new AuthError(
+      "usage",
+      "--host and --url name different Galaxies. They mean the same thing, so give only one.",
+    );
+}
+
 export type HostSource = "flag" | "env" | "dotenv" | "profile" | "stored";
 
 interface PickHostInput {
