@@ -81,7 +81,7 @@ describe("create_page", () => {
   });
 
   it("still treats an empty history id as absent, so an empty one makes a report", async () => {
-    const POST = vi.fn(() => ({ data: { id: "p1", content_format: "markdown" }, response: { status: 200 } }));
+    const POST = vi.fn((_path: string, _init?: any) => ({ data: { id: "p1", content_format: "markdown" }, response: { status: 200 } }));
     await createPage({ historyId: "", title: "T", slug: "s" }, ctxWith(mockClient({ POST })));
     const body = POST.mock.calls[0]?.[1]?.body as Record<string, unknown>;
     expect(body).not.toHaveProperty("history_id");

@@ -8,6 +8,7 @@
     "ignoreDeprecations": "6.0",
     "strict": true,
     "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
     "declaration": true,
     "esModuleInterop": true,
     "skipLibCheck": true,

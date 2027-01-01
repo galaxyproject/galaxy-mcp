@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { getWorkflowDetailsOp, getWorkflowDetails } from "../../src/operations/get-workflow-details";
+import { getWorkflowDetails } from "../../src/operations/get-workflow-details";
 import { mockClient } from "../util/mock-client";
 import { DEFAULT_POLL } from "../../src/context";
 import type { GalaxyContext } from "../../src/context";

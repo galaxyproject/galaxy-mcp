@@ -511,7 +511,7 @@ Run `galaxy-cli <command> --help` for the exact arguments of any operation.
 ## Development
 
 ```bash
-pnpm -r typecheck    # tsc --noEmit (strict)
+pnpm -r typecheck    # tsc --noEmit (strict), source and tests
 pnpm -r test         # vitest
 pnpm depcruise       # enforce the surface -> core import boundary
 pnpm -r build        # tsup -> dist/

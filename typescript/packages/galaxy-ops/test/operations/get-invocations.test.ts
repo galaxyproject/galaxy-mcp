@@ -32,12 +32,12 @@ const page = (n: number, from = 0) => Array.from({ length: n }, (_, k) => summar
  * invocation are the subject of their own tests below, so their requests are answered and
  * left out here.
  */
-const withoutRollup = (handlers: any) => ({
+const withoutRollup = (handlers: Parameters<typeof mockClient>[0]) => ({
   ...handlers,
   GET: (path: string, init: any) =>
     path.endsWith("/jobs_summary")
       ? { data: { states: {} }, response: { status: 200 } }
-      : handlers.GET(path, init),
+      : handlers.GET!(path, init),
 });
 
 const asList = (result: unknown): InvocationSummary[] => result as InvocationSummary[];

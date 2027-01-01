@@ -562,7 +562,7 @@ describe("fetchWithInactivityTimeout", () => {
       (e: unknown) => e as Error,
     );
     expect(err).toBeInstanceOf(QuayRequestError);
-    expect(err.message).toContain("Read timed out.");
+    expect((err as Error).message).toContain("Read timed out.");
   });
 
   it("still holds the body to one timeout between chunks after a slow start", async () => {
@@ -573,7 +573,7 @@ describe("fetchWithInactivityTimeout", () => {
       (e: unknown) => e as Error,
     );
     expect(err).toBeInstanceOf(QuayRequestError);
-    expect(err.message).toContain("Read timed out.");
+    expect((err as Error).message).toContain("Read timed out.");
   });
 
   it("gives up when the stream goes quiet for longer than the timeout", async () => {
@@ -582,7 +582,7 @@ describe("fetchWithInactivityTimeout", () => {
       (e: unknown) => e as Error,
     );
     expect(err).toBeInstanceOf(QuayRequestError);
-    expect(err.message).toContain("Read timed out.");
+    expect((err as Error).message).toContain("Read timed out.");
   });
 
   it("gives up when the response never starts", async () => {
@@ -784,7 +784,7 @@ describe("quayTagsFor (a malformed 200)", () => {
     expect(err).toBeInstanceOf(QuayMalformedResponseError);
     // Not a QuayRequestError, so recommendContainer lets it out instead of degrading.
     expect(err).not.toBeInstanceOf(QuayRequestError);
-    expect(err.message).toContain(message);
+    expect((err as Error).message).toContain(message);
   });
 
   it("never fabricates a tag out of a list-shaped tag map", async () => {

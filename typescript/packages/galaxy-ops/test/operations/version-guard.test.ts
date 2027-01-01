@@ -232,7 +232,7 @@ describe("a call that cannot learn the version", () => {
       (ctx) => runWithEnvelope(listPagesOp as never, {} as never, ctx),
     ],
     ["the named export", (ctx) => listPages({}, ctx)],
-    ["the op object's own run", (ctx) => listPagesOp.run({}, ctx)],
+    ["the op object's own run", (ctx) => listPagesOp.run({} as never, ctx)],
   ];
 
   it.each(entryPoints)("probes once and proceeds on an unknown version: %s", async (_name, call) => {
@@ -321,7 +321,7 @@ describe("an op object someone assembled themselves", () => {
     for (const call of [
       (ctx: GalaxyContext) => runWithEnvelope(stricter as never, {} as never, ctx),
       (ctx: GalaxyContext) => runOperation(stricter as never, {} as never, ctx),
-      (ctx: GalaxyContext) => stricter.run({}, ctx),
+      (ctx: GalaxyContext) => stricter.run({} as never, ctx),
     ]) {
       const { ctx, paths } = serverAt("26.1");
       expect(await refusedBy(() => call(ctx))).toBe(true);
@@ -336,10 +336,10 @@ describe("an op object someone assembled themselves", () => {
     for (const call of [
       (ctx: GalaxyContext) => runWithEnvelope(weaker as never, { historyId: "H" } as never, ctx),
       (ctx: GalaxyContext) => runOperation(weaker as never, { historyId: "H" } as never, ctx),
-      (ctx: GalaxyContext) => weaker.run({ historyId: "H" }, ctx),
+      (ctx: GalaxyContext) => weaker.run({ historyId: "H" } as never, ctx),
       (ctx: GalaxyContext) =>
         ({ ...listPagesOp, requires: { galaxy: ">=26.0" }, run: listPagesOp.run.bind(listPagesOp) })
-          .run({ historyId: "H" }, ctx),
+          .run({ historyId: "H" } as never, ctx),
     ]) {
       const { ctx, paths } = serverAt("26.0");
       expect(await refusedBy(() => call(ctx))).toBe(true);
@@ -360,10 +360,10 @@ describe("an op object someone assembled themselves", () => {
     for (const call of [
       (ctx: GalaxyContext) => runWithEnvelope(copy as never, { historyId: "H" } as never, ctx),
       (ctx: GalaxyContext) => runOperation(copy as never, { historyId: "H" } as never, ctx),
-      (ctx: GalaxyContext) => copy.run({ historyId: "H" }, ctx),
+      (ctx: GalaxyContext) => copy.run({ historyId: "H" } as never, ctx),
       // and the original, which is the one that was being weakened
       (ctx: GalaxyContext) => listPages({ historyId: "H" }, ctx),
-      (ctx: GalaxyContext) => listPagesOp.run({ historyId: "H" }, ctx),
+      (ctx: GalaxyContext) => listPagesOp.run({ historyId: "H" } as never, ctx),
     ]) {
       const { ctx, paths } = serverAt("26.0");
       expect(await refusedBy(() => call(ctx))).toBe(true);
@@ -403,7 +403,7 @@ describe("an op object someone assembled themselves", () => {
     for (const call of [
       (ctx: GalaxyContext) => runWithEnvelope(listPagesOp as never, { historyId: "H" } as never, ctx),
       (ctx: GalaxyContext) => listPages({ historyId: "H" }, ctx),
-      (ctx: GalaxyContext) => listPagesOp.run({ historyId: "H" }, ctx),
+      (ctx: GalaxyContext) => listPagesOp.run({ historyId: "H" } as never, ctx),
     ]) {
       const { ctx, paths } = serverAt("26.0");
       expect(await refusedBy(() => call(ctx))).toBe(true);
@@ -423,7 +423,7 @@ describe("an op object someone assembled themselves", () => {
     };
     const { ctx } = serverAt("26.0");
     const viaEnvelope = await messageFrom(() => runWithEnvelope(alias as never, {} as never, ctx));
-    const viaRun = await messageFrom(() => alias.run({}, ctx));
+    const viaRun = await messageFrom(() => alias.run({} as never, ctx));
     expect(viaRun).toContain("my_pages");
     expect(viaRun).toBe(viaEnvelope);
   });
@@ -432,7 +432,7 @@ describe("an op object someone assembled themselves", () => {
     // Never less guarded than the op it was made from.
     const { requires: _dropped, ...without } = listPagesOp;
     const { ctx, paths } = serverAt("26.0");
-    expect(await refusedBy(() => (without as typeof listPagesOp).run({}, ctx))).toBe(true);
+    expect(await refusedBy(() => (without as typeof listPagesOp).run({} as never, ctx))).toBe(true);
     expect(paths).not.toContain("/api/pages");
   });
 

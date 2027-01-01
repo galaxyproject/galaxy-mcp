@@ -93,7 +93,7 @@ describe("search_iwc_workflows", () => {
   it("project message includes query and count", async () => {
     __setIwcCacheForTest([WF_RNA]);
     const out = await searchIwcWorkflows({ query: "rna" }, ctxWith(mockClient({})));
-    const meta = searchIwcWorkflowsOp.project!(out, { query: "rna" });
+    const meta = searchIwcWorkflowsOp.project!(out, { query: "rna" } as any);
     expect(meta.message).toBe("Found 1 IWC workflows matching 'rna', returning 1");
   });
 });

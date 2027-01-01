@@ -1,0 +1,13 @@
+// Type-checks the tests along with the source; `pnpm typecheck` runs it after the source alone.
+// An index lookup is not `| undefined` here: if the element is missing, the test that reads it
+// fails anyway. tsconfig.json keeps that check on for src.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": "../..",
+    "noUncheckedIndexedAccess": false,
+    "allowImportingTsExtensions": true
+  },
+  "include": ["src", "test"]
+}

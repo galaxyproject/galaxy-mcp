@@ -3,7 +3,6 @@ import { updatePageOp, updatePage } from "../../src/operations/update-page";
 import { runWithEnvelope } from "../../src/operations/registry";
 import { mockClient } from "../util/mock-client";
 import { DEFAULT_POLL } from "../../src/context";
-import { GalaxyConnectionError } from "../../src/errors";
 import type { GalaxyContext } from "../../src/context";
 
 const ctxWith = (client: any): GalaxyContext => ({ client, poll: DEFAULT_POLL });
@@ -47,7 +46,7 @@ describe("update_page", () => {
   // its edit_source, which Galaxy answers. update_history does refuse its empty update, and
   // copying that sibling's rule into this tool would be a rule one surface has.
   it("sends an edit that changes nothing, because the other server sends it", async () => {
-    const PUT = vi.fn(() => ({ data: { id: "page1" }, response: { status: 200 } }));
+    const PUT = vi.fn((_path: string, _init?: any) => ({ data: { id: "page1" }, response: { status: 200 } }));
     await updatePage({ pageId: "page1" }, ctxWith(mockClient({ PUT })));
     expect(PUT).toHaveBeenCalledOnce();
     expect(PUT.mock.calls[0]?.[1]?.body).toEqual({ edit_source: "agent" });

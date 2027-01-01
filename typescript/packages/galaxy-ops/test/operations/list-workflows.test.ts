@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { listWorkflowsOp, listWorkflows } from "../../src/operations/list-workflows";
+import { listWorkflows } from "../../src/operations/list-workflows";
 import { mockClient } from "../util/mock-client";
 import { workflowIndex } from "../util/tool-fixture";
 import { DEFAULT_POLL } from "../../src/context";

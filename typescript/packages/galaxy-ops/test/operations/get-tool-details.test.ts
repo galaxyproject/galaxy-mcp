@@ -38,7 +38,7 @@ describe("get_tool_details", () => {
       });
       const out = await getToolDetails({ toolId: "Cut1", ioDetails: true, toolVersion: "1.0.2" }, ctxWith(client));
       expect(out.version).toBe("1.0.2");
-      expect(getToolDetailsOp.project?.(out, { toolId: "Cut1", ioDetails: true, toolVersion: "1.0.2" }, {})).toEqual({
+      expect(getToolDetailsOp.project?.(out, { toolId: "Cut1", ioDetails: true, toolVersion: "1.0.2" }, new Map())).toEqual({
         message: "Retrieved details for tool 'Cut1' at version 1.0.2",
       });
     });
@@ -50,7 +50,7 @@ describe("get_tool_details", () => {
         },
       });
       await getToolDetails({ toolId: "cat1", toolVersion: null }, ctxWith(client));
-      expect(getToolDetailsOp.project?.({ id: "cat1", name: "Concatenate" }, { toolId: "cat1", ioDetails: false, toolVersion: null }, {})).toEqual({
+      expect(getToolDetailsOp.project?.({ id: "cat1", name: "Concatenate" }, { toolId: "cat1", ioDetails: false, toolVersion: null }, new Map())).toEqual({
         message: "Retrieved details for tool 'cat1'",
       });
     });

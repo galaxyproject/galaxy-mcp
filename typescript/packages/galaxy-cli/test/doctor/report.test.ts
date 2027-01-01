@@ -3,7 +3,6 @@
  * name in each fix, and that a failing check does not end the run.
  */
 import { describe, expect, it, vi } from "vitest";
-import { AuthError } from "../../src/auth/types";
 import { formatFinding, formatSummary } from "../../src/doctor/run";
 import type { Finding } from "../../src/doctor/types";
 import { doctorHarness, fakeLogin, HOME } from "./harness";
