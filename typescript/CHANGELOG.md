@@ -19,6 +19,15 @@ On a terminal, the `✓`, `!` and `✗` that open `gxy doctor`'s lines are green
 already are in `gxy auth`, and `NO_COLOR`, `CLICOLOR` and `CLICOLOR_FORCE` work the same. A blank line
 now sets the summary apart from the checks, in a pipe too. `--json` is unchanged.
 
+### The skill file tells agents about `gxy doctor`
+
+The `SKILL.md` that `gxy skill` prints now lists `gxy doctor` and its flags, and says to run
+`gxy doctor --json`, for the same Galaxy, when a login or the connection fails and the error does
+not say why. Its exit-code table covers `doctor` too: 1 when a check fails, 130 on Ctrl-C.
+After a 403, it now has an agent go by what `gxy auth status --json` says: a login that could not be
+checked may be fine, so the agent waits rather than asking for a new one.
+Regenerate an installed skill file with `gxy skill --out <skills-dir> --force`.
+
 ### `gxy api` reads any Galaxy API path with your login
 
 `gxy api <path>` (also `galaxy-cli api`) makes one GET request to the Galaxy API and prints the body
