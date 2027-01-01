@@ -1,0 +1,14 @@
+// Type-checks the tests along with the source; `pnpm typecheck` runs it after the source alone.
+// - noUncheckedIndexedAccess: a lookup is not `| undefined` in a test. If the element is missing,
+//   reading a field of it throws, and the test fails. tsconfig.json keeps the check on for src.
+// - allowImportingTsExtensions: browser-entry.test.ts imports the registry by its file name.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": ".",
+    "noUncheckedIndexedAccess": false,
+    "allowImportingTsExtensions": true
+  },
+  "include": ["src", "test"]
+}

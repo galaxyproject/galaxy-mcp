@@ -39,7 +39,7 @@
   "scripts": {
     "build": "tsc --noEmit && tsup && rollup -c rollup.dts.config.mjs",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json"
   },
   "dependencies": {
     "@galaxyproject/galaxy-api-client": "^26.1.2",

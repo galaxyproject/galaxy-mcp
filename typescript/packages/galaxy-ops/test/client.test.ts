@@ -3,7 +3,7 @@ import { createGalaxyClient } from "../src/client";
 
 describe("createGalaxyClient", () => {
   it("sends x-api-key and resolves baseUrl", async () => {
-    const fetchSpy = vi.fn(async () =>
+    const fetchSpy = vi.fn(async (..._args: Parameters<typeof fetch>) =>
       new Response(JSON.stringify({ id: "1", username: "u", email: "e@x" }), {
         status: 200,
         headers: { "content-type": "application/json" },

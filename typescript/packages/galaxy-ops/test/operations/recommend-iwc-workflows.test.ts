@@ -5,7 +5,6 @@ import { DEFAULT_POLL } from "../../src/context";
 import type { GalaxyContext } from "../../src/context";
 import { mockClient } from "../util/mock-client";
 import { runWithEnvelope } from "../../src/operations/registry";
-import { iwcMixedManifest } from "../util/iwc-fixture";
 
 const ctxWith = (client: ReturnType<typeof mockClient>): GalaxyContext => ({ client, poll: DEFAULT_POLL });
 const mockCtx = ctxWith(mockClient({}));

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 import { uploadFileFromUrl, uploadFileFromUrlOp } from "../../src/operations/upload-file-from-url";
 import { mockClient } from "../util/mock-client";
 import { DEFAULT_POLL } from "../../src/context";
@@ -75,12 +75,12 @@ describe("upload_file_from_url", () => {
   });
 
   it("(d) project() message references historyId", () => {
-    const meta = uploadFileFromUrlOp.project!({}, { url: "https://x.com/f.fa", historyId: "h42" });
+    const meta = uploadFileFromUrlOp.project!({}, { url: "https://x.com/f.fa", historyId: "h42", fileType: "auto", dbkey: "?" });
     expect(meta.message).toContain("h42");
   });
 
   it("(e) project() message uses '(default)' when historyId absent", () => {
-    const meta = uploadFileFromUrlOp.project!({}, { url: "https://x.com/f.fa" });
+    const meta = uploadFileFromUrlOp.project!({}, { url: "https://x.com/f.fa", fileType: "auto", dbkey: "?" });
     expect(meta.message).toContain("(default)");
   });
 });

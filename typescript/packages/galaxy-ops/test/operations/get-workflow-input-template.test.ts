@@ -266,7 +266,7 @@ describe("get_workflow_input_template", () => {
       inputs_by: "step_index|step_uuid",
       warnings: [],
     };
-    const msg = getWorkflowInputTemplateOp.project!(fakeOut as any, { workflowId: "wf42" });
+    const msg = getWorkflowInputTemplateOp.project!(fakeOut as any, { workflowId: "wf42", verbose: false });
     expect(msg.message).toBe(
       "Built an input template for workflow 'wf42' (1 slot(s), source: style=run). " +
         "Fill inputs_template and invoke with inputs_by='step_index|step_uuid'.",
@@ -283,7 +283,7 @@ describe("get_workflow_input_template", () => {
       warnings: [],
       guide: { summary: "", notes: ["options resolve at run time"] },
     };
-    const msg = getWorkflowInputTemplateOp.project!(fakeOut as any, { workflowId: "wf42" });
+    const msg = getWorkflowInputTemplateOp.project!(fakeOut as any, { workflowId: "wf42", verbose: false });
     expect(msg.message).toContain("(0 slot(s), source: ga-fallback)");
   });
 

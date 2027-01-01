@@ -51,37 +51,6 @@ export const iwcManifest = (count: number): IwcWorkflow[] =>
   Array.from({ length: count }, (_, k) => iwcWorkflow(k + 1));
 
 /**
- * A manifest with two distinct topics, alternating.
- *
- * A corpus where every entry says the same thing gives BM25 an inverse
- * document frequency of zero for every term, so nothing scores above zero and
- * a relevance test silently measures nothing. Two topics keep the ranking real.
- */
-export function iwcMixedManifest(count: number): IwcWorkflow[] {
-  return Array.from({ length: count }, (_, k) => {
-    const wf = iwcWorkflow(k + 1);
-    if (k % 2 === 0) return wf;
-    const slug = `chipseq-peaks-${k + 1}`;
-    return {
-      ...wf,
-      trsID: `#workflow/github.com/iwc-workflows/${slug}/main`,
-      definition: {
-        ...wf.definition,
-        name: `ChIP-seq peak calling (${slug})`,
-        annotation:
-          "Quality control, Bowtie2 alignment, MACS2 peak calling and annotation for ChIP-seq " +
-          "experiments with matched input controls.",
-        tags: ["epigenomics", "chipseq", "peak-calling", "illumina"],
-      },
-      readme:
-        "# ChIP-seq\n\nAligns ChIP and input libraries with Bowtie2, calls peaks with MACS2 and " +
-        "annotates them against a reference gene set. Expects matched input controls.",
-      categories: ["Epigenetics"],
-    };
-  });
-}
-
-/**
  * A manifest entry whose summary is as big as a heavily documented workflow's.
  *
  * The summary is what the listings return, so this pads the fields that survive

@@ -106,7 +106,7 @@ describe("invoke_workflow op", () => {
       POST: () => ({ data: INVOCATION_RESPONSE, response: { status: 200 } }),
     });
     const out = await invokeWorkflow({ workflowId: "wf1" }, ctxWith(client));
-    expect(out.id).toBe("inv42");
+    expect(out).toMatchObject({ id: "inv42" });
     expect(datasetsGetCalled).toBe(false);
     expect(mappingGetCalled).toBe(false);
     expect(downloadGetCalled).toBe(false);
@@ -132,7 +132,7 @@ describe("invoke_workflow op", () => {
       },
       ctxWith(client),
     );
-    expect(out.id).toBe("inv42");
+    expect(out).toMatchObject({ id: "inv42" });
     expect(capturedPath).toBe("/api/workflows/{workflow_id}/invocations");
     // The original inputs (without the enriched ext field) are passed to POST
     expect(capturedBody.inputs).toEqual({ "0": { src: "hda", id: "ds1" } });
@@ -188,9 +188,15 @@ describe("invoke_workflow op", () => {
     // The other server's sentence says nothing about what came back, which is why it
     // reads the same for one invocation and for the list a batch expands to. The ids
     // are in data either way.
-    const one = invokeWorkflowOp.project!({ id: "inv1", state: "scheduled" }, { workflowId: "wf42" });
+    const input = {
+      workflowId: "wf42",
+      inputsBy: "step_index",
+      parametersNormalized: false,
+      allowToolStateCorrections: false,
+    };
+    const one = invokeWorkflowOp.project!({ id: "inv1", state: "scheduled" }, input);
     expect(one.message).toBe("Invoked workflow 'wf42'");
-    const none = invokeWorkflowOp.project!({}, { workflowId: "wf42" });
+    const none = invokeWorkflowOp.project!({}, input);
     expect(none.message).toBe("Invoked workflow 'wf42'");
   });
 
@@ -328,7 +334,7 @@ describe("invoke_workflow op", () => {
       { workflowId: "wf1", inputs: { "0": { src: "hda", id: "ds1" } } },
       ctxWith(client),
     );
-    expect(out.id).toBe("inv42");
+    expect(out).toMatchObject({ id: "inv42" });
     expect(postCalled).toBe(true);
   });
 });
@@ -590,7 +596,7 @@ describe("invoke_workflow JSON-string arguments", () => {
       { workflowId: "wf1", inputs: '{"0": {"src": "hda", "id": "ds1"}}' },
       ctxWith(client),
     );
-    expect(out.id).toBe("inv42");
+    expect(out).toMatchObject({ id: "inv42" });
     expect(capturedBody.inputs).toEqual({ "0": { src: "hda", id: "ds1" } });
   });
 

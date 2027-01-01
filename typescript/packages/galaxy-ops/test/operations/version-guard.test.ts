@@ -16,6 +16,9 @@ import { listPagesOp, listPages } from "../../src/operations/list-pages";
 
 const input = { id: z.string() };
 
+/** list_pages' own defaults, spelled out because the input type of `run` requires them. */
+const PAGE_ARGS = { limit: 100, offset: 0, showPublished: false, showShared: false };
+
 let fixtureSeq = 0;
 
 /** Counts what run() would send, so a refusal can be shown to have sent nothing. */
@@ -232,7 +235,7 @@ describe("a call that cannot learn the version", () => {
       (ctx) => runWithEnvelope(listPagesOp as never, {} as never, ctx),
     ],
     ["the named export", (ctx) => listPages({}, ctx)],
-    ["the op object's own run", (ctx) => listPagesOp.run({}, ctx)],
+    ["the op object's own run", (ctx) => listPagesOp.run(PAGE_ARGS, ctx)],
   ];
 
   it.each(entryPoints)("probes once and proceeds on an unknown version: %s", async (_name, call) => {
@@ -321,7 +324,7 @@ describe("an op object someone assembled themselves", () => {
     for (const call of [
       (ctx: GalaxyContext) => runWithEnvelope(stricter as never, {} as never, ctx),
       (ctx: GalaxyContext) => runOperation(stricter as never, {} as never, ctx),
-      (ctx: GalaxyContext) => stricter.run({}, ctx),
+      (ctx: GalaxyContext) => stricter.run(PAGE_ARGS, ctx),
     ]) {
       const { ctx, paths } = serverAt("26.1");
       expect(await refusedBy(() => call(ctx))).toBe(true);
@@ -336,10 +339,10 @@ describe("an op object someone assembled themselves", () => {
     for (const call of [
       (ctx: GalaxyContext) => runWithEnvelope(weaker as never, { historyId: "H" } as never, ctx),
       (ctx: GalaxyContext) => runOperation(weaker as never, { historyId: "H" } as never, ctx),
-      (ctx: GalaxyContext) => weaker.run({ historyId: "H" }, ctx),
+      (ctx: GalaxyContext) => weaker.run({ ...PAGE_ARGS, historyId: "H" }, ctx),
       (ctx: GalaxyContext) =>
         ({ ...listPagesOp, requires: { galaxy: ">=26.0" }, run: listPagesOp.run.bind(listPagesOp) })
-          .run({ historyId: "H" }, ctx),
+          .run({ ...PAGE_ARGS, historyId: "H" }, ctx),
     ]) {
       const { ctx, paths } = serverAt("26.0");
       expect(await refusedBy(() => call(ctx))).toBe(true);
@@ -360,10 +363,10 @@ describe("an op object someone assembled themselves", () => {
     for (const call of [
       (ctx: GalaxyContext) => runWithEnvelope(copy as never, { historyId: "H" } as never, ctx),
       (ctx: GalaxyContext) => runOperation(copy as never, { historyId: "H" } as never, ctx),
-      (ctx: GalaxyContext) => copy.run({ historyId: "H" }, ctx),
+      (ctx: GalaxyContext) => copy.run({ ...PAGE_ARGS, historyId: "H" }, ctx),
       // and the original, which is the one that was being weakened
       (ctx: GalaxyContext) => listPages({ historyId: "H" }, ctx),
-      (ctx: GalaxyContext) => listPagesOp.run({ historyId: "H" }, ctx),
+      (ctx: GalaxyContext) => listPagesOp.run({ ...PAGE_ARGS, historyId: "H" }, ctx),
     ]) {
       const { ctx, paths } = serverAt("26.0");
       expect(await refusedBy(() => call(ctx))).toBe(true);
@@ -403,7 +406,7 @@ describe("an op object someone assembled themselves", () => {
     for (const call of [
       (ctx: GalaxyContext) => runWithEnvelope(listPagesOp as never, { historyId: "H" } as never, ctx),
       (ctx: GalaxyContext) => listPages({ historyId: "H" }, ctx),
-      (ctx: GalaxyContext) => listPagesOp.run({ historyId: "H" }, ctx),
+      (ctx: GalaxyContext) => listPagesOp.run({ ...PAGE_ARGS, historyId: "H" }, ctx),
     ]) {
       const { ctx, paths } = serverAt("26.0");
       expect(await refusedBy(() => call(ctx))).toBe(true);
@@ -423,7 +426,7 @@ describe("an op object someone assembled themselves", () => {
     };
     const { ctx } = serverAt("26.0");
     const viaEnvelope = await messageFrom(() => runWithEnvelope(alias as never, {} as never, ctx));
-    const viaRun = await messageFrom(() => alias.run({}, ctx));
+    const viaRun = await messageFrom(() => alias.run(PAGE_ARGS, ctx));
     expect(viaRun).toContain("my_pages");
     expect(viaRun).toBe(viaEnvelope);
   });
@@ -432,7 +435,7 @@ describe("an op object someone assembled themselves", () => {
     // Never less guarded than the op it was made from.
     const { requires: _dropped, ...without } = listPagesOp;
     const { ctx, paths } = serverAt("26.0");
-    expect(await refusedBy(() => (without as typeof listPagesOp).run({}, ctx))).toBe(true);
+    expect(await refusedBy(() => (without as typeof listPagesOp).run(PAGE_ARGS, ctx))).toBe(true);
     expect(paths).not.toContain("/api/pages");
   });
 

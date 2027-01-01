@@ -188,14 +188,14 @@ describe("list_jobs", () => {
   });
 
   it("counts the page and sends no pagination block", () => {
-    const meta = listJobsOp.project!(page(2), {} as any);
+    const meta = listJobsOp.project!(page(2) as any, {} as any);
     expect(meta.message).toBe("Retrieved 2 jobs");
     expect(meta.count).toBe(2);
     // Galaxy windows this index itself and reports no total, so there is no window to
     // describe -- the Python tool sends no pagination here either.
     expect(meta.pagination).toBeUndefined();
     // One row keeps the plural, because the other server writes it either way.
-    expect(listJobsOp.project!(page(1), {} as any).message).toBe("Retrieved 1 jobs");
+    expect(listJobsOp.project!(page(1) as any, {} as any).message).toBe("Retrieved 1 jobs");
     expect(listJobsOp.project!([], {} as any)).toEqual({ message: "Retrieved 0 jobs", count: 0 });
   });
 

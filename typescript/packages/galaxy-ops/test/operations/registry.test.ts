@@ -7,7 +7,7 @@ import { createGalaxyContext } from "../../src/context";
 
 const ctx = createGalaxyContext({ baseUrl: "https://g.example", apiKey: "K" });
 
-const okOp: Operation<{ id: typeof z.string }, { value: string }> = {
+const okOp: Operation<{ id: z.ZodString }, { value: string }> = {
   name: "ok_op",
   domain: "connection",
   summary: "returns value",
