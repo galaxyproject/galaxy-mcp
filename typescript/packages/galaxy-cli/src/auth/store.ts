@@ -7,6 +7,7 @@ import {
   isKeychainRefusal,
   KEYCHAIN_ADVICE,
   KeyringStore,
+  KeyringUnavailableError,
   nativeBackend,
   noKeyringBackend,
 } from "./keyring-store";
@@ -107,10 +108,25 @@ export class CombinedStore implements CredentialStore {
       oldSecret = await this.keyring.get(login.baseUrl, login.username).catch(() => undefined);
     }
     const user = sanitize(login.username);
-    // After a failed put whose keyring write landed: take the new secret back out, or, when the
-    // entry is the one the existing record uses, put the old secret back. Best effort; returns a
-    // note for the person when the keyring is left holding what no record accounts for.
+    // Whether the keyring accepted the write, and if not, what it said.
+    let wrote = false;
+    let writeError: unknown;
+    // After a failed put: take the new secret back out, or, when the entry is the one the existing
+    // record uses, put the old secret back. Best effort; returns a note for the person when the
+    // keyring is left holding what no record accounts for.
     const undo = async (): Promise<string | undefined> => {
+      // A write that failed has usually changed nothing, but it can also have emptied the entry (see
+      // the KDE note below). So look, and only put the old secret back over something else.
+      if (!wrote) {
+        if (!samePrior || typeof oldSecret !== "string") return undefined;
+        const held = await this.keyring.get(login.baseUrl, login.username).catch(() => undefined);
+        if (held === oldSecret) return undefined;
+        if (held === undefined) {
+          return writeError instanceof KeyringUnavailableError && writeError.timedOut
+            ? `The earlier login for ${login.baseUrl} (user ${user}) may no longer work: the system keyring stopped answering while its token was being replaced. If it does not work, log in again`
+            : undefined;
+        }
+      }
       try {
         if (!samePrior) {
           await this.keyring.delete(login.baseUrl, login.username);
@@ -130,8 +146,6 @@ export class CombinedStore implements CredentialStore {
     let storage: StorageKind = "file";
     let warning: string | undefined;
     if (!opts.insecureStorage) {
-      // Whether the keyring accepted the write: only then is there anything to take back out.
-      let wrote = false;
       try {
         await this.keyring.set(login.baseUrl, login.username, token);
         wrote = true;
@@ -157,12 +171,9 @@ export class CombinedStore implements CredentialStore {
         // to say "file"; when an existing record points at that very entry, put the old secret
         // back instead, since that record stays if this put is refused or cancelled. (When the
         // put falls back to the file, the old entry is removed below, as for any other change.)
-        // A `set` that itself failed or timed out stored nothing we can see, and a delete after a
-        // timeout would only wait for the same wedged keyring again, so it is skipped.
+        writeError = e;
         let note: string | undefined;
-        if (wrote && (!samePrior || opts.requireKeyring || opts.signal?.aborted)) {
-          note = await undo();
-        }
+        if (!samePrior || opts.requireKeyring || opts.signal?.aborted) note = await undo();
         // A Ctrl-C while the keyring was working (an unlock prompt can last a minute) kills its
         // helper with the process group, which looks like an unavailable keyring. It is a cancel:
         // no fallback to the file and no warning, so the caller's abort handling takes over.
@@ -207,7 +218,9 @@ export class CombinedStore implements CredentialStore {
     } catch (e) {
       // The secret is in the keyring but no record points at it: take it back out (or restore the
       // old one, when it overwrote the entry an existing record still points at), best effort.
-      const note = storage === "keyring" ? await undo() : undefined;
+      // The same goes for a write that did not work out over an entry that is still in use.
+      const note =
+        storage === "keyring" || (samePrior && !opts.insecureStorage) ? await undo() : undefined;
       if (note && e instanceof Error) {
         // The failure itself is rethrown, carrying what the keyring was left holding.
         const msg = `${e.message}. ${note}`;
@@ -222,7 +235,15 @@ export class CombinedStore implements CredentialStore {
     // (the keyring is locked or not answering) the person is told it remains. (With the keyring
     // switched off by GXY_NO_KEYRING the put was refused above.)
     let leftover: string | undefined;
+    const replaced = prior?.method === "device" ? prior : undefined;
+    let replacedToken = replaced?.storage === "keyring" ? oldSecret : replaced?.token;
     if (prior?.storage === "keyring" && (storage === "file" || prior.username !== login.username)) {
+      // The last chance to read it, for the caller to revoke (unless it was read above).
+      if (replaced && !(samePrior && !opts.insecureStorage)) {
+        replacedToken = await this.keyring
+          .get(login.baseUrl, prior.username)
+          .catch(() => undefined);
+      }
       try {
         await this.keyring.delete(login.baseUrl, prior.username);
       } catch (e) {
@@ -237,6 +258,7 @@ export class CombinedStore implements CredentialStore {
       // `warning` alone is not enough to tell: `leftover` is about the old token, and can come
       // with the new one in the keyring, or in the file because --insecure-storage asked for it.
       ...(warning !== undefined ? { fellBack: true as const } : {}),
+      ...(replaced ? { replaced: { ...replaced, token: replacedToken || undefined } } : {}),
     };
   }
 

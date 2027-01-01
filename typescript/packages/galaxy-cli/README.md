@@ -122,7 +122,8 @@ The system keyring is asked through a short-lived helper process that is killed 
 answer, so a dead D-Bus costs at most one wait per command before the keyring is reported as
 unavailable: 5 seconds, or 60 when `gxy` is writing to a terminal, so that you have time to type a
 password into a keyring unlock prompt (it says "Waiting for the system keyring" when that is what
-it is doing). The warning when a token goes to `hosts.yml` instead says why. `GXY_NO_KEYRING=1`
+it is doing). `auth status` reads one token at a time, so several logins in a locked keyring raise one
+prompt and not one each. The warning when a token goes to `hosts.yml` instead says why. `GXY_NO_KEYRING=1`
 skips the keyring entirely. If the keyring cannot be read, `auth logout` still removes the stored
 record (it says the secret may remain in the keyring, and exits 1) and `auth status`
 reports that host as "token unavailable" and exits 1. Logging in again over a login that is in the
@@ -138,6 +139,10 @@ admin's token has no keyring and no `--insecure-storage`), `gxy` revokes it and 
 fails too, it says to revoke it in Galaxy's user preferences. A login over one that is in the keyring puts the
 old secret back if it fails or is cancelled; if it cannot, it says the earlier login may no longer
 work and that logging in again will fix it.
+
+Logging in again to a Galaxy replaces the login you had there, so `gxy` revokes the earlier token if it
+came from the device flow, as `auth logout` would (waiting at most 5 seconds). If it can't, the login
+still succeeds and `gxy` says how long the earlier token stays valid. A pasted API key isn't revoked.
 
 On a Mac, a login in the Keychain belongs to the `node` that stored it, so after you upgrade node macOS
 may ask whether the new one can use each login. Type your Mac login password and choose Always Allow. If

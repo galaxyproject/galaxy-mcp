@@ -63,6 +63,11 @@ export interface PutResult {
    * earlier token left in the keyring) and says nothing of where the new one went.
    */
   fellBack?: true;
+  /**
+   * The device login this one replaced. No record points at its token any more, so the caller is the
+   * last that can revoke it. `token` is missing when it could not be read.
+   */
+  replaced?: LoginSummary & { token?: string };
 }
 
 export interface CredentialStore {

@@ -15,9 +15,9 @@ import {
   type TokenGrant,
   type WhoAmI,
 } from "../types";
-import { fail, hostOf, sanitize, wantsJson } from "./common";
+import { fail, hostOf, revokeAt, sanitize, wantsJson } from "./common";
 import { untilAborted, withDeadline } from "../abort";
-import { formatExpiry } from "../expiry";
+import { checkExpiry, formatExpiry } from "../expiry";
 import { show } from "../file-store";
 import { answeredStatus, markAnswered, wasAnswered } from "../network";
 import { configDir, fileAccessPhrase } from "../paths";
@@ -278,6 +278,44 @@ function reportLogin(
 }
 
 /**
+ * Logging in again replaces the record of the earlier login, and after that `logout` cannot find its
+ * token: take it back here, as `logout` would have (a device login's only, and not one that has
+ * expired). Done once the new login is kept, so a login that fails leaves the earlier one working. It
+ * never fails the login: what could not be revoked is said, and so is how long it stays valid.
+ */
+async function revokeReplaced(
+  ctx: LoginContext,
+  put: PutResult,
+  token: string,
+  server?: AuthServer,
+): Promise<void> {
+  const { deps, signal, baseUrl, err } = ctx;
+  const old = put.replaced;
+  if (!old || old.token === token) return;
+  const expiry = checkExpiry(old.expiresAt, deps.now());
+  if (expiry.state === "expired" && expiry.at.getTime() <= deps.now().getTime()) return;
+  let problem: string | null;
+  if (old.token === undefined) problem = "it could not be read";
+  else {
+    try {
+      problem = await untilAborted(revokeAt(deps, baseUrl, old.token, server), signal);
+    } catch (e) {
+      problem = signal.aborted
+        ? "interrupted"
+        : sanitize(e instanceof Error ? e.message : String(e)).replace(/\.+$/, "");
+    }
+  }
+  if (problem === null) {
+    err("✓ Revoked the token of your earlier login");
+    return;
+  }
+  const until = old.expiresAt
+    ? `until it expires (${formatExpiry(old.expiresAt)})`
+    : "until it is revoked in Galaxy";
+  err(`! Could not revoke the token of your earlier login (${problem}). It stays valid ${until}.`);
+}
+
+/**
  * With `--format json`, the result of a login as one object on stdout, in the field names `status
  * --json` uses. Never the token. Everything for the person (the code, the waits, the lines above)
  * is still on stderr: the format changes what a script can read, not what a person is told.
@@ -361,6 +399,7 @@ async function loginWithToken(ctx: LoginContext): Promise<number> {
   };
   const put = await storeLogin(deps, opts, signal, baseUrl, who, login);
   reportLogin(err, baseUrl, who, put, null, configDir(deps.env, homedir()));
+  await revokeReplaced(ctx, put, raw);
   printLoginJson(deps, baseUrl, who, put, login);
   return 0;
 }
@@ -563,6 +602,7 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
     throw e;
   }
   reportLogin(err, baseUrl, who, put, expiresAt, configDir(deps.env, homedir()));
+  await revokeReplaced(ctx, put, grant.accessToken, server);
   printLoginJson(deps, baseUrl, who, put, stored);
   return 0;
 }

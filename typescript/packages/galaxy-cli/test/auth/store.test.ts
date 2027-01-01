@@ -3,7 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FileStore } from "../../src/auth/file-store";
 import { KeyringStore, noKeyringBackend } from "../../src/auth/keyring-store";
 import { CombinedStore } from "../../src/auth/store";
-import { FAKE_TOKEN, HOST, FakeKeyring, fakeLogin, realStore, useTempDir } from "./harness";
+import {
+  FAKE_TOKEN,
+  HOST,
+  FakeKeyring,
+  authErrorOf,
+  fakeLogin,
+  realStore,
+  useTempDir,
+} from "./harness";
 
 // The real `CombinedStore` over a real `hosts.yml` in a temp directory, with only the keyring
 // faked (`FakeKeyring`, which can also fail, lose writes or read back wrong). What is being
@@ -221,8 +229,39 @@ describe("replacing a login", () => {
 
   it("removes the keyring entry when the new one goes to the file", async () => {
     await store.put(fakeLogin());
-    expect(await store.put(fakeLogin(), { insecureStorage: true })).toEqual({ storage: "file" });
+    const put = await store.put(fakeLogin(), { insecureStorage: true });
+    expect(put.storage).toBe("file");
+    expect(put.warning).toBeUndefined();
     expect(kr.data.size).toBe(0);
+  });
+
+  // No record points at the old token after this, so the caller is handed it to revoke.
+  describe("hands back the device login it replaced", () => {
+    it.each([
+      ["in the keyring", false, {}, {}],
+      ["in the file", true, {}, {}],
+      ["in the keyring, when the new one goes to the file", false, {}, { insecureStorage: true }],
+      ["of another user", false, { username: "bob" }, {}],
+    ])("%s", async (_what, insecureStorage, over, opts) => {
+      await store.put(fakeLogin(), { insecureStorage });
+      const put = await store.put(fakeLogin({ token: SECOND_TOKEN, ...over }), opts);
+      expect(put.replaced).toMatchObject({ username: "aioue", token: FAKE_TOKEN });
+      expect(put.warning).toBeUndefined();
+    });
+
+    it("without its token when the keyring cannot be read", async () => {
+      await store.put(fakeLogin());
+      kr.mode = "throw";
+      const { replaced } = await store.put(fakeLogin({ token: SECOND_TOKEN }));
+      expect(replaced).toMatchObject({ username: "aioue" });
+      expect(replaced?.token).toBeUndefined();
+    });
+
+    it("but not a pasted key, which may be in use elsewhere, or nothing at all", async () => {
+      const first = await store.put(fakeLogin({ method: "pasted", expiresAt: null }));
+      expect(first.replaced).toBeUndefined();
+      expect((await store.put(fakeLogin({ token: SECOND_TOKEN }))).replaced).toBeUndefined();
+    });
   });
 
   // The old secret is out of reach (the keyring is off, or will not confirm the delete), so no record
@@ -486,6 +525,71 @@ describe("a keyring write that cannot be kept", () => {
       await expect(
         store.put(fakeLogin({ token: SECOND_TOKEN }), { requireKeyring: true }),
       ).rejects.toThrow(/may no longer work.*could not be read beforehand/);
+    });
+
+    // KDE's ksecretd can lose the session mid-write: the write fails, and the entry is left empty.
+    describe("and the write fails, leaving the entry empty", () => {
+      const emptiesThenFails = (then: () => void = () => {}) => {
+        const real = kr.set.bind(kr);
+        // Only the new token's: the same call again is retried, and the old one must go back in.
+        vi.spyOn(kr, "set").mockImplementation(async (s, a, secret) => {
+          if (secret !== SECOND_TOKEN) return real(s, a, secret);
+          await real(s, a, "");
+          then();
+          throw new Error("Platform failure: DBus error: Can't find session /s/3");
+        });
+      };
+
+      it("puts the old secret back when nothing is stored (requireKeyring)", async () => {
+        await store.put(fakeLogin());
+        emptiesThenFails();
+        const e = await authErrorOf(
+          store.put(fakeLogin({ token: SECOND_TOKEN }), { requireKeyring: true }),
+        );
+        expect(e.kind).toBe("denied");
+        expect(e.message).not.toMatch(/may no longer work/);
+        expect((await store.get(HOST))?.token).toBe(FAKE_TOKEN);
+      });
+
+      it("puts the old secret back when the put is cancelled", async () => {
+        await store.put(fakeLogin());
+        const ac = new AbortController();
+        emptiesThenFails(() => {
+          ac.abort();
+        });
+        await expect(
+          store.put(fakeLogin({ token: SECOND_TOKEN }), { signal: ac.signal }),
+        ).rejects.toMatchObject({ name: "AbortError" });
+        expect((await store.get(HOST))?.token).toBe(FAKE_TOKEN);
+      });
+
+      it("puts the old secret back when the file write then fails too", async () => {
+        await store.put(fakeLogin());
+        emptiesThenFails();
+        vi.spyOn(file, "put").mockRejectedValueOnce(new Error("disk full"));
+        await expect(store.put(fakeLogin({ token: SECOND_TOKEN }))).rejects.toThrow("disk full");
+        expect((await store.get(HOST))?.token).toBe(FAKE_TOKEN);
+      });
+    });
+
+    it("writes nothing more when the write failed and changed nothing", async () => {
+      await store.put(fakeLogin());
+      const set = vi.spyOn(kr, "set").mockRejectedValueOnce(new Error("no secret service"));
+      const e = await authErrorOf(
+        store.put(fakeLogin({ token: SECOND_TOKEN }), { requireKeyring: true }),
+      );
+      expect(e.message).not.toMatch(/may no longer work/);
+      expect(set).toHaveBeenCalledTimes(1);
+      expect(kr.data.get(entryKey)).toBe(FAKE_TOKEN);
+    });
+
+    it("says the earlier login may not work when the keyring stops answering mid-write", async () => {
+      await store.put(fakeLogin());
+      vi.spyOn(kr, "set").mockImplementationOnce(() => new Promise<never>(() => {}));
+      const e = await authErrorOf(
+        store.put(fakeLogin({ token: SECOND_TOKEN }), { requireKeyring: true }),
+      );
+      expect(e.message).toMatch(/earlier login for .* may no longer work.*stopped answering/);
     });
 
     it("does not read the keyring first when there is no earlier keyring login", async () => {

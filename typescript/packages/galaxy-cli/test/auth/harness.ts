@@ -72,6 +72,8 @@ export class FakeStore implements CredentialStore {
   nextStorage: StorageKind = "keyring";
   nextWarning: string | undefined;
   nextLeftover: string | undefined;
+  /** Set to make `put` hand back the login it replaced without its token. */
+  replacedUnreadable = false;
   /**
    * False makes a `requireKeyring` put refuse, as the real store does with no keyring. The
    * wording of that refusal belongs to store.ts and is tested there, not here.
@@ -100,6 +102,7 @@ export class FakeStore implements CredentialStore {
       throw new AuthError("denied", REFUSED_WITHOUT_KEYRING);
     }
     const storage: StorageKind = opts?.insecureStorage ? "file" : this.nextStorage;
+    const prior = this.logins.get(login.baseUrl);
     this.logins.set(login.baseUrl, { ...login, storage });
     // `nextWarning` is the keyring fallback's (it says where the token went); `nextLeftover` is
     // the warning about an earlier token that could not be removed (it says nothing of where).
@@ -108,6 +111,10 @@ export class FakeStore implements CredentialStore {
       storage,
       ...(warnings.length ? { warning: warnings.join(". ") } : {}),
       ...(this.nextWarning ? { fellBack: true as const } : {}),
+      // Without its token when `replacedUnreadable`, as the real store does for a keyring that is down.
+      ...(prior?.method === "device"
+        ? { replaced: { ...prior, token: this.replacedUnreadable ? undefined : prior.token } }
+        : {}),
     };
   }
   async preflight(baseUrl: BaseUrl): Promise<void> {

@@ -6,6 +6,15 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
+### `gxy auth` looks after the login you already have
+
+Logging in again over a device login left the earlier token valid with nothing to revoke it by: `gxy auth
+login` now revokes it once the new login is stored, and if it can't, it says how long that token stays
+valid. A pasted key is left alone, as `gxy auth logout` leaves it. When a write to the system keyring fails
+part-way and nothing new is stored, the earlier token is checked and put back: an admin's login could be
+left with an empty token while the error said nothing was stored. `gxy auth status` with several logins in
+a locked keyring raises one unlock prompt, not one for each login.
+
 ### `gxy auth` and `gxy doctor` wrap long lines to the terminal
 
 On a terminal, a line that is too long is wrapped between words, with the rest of it indented, so only
