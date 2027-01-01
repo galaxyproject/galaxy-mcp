@@ -65,7 +65,7 @@ export async function probeGalaxy(
     if (res.ok && !(e instanceof SyntaxError)) {
       throw new AuthError(
         "network",
-        describeNetworkError(e instanceof Error ? e : new Error(String(e)), baseUrl),
+        describeNetworkError(e instanceof Error ? e : new Error(String(e)), baseUrl, timeoutMs),
         { cause: e },
       );
     }

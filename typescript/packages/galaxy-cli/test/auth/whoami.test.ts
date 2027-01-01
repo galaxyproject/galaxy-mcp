@@ -232,15 +232,16 @@ describe("an answer that stops part-way through its body", () => {
   const stalls = () => {};
 
   it.each([
-    ["the user lookup is cut off", "lookup", drops],
-    ["the user lookup stalls", "lookup", stalls],
-    ["the version probe is cut off", "probe", drops],
-    ["the version probe stalls", "probe", stalls],
-  ] as const)("is a network error when %s", async (_what, broken, end) => {
+    ["the user lookup is cut off", "lookup", drops, "Could not reach"],
+    ["the user lookup stalls", "lookup", stalls, "did not answer within 0.3 s"],
+    ["the version probe is cut off", "probe", drops, "Could not reach"],
+    ["the version probe stalls", "probe", stalls, "did not answer within 0.3 s"],
+  ] as const)("is a network error when %s", async (_what, broken, end, says) => {
     const url = await serve(broken, end);
     const e = await authErrorOf(createWhoami(fetch, 300)(url, "fake-token-xyz"));
     expect([e.kind, wasAnswered(e)]).toEqual(["network", false]);
-    expect(e.message).toContain(`Could not reach ${url}`);
+    expect(e.message).toContain(url);
+    expect(e.message).toContain(says);
     expect(e.message).not.toMatch(/did not accept|does not look like/);
   });
 
