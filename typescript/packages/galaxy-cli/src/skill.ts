@@ -202,8 +202,8 @@ function exitTable(): string {
     [EX_UNAVAILABLE, "Cannot reach Galaxy, or it answered a 5xx, a 408 or a 429.", "Read stderr for the status. Retry up to 3 times with growing pauses, but not a §write§ or §destructive§ operation after a 5xx or no answer, as it may have gone through: check first, or tell the user."],
     [EX_SOFTWARE, "An unclassified Galaxy error, a job failure, or a bug in the CLI (a stack trace on stderr).", "Do not loop; read the message (§get_job_logs§ for a job); report a bug if there is a stack trace."],
     [EX_PROTOCOL, "Galaxy too old for the operation, or an address login refuses (not a Galaxy, or plain http).", "Tell the user; do not retry."],
-    [EX_NOPERM, "Galaxy answered 401 or 403 (a bad key, or a missing permission), a stored login has expired or is about to, or a key was refused for the Galaxy a §.env§ file chose.", "Do not retry. §Your login to ...§ (stderr), or a 401: ask the user to run §{bin} auth login§. A 403: run §{bin} auth status§. If it reports a problem, ask the user to log in; if not, this account may not do that, so tell the user."],
-    [130, "An §auth§ command or §doctor§ was cancelled with Ctrl-C.", "Stop."],
+    [EX_NOPERM, "Galaxy answered 401 or 403 (a bad key, or a missing permission), a stored login has expired or is about to, or a key was refused for the Galaxy a §.env§ file chose.", "Do not retry. §Your login to ...§ (stderr), or a 401: ask the user to run §{bin} auth login§. A 403: run §{bin} auth status --json§ and go by the login's §status§. §ok§: this account may not do that, so tell the user. §error§: the login could not be checked and may be fine, so wait a few minutes and check once more, then tell the user. Anything else: ask the user to log in."],
+    [130, "An §auth§ command, §api§ or §doctor§ was cancelled with Ctrl-C.", "Stop."],
   ];
   return [
     "| Code | Meaning | Do |",
