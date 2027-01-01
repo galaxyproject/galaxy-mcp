@@ -19,6 +19,14 @@ On a terminal, the `✓`, `!` and `✗` that open `gxy doctor`'s lines are green
 already are in `gxy auth`, and `NO_COLOR`, `CLICOLOR` and `CLICOLOR_FORCE` work the same. A blank line
 now sets the summary apart from the checks, in a pipe too. `--json` is unchanged.
 
+### Ctrl-C stops an operation at once
+
+Ctrl-C during an operation (`gxy get_histories`, `gxy run_tool` and the rest) did nothing until Galaxy
+answered, and a second one was needed to end it. During an upload it printed a stack trace and exited
+70. Now the first ends the command, with "Cancelled." on stderr and exit code 130, as for `gxy auth`,
+`gxy api` and `gxy doctor`. For an operation that changes something, the line also says that Galaxy
+still acts on a request it already has. This affects the CLI only.
+
 ### `gxy api` reads any Galaxy API path with your login
 
 `gxy api <path>` (also `galaxy-cli api`) makes one GET request to the Galaxy API and prints the body

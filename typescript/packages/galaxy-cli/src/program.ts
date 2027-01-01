@@ -11,7 +11,7 @@ import { connectForRun, warnApiKeyFlag } from "./connect";
 import { applyInputs } from "./flags-apply";
 import { buildInput, inCliNames, keptPositionals } from "./flags";
 import { render, type Format } from "./render";
-import { exitCodeFor, EX_USAGE, EX_SOFTWARE } from "./exit";
+import { exitCodeFor, EX_INTERRUPTED, EX_USAGE, EX_SOFTWARE } from "./exit";
 import { registerSkill } from "./skill";
 import { registerAuth } from "./auth/register";
 import { registerCompletion } from "./completion/register";
@@ -21,7 +21,7 @@ import { registerApi } from "./api/register";
 import type { AuthDeps } from "./auth/types";
 
 export interface CliDeps {
-  makeContext?: (conn: Connection, signal: AbortSignal) => GalaxyContext;
+  makeContext?: (conn: Connection) => GalaxyContext;
   /** Tests inject fakes here; by default the real wiring in `auth/deps.ts`. */
   makeAuthDeps?: (commandName: string) => AuthDeps;
   /**
@@ -89,10 +89,19 @@ export function buildProgram(deps: CliDeps = {}): Command {
         conn = connected;
       }
 
-      const ac = new AbortController();
-      const onSig = () => ac.abort();
+      // Ends the process here, rather than asking the operation to stop: it has nothing to tidy up,
+      // and a request to a Galaxy (or quay.io) that has stopped answering would hold it for minutes.
+      // Nothing is half printed: the result goes out in one go, after which this is removed.
+      const onSig = () => {
+        const line =
+          op.readOnly === false
+            ? "Cancelled. Galaxy still acts on any request it already has, so check what changed before you run this again."
+            : "Cancelled.";
+        // Once written: on Windows a write can still be pending when the call returns.
+        process.stderr.write(`${line}\n`, () => process.exit(EX_INTERRUPTED));
+      };
       process.once("SIGINT", onSig);
-      const ctx = (deps.makeContext ?? ((c, s) => createGalaxyContext({ ...c, signal: s, poll: globals.timeout ? { timeoutMs: Number(globals.timeout) } : undefined })))(conn, ac.signal);
+      const ctx = (deps.makeContext ?? ((c) => createGalaxyContext({ ...c, poll: globals.timeout ? { timeoutMs: Number(globals.timeout) } : undefined })))(conn);
       try {
         // No serializer of its own: the budget is measured on the compact line,
         // as it is on the MCP surface and on the Python server, and the indented
