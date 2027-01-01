@@ -19,7 +19,7 @@ import { fail, hostOf, sanitize, wantsJson } from "./common";
 import { untilAborted, withDeadline } from "../abort";
 import { formatExpiry } from "../expiry";
 import { show } from "../file-store";
-import { answeredStatus, markAnswered } from "../network";
+import { answeredStatus, blockedBy, markAnswered } from "../network";
 import { configDir, fileAccessPhrase } from "../paths";
 import { NoLoginHostError } from "../host";
 import { colourEnabled, paintMarks } from "../marks";
@@ -559,6 +559,17 @@ async function loginWithDeviceFlow(ctx: LoginContext): Promise<number> {
         "not_logged_in",
         `${baseUrl} did not accept the login token it just issued. This is a problem on the server's side; you can log in with an API key instead: ${keyHint}`,
         { cause: e },
+      );
+    // The message for a blocked request says to keep the token, which fits a stored or pasted one. This
+    // one has just been revoked.
+    if (e instanceof AuthError && answeredStatus(e) === 403)
+      throw markAnswered(
+        new AuthError(
+          e.kind,
+          `${blockedBy(baseUrl)} Wait a few minutes and log in again. If it keeps happening, ask the people who run that Galaxy.`,
+          { cause: e },
+        ),
+        403,
       );
     throw e;
   }

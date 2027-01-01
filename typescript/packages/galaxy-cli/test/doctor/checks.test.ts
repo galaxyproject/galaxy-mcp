@@ -468,6 +468,21 @@ describe("Galaxy", () => {
     expect(reach).not.toHaveProperty("detail");
     expect(row(rows, "login").status).toBe("skip");
   });
+  it.each([200, 403])("says the connection failed when it drops in the middle of an HTTP %i, not that the address is wrong", async (status) => {
+    const body = () =>
+      new ReadableStream({
+        start: (c) => {
+          c.enqueue(new TextEncoder().encode('{"version_'));
+          c.error(new TypeError("terminated", { cause: new Error("other side closed") }));
+        },
+      });
+    const { reach } = await go({ fetch: async () => new Response(body(), { status }) });
+    expect(reach).toMatchObject({
+      status: "fail",
+      summary: "Could not reach https://dev.galaxy.example.org: other side closed.",
+      fix: expect.stringContaining("network connection"),
+    });
+  });
   it("shows what a Galaxy that is down says, on one line and without escape codes", async () => {
     const { reach, rows } = await go({ fetch: async () => versionResponse({ status: 503, body: { err_msg: "Switched off\nuntil \u001b[1m07:00." } }) });
     expect(reach).toMatchObject({

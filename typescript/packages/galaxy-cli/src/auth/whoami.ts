@@ -4,6 +4,7 @@ import { Scrubber } from "./debug";
 import { blockedBy, describeNetworkError, isBlocked, markAnswered, serverSaid } from "./network";
 import { sanitize } from "./sanitize";
 import { withSlowNotice } from "./slow-request";
+import { isPlainToken } from "./token-shape";
 import { AuthError, type BaseUrl, type RequestHooks, type WhoAmI } from "./types";
 import { USER_AGENT } from "./user-agent";
 
@@ -61,8 +62,9 @@ export async function probeGalaxy(
   } catch (e) {
     if (signal?.aborted) throw signal.reason ?? e;
     // `SyntaxError` is a whole body that is not JSON. Anything else is a body that never finished
-    // arriving (a reset, or the timeout), which says nothing about the address.
-    if (res.ok && !(e instanceof SyntaxError)) {
+    // arriving (a reset, or the timeout), which says nothing about the address. Nor can it be said who
+    // sent a 403 without it.
+    if ((res.ok || res.status === 403) && !(e instanceof SyntaxError)) {
       throw new AuthError(
         "network",
         describeNetworkError(e instanceof Error ? e : new Error(String(e)), baseUrl, timeoutMs),
@@ -189,6 +191,10 @@ export function createWhoami(
       }
     }
     signal?.throwIfAborted();
+
+    // No header can carry it, and the error for trying quotes it in full. `login` refuses such a key,
+    // but one from GALAXY_API_KEY or a hand-edited `hosts.yml` gets this far.
+    if (!isPlainToken(token)) throw new AuthError("not_logged_in", NOT_LOGGED_IN);
 
     const ctx = createGalaxyContext({
       baseUrl,

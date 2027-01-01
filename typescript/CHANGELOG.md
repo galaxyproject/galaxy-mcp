@@ -59,7 +59,8 @@ refusal of a token. `gxy doctor` says the same when its check of the Galaxy is b
 When a Galaxy began to answer and the connection then dropped or stalled, `gxy auth status` reported the
 login as `invalid` and `gxy auth login` said Galaxy did not accept the token (77), or that the address was
 not a Galaxy (76). Both now say the Galaxy could not be reached: `status` gives `error`, and `login` exits
-69, so a script can try again. A device login still takes its new token back, because it could not be
+69, so a script can try again. So does `gxy doctor`. A device login keeps waiting for approval through such
+a drop, as it does when a request fails outright, and still takes its new token back if it could not be
 checked.
 
 ### `gxy auth`: an unlock dialog you dismiss is not raised again

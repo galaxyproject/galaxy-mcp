@@ -85,6 +85,26 @@ describe("discover", () => {
     expect(answeredStatus(e)).toBe(503);
   });
 
+  // openid-client gives this the code it gives a body that is not JSON.
+  it("is a network error when the connection drops in the middle of the metadata or the code", async () => {
+    galaxy.setRoute("GET", "/.well-known/oauth-authorization-server", {
+      body: JSON.stringify({ issuer: url() }),
+      truncate: true,
+    });
+    const metadata = await authErrorOf(discover(url()));
+    galaxy = await start();
+    const server = await discover(url());
+    galaxy.setRoute("POST", "/oauth/device_authorization", {
+      body: "{}".padEnd(99),
+      truncate: true,
+    });
+    const code = await authErrorOf(server.startDeviceLogin());
+    for (const e of [metadata, code]) {
+      expect([e.kind, wasAnswered(e)]).toEqual(["network", false]);
+      expect(e.message).toMatch(/^Could not reach/);
+    }
+  });
+
   it("is a network error that was answered, naming the status, when the metadata answers 502", async () => {
     galaxy.setRedirect("/.well-known/oauth-authorization-server", "/x", 502);
     const e = await authErrorOf(discover(url()));

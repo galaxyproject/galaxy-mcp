@@ -542,6 +542,13 @@ async function reach(ctx: Ctx, t: Target, multi: boolean): Promise<Reach> {
         proxyHint(deps.env) ?? "Check your network connection and any VPN, proxy or firewall, or try again.",
       );
     }
+    // Nor is one that the connection dropped part-way through. (A `SyntaxError` is a whole body.)
+    if ((res.ok || res.status === 403) && e instanceof Error && !(e instanceof SyntaxError)) {
+      return fail(
+        sanitize(describeNetworkError(e, t.display)),
+        proxyHint(deps.env) ?? "Check your network connection and any VPN, proxy or firewall, or try again.",
+      );
+    }
     body = undefined;
   }
   const major = body?.version_major;

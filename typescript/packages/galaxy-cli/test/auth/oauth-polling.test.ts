@@ -291,6 +291,11 @@ describe("a server that enforces the interval", () => {
   });
 });
 
+const eventsOf = () => {
+  const events: PollEvent[] = [];
+  return { events, onEvent: (e: PollEvent) => void events.push(e) };
+};
+
 // A login waits as long as the code lives, so one dropped connection or 5xx must not end it. What
 // does end it at once is a failure that retrying cannot fix: an OAuth error that is not
 // `authorization_pending` or `slow_down`, a 4xx other than 429, or a certificate error.
@@ -306,6 +311,39 @@ describe("transient failures", () => {
     galaxy.approve(pending.userCode, { scopes: ["read"] });
     await expect(pending.waitForApproval()).resolves.toMatchObject({ scopes: ["read"] });
     expect(tokenRequests()).toBeGreaterThan(2);
+  });
+
+  // A 400 is the "still waiting" answer, and a 200 the token's.
+  it.each([
+    ["a pending answer", 400],
+    ["a 200", 200],
+  ])("keeps polling when the connection drops in the middle of %s", async (_what, status) => {
+    let drops = 2;
+    const server = await discover(url(), {
+      fetch: async (input, init) => {
+        const res = await fetch(input, init);
+        if (!res.url.endsWith("/oauth/token") || drops-- <= 0) return res;
+        const body = new ReadableStream({
+          start(c) {
+            c.enqueue(new TextEncoder().encode('{"error":"auth'));
+            c.error(new TypeError("terminated", { cause: new Error("other side closed") }));
+          },
+        });
+        return new Response(body, { status, headers: res.headers });
+      },
+    });
+    const pending = await server.startDeviceLogin();
+    const { events, onEvent } = eventsOf();
+    const done = pending.waitForApproval(undefined, onEvent);
+    await vi.waitFor(() => {
+      expect(tokenRequests()).toBeGreaterThan(2);
+    });
+    galaxy.approve(pending.userCode, { scopes: ["read"] });
+    await expect(done).resolves.toMatchObject({ scopes: ["read"] });
+    expect(events[0]).toMatchObject({
+      kind: "retry",
+      why: { type: "network", detail: "other side closed" },
+    });
   });
 
   it.each([502, 503, 504])("keeps polling through an HTML %i", async (status) => {
@@ -754,11 +792,6 @@ describe("cancelling", () => {
 // What the wait reports for the person to read (the command words it, and prints it): each failed
 // poll with the time to the next, the first answer after failures, and a `slow_down`.
 describe("what the wait reports", () => {
-  const eventsOf = () => {
-    const events: PollEvent[] = [];
-    return { events, onEvent: (e: PollEvent) => void events.push(e) };
-  };
-
   beforeEach(async () => {
     galaxy = await start({ interval: 0.01 });
   });

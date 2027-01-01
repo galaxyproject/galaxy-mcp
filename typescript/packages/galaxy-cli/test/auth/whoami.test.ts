@@ -5,6 +5,7 @@
  */
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { inspect } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createWhoami, probeGalaxy } from "../../src/auth/whoami";
 import { discover } from "../../src/auth/oauth";
@@ -75,6 +76,18 @@ describe("whoami", () => {
     galaxy.setUsersCurrentStatus(403, body);
     const e = await authErrorOf(createWhoami()(base(), "fake-token-xyz"));
     expect(e.kind).toBe("not_logged_in");
+  });
+
+  // The error for putting such a key in a header quotes it in full. It comes from GALAXY_API_KEY or a
+  // `hosts.yml` edited by hand, as `login` refuses it.
+  it.each([
+    ["a line break", "first-SECRET\nsecond-SECRET"],
+    ["curly quotes", "\u201cSECRET\u201d"],
+  ])("calls a key with %s a bad token, without showing or sending it", async (_what, token) => {
+    const e = await authErrorOf(createWhoami()(base(), token));
+    expect(e.kind).toBe("not_logged_in");
+    expect(inspect(e, { depth: 9 })).not.toContain("SECRET");
+    expect(galaxy.requestsTo("/api/users/current")).toHaveLength(0);
   });
 
   // What a firewall sends when it limits requests. The token is as good as it was, but a proxy that
@@ -243,6 +256,18 @@ describe("an answer that stops part-way through its body", () => {
     expect(e.message).toContain(url);
     expect(e.message).toContain(says);
     expect(e.message).not.toMatch(/did not accept|does not look like/);
+  });
+
+  // Who sent a 403 is told from its body, so without one it can't be blamed on a firewall either.
+  it("is a network error, not a blocked request, when a 403 to the probe is cut off", async () => {
+    galaxy.setRoute("GET", "/api/version", {
+      status: 403,
+      body: '{"err_msg":"No.","err_code":403002}',
+      truncate: true,
+    });
+    const e = await authErrorOf(createWhoami()(base(), "fake-token-xyz"));
+    expect([e.kind, wasAnswered(e)]).toEqual(["network", false]);
+    expect(e.message).toMatch(/^Could not reach/);
   });
 
   it("is still not a user record when the whole body arrives and is not JSON", async () => {

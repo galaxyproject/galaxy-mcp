@@ -266,6 +266,19 @@ describe("login (device flow)", () => {
       expect(h.server.revoked).toEqual([FAKE_TOKEN]);
     });
 
+    // whoami's words for a blocked request say to keep the token, which has just been revoked here.
+    it("does not say to keep the token when a firewall blocks the check of it", async () => {
+      const h = harness();
+      h.knobs.whoami = markAnswered(new AuthError("network", "Blocked, so keep it."), 403);
+      expect(await loginCommand({ host: HOST_ARG }, h.deps)).toBe(69);
+      expect(h.server.revoked).toEqual([FAKE_TOKEN]);
+      expect(h.cap.err).toContain("could not be kept, so it was revoked");
+      expect(h.cap.err).toContain(
+        "probably blocked the request. Wait a few minutes and log in again.",
+      );
+      expect(h.cap.err).not.toContain("keep it");
+    });
+
     // 77 is EX_NOPERM and 69 EX_UNAVAILABLE (exit.ts): being refused and not being able to ask stay
     // different codes.
     it.each([
