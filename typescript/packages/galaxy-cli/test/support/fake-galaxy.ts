@@ -52,19 +52,6 @@ export interface FakeGalaxyOptions {
   /** Whether the metadata lists a `revocation_endpoint`. Default true. */
   revocationEndpoint?: boolean;
   /**
-   * DEFECT INJECTION, for the negative controls in test/auth/contract (they prove the contract checks
-   * catch a server that gets this wrong; no test of our client should use it). Where the metadata
-   * is served under a `pathPrefix`: `rfc8414` (default, and what RFC 8414 §3 requires) is
-   * `/.well-known/oauth-authorization-server/galaxy`; `in-prefix` is
-   * `/galaxy/.well-known/oauth-authorization-server` only, with a 404 at the RFC location.
-   */
-  metadataLocation?: "rfc8414" | "in-prefix";
-  /**
-   * The `token_type` of a token response. Default `Bearer`. `null` leaves it out, which RFC 6749
-   * §5.1 forbids (defect injection, as above).
-   */
-  tokenType?: string | null;
-  /**
    * Whether a token is accepted as `Authorization: Bearer <token>` too. Default false, as Galaxy is
    * today: it reads Bearer as an OIDC token, so a client of ours that switched to it has to fail.
    * The contract tests turn it on, since RFC 6750 requires it of a server that says
@@ -266,12 +253,7 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
   const deviceExpiresIn = options.deviceExpiresIn ?? 600;
   let deviceFlow = true;
   let revocation = options.revocationEndpoint ?? true;
-  const tokenType = options.tokenType === undefined ? "Bearer" : options.tokenType;
   const acceptBearer = options.acceptBearer ?? false;
-  const metadataPath =
-    options.metadataLocation === "in-prefix"
-      ? `${prefix}/.well-known/oauth-authorization-server`
-      : `/.well-known/oauth-authorization-server${prefix}`;
   let metadataMode: MetadataMode = "ok";
   let versionMode: VersionMode = "ok";
   let invalidKey: "anonymous" | "forbidden" = "anonymous";
@@ -390,7 +372,7 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
       return void res.end(bytes);
     }
 
-    if (method === "GET" && path === metadataPath) {
+    if (method === "GET" && path === `/.well-known/oauth-authorization-server${prefix}`) {
       switch (metadataMode) {
         case "not-found":
           // As a real Galaxy 26.1 answers: an HTML 404 page, not JSON.
@@ -514,7 +496,7 @@ export async function startFakeGalaxy(options: FakeGalaxyOptions = {}): Promise<
       const token = mint(a);
       json(res, 200, {
         access_token: token,
-        ...(tokenType === null ? {} : { token_type: tokenType }),
+        token_type: "Bearer",
         ...(expiresIn === null ? {} : { expires_in: expiresIn }),
         ...(a.scopes === undefined ? {} : { scope: a.scopes.join(" ") }),
         ...a.tokenResponse,

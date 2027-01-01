@@ -28,10 +28,11 @@
  * The proxy and TLS variables are cleared for tests (leaky-env.ts), so a Galaxy behind a proxy or a
  * private CA is not reachable from here.
  */
-import { stripVTControlCharacters } from "node:util";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { inspect, stripVTControlCharacters } from "node:util";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   startFakeGalaxy,
+  type Approval,
   type FakeGalaxy,
   type FakeGalaxyOptions,
 } from "../../support/fake-galaxy";
@@ -51,6 +52,9 @@ const COMPLETE: FakeGalaxyOptions = { acceptBearer: true };
 
 const REAL_URL = process.env.GXY_CONTRACT_GALAXY_URL?.replace(/\/+$/, "");
 
+/** GXY_CONTRACT_TOKEN, which global-setup.ts takes out of the environment. */
+const heldToken = inject("gxyContractToken");
+
 /** What the checks run against: a base URL, and a way to get a token from it, if there is one. */
 interface Target {
   baseUrl: string;
@@ -64,15 +68,15 @@ interface Target {
   close?(): Promise<void> | void;
 }
 
-/** The fake asks for a poll every 10 ms, and nothing is hammered by keeping to it. */
-const FAST = { minIntervalMs: 10 };
+/** The fake can be polled as fast as it answers. */
+const FAST = { sleep: () => Promise.resolve() };
 
 /** Approve a device login on the fake as soon as it asks. */
-const grantFromFake = (galaxy: FakeGalaxy) => async (metadata: Metadata) =>
+const grantFromFake = (galaxy: FakeGalaxy, approval?: Approval) => async (metadata: Metadata) =>
   obtainGrant(
     metadata,
     ({ user_code }) => {
-      galaxy.approve(user_code);
+      galaxy.approve(user_code, approval);
     },
     { timeoutMs: 10_000, ...FAST },
   );
@@ -92,7 +96,7 @@ function realTarget(baseUrl: string): Target {
     mayRevoke: process.env.GXY_CONTRACT_ALLOW_REVOKE === "1",
     grant: () =>
       (memo ??= (async () => {
-        const token = process.env.GXY_CONTRACT_TOKEN;
+        const token = heldToken;
         if (token)
           return {
             access_token: token,
@@ -157,7 +161,7 @@ function contract(describeName: string, make: () => Promise<Target>) {
       async ({ skip }) => {
         const g = await target.grant();
         if ("skip" in g) return skip(g.skip);
-        if (g.token_type === undefined && REAL_URL && process.env.GXY_CONTRACT_TOKEN)
+        if (g.token_type === undefined && REAL_URL && heldToken)
           return skip("with GXY_CONTRACT_TOKEN, set GXY_CONTRACT_TOKEN_TYPE as well");
         await expect(checkTokenTypeHonest(target.baseUrl, g)).resolves.toBeUndefined();
       },
@@ -203,8 +207,7 @@ if (REAL_URL) contract(`the Galaxy at ${REAL_URL}`, () => Promise.resolve(realTa
 // NEGATIVE CONTROLS. These test the checks, not a server we support: each runs a check against a
 // fake that has been deliberately broken in the way the check is for, and asserts that the check
 // reports exactly that defect. Without them a check that always passed would look the same as a
-// server that met the contract. The broken fakes use options marked "defect injection" in
-// fake-galaxy.ts, and nothing else should.
+// server that met the contract.
 // -------------------------------------------------------------------------------------------------
 describe.skipIf(REAL_URL)(
   "negative controls: the checks catch a deliberately broken server",
@@ -221,8 +224,8 @@ describe.skipIf(REAL_URL)(
     it("metadata only inside the prefix: the metadata check says RFC 8414 §3.1 and names the prefix", async () => {
       const g = await broken({
         pathPrefix: "/galaxy",
-        metadataLocation: "in-prefix",
       });
+      g.setMetadataMode("not-found");
       await expect(fetchMetadata(g.baseUrl)).rejects.toThrow(ContractViolation);
       await expect(fetchMetadata(g.baseUrl)).rejects.toThrow(
         /RFC 8414 §3\.1: expected .*HTTP 404.*only inside the prefix/,
@@ -255,9 +258,17 @@ describe.skipIf(REAL_URL)(
       );
     });
 
-    const grantAndMetadata = async (g: FakeGalaxy) => {
+    const grantAndMetadata = async (g: FakeGalaxy, approval?: Approval) => {
       const metadata = await fetchMetadata(g.baseUrl);
-      return { metadata, grant: await grantFromFake(g)(metadata) };
+      return { metadata, grant: await grantFromFake(g, approval)(metadata) };
+    };
+    /** What a check that could not be made says: an `Error`, and no verdict on the server. */
+    const unsettled = async (p: Promise<unknown>) => {
+      const e: unknown = await p.then(
+        () => "it passed",
+        (reason: unknown) => reason,
+      );
+      return e instanceof Error && !(e instanceof ContractViolation) ? e.message : e;
     };
 
     it("a revocation endpoint that does nothing: the revocation check says the token still works", async () => {
@@ -315,7 +326,10 @@ describe.skipIf(REAL_URL)(
       const { grant } = await grantAndMetadata(g);
       g.setRoute("GET", "/api/users/current", (req) => ({
         status: 200,
-        body: JSON.stringify({ username: req.headers.authorization ? "mallory" : "fake-user" }),
+        body: JSON.stringify({
+          id: "1",
+          username: req.headers.authorization ? "mallory" : "fake-user",
+        }),
       }));
       await expect(checkTokenTypeHonest(g.baseUrl, grant)).rejects.toThrow(
         /"mallory" as Bearer but "fake-user" as x-api-key/,
@@ -332,7 +346,7 @@ describe.skipIf(REAL_URL)(
       });
       g.setRoute("GET", "/api/users/current", (req) => ({
         status: 200,
-        body: revoked && !req.headers.authorization ? "{}" : `{"username":"fake-user"}`,
+        body: revoked && !req.headers.authorization ? "{}" : `{"id":"1","username":"fake-user"}`,
       }));
       await expect(checkRevocationWorks(g.baseUrl, metadata, grant)).rejects.toThrow(
         /RFC 7009 §2\.2.*still identifies a user as Bearer/,
@@ -346,7 +360,7 @@ describe.skipIf(REAL_URL)(
       g.setRoute("POST", "/oauth/revoke", () => ({ status: ++calls === 1 ? 200 : 400, body: "" }));
       g.setRoute("GET", "/api/users/current", () => ({
         status: 200,
-        body: calls > 0 ? "{}" : `{"username":"fake-user"}`,
+        body: calls > 0 ? "{}" : `{"id":"1","username":"fake-user"}`,
       }));
       await expect(checkRevocationWorks(g.baseUrl, metadata, grant)).rejects.toThrow(
         /already revoked answered HTTP 400/,
@@ -372,6 +386,85 @@ describe.skipIf(REAL_URL)(
       );
     });
 
+    // What Galaxy itself answers once the token is gone.
+    it("a 401 after the revocation: the token is rejected, as it should be", async () => {
+      const g = await broken({});
+      const { metadata, grant } = await grantAndMetadata(g);
+      g.setRoute("GET", "/api/users/current", () =>
+        g.requestsTo("/oauth/revoke").length > 0
+          ? { status: 401, body: '{"err_code":401001}' }
+          : { body: '{"id":"1","username":"fake-user"}' },
+      );
+      await expect(checkRevocationWorks(g.baseUrl, metadata, grant)).resolves.toBeUndefined();
+      expect(g.requestsTo("/oauth/revoke")).toHaveLength(2);
+    });
+
+    it("a user record without an id: the check says gxy takes it for no user", async () => {
+      const g = await broken({});
+      const { grant } = await grantAndMetadata(g);
+      g.setRoute("GET", "/api/users/current", { body: '{"username":"fake-user"}' });
+      await expect(checkTokenTypeHonest(g.baseUrl, grant)).rejects.toThrow(/gives no "id"/);
+    });
+
+    it.each(["html", "redirect"] as const)(
+      "an address that is no Galaxy (%s for its version): the token is not sent there",
+      async (mode) => {
+        const g = await broken({});
+        const { metadata, grant } = await grantAndMetadata(g);
+        g.setVersionMode(mode);
+        for (const check of [
+          checkTokenTypeHonest(g.baseUrl, grant),
+          checkRevocationWorks(g.baseUrl, metadata, grant),
+        ])
+          await expect(check).rejects.toThrow(/without a Galaxy version.*No token was sent/);
+        expect(g.requestsTo("/api/users/current")).toHaveLength(0);
+      },
+    );
+
+    it("a token that is not plain text: not sent, and not shown", async () => {
+      const g = await broken({});
+      const token = "fake-SECRET\nfake-SECRET";
+      const e: unknown = await checkTokenTypeHonest(g.baseUrl, { access_token: token }).catch(
+        (reason: unknown) => reason,
+      );
+      const issued: unknown = await grantAndMetadata(g, {
+        tokenResponse: { access_token: token },
+      }).catch((reason: unknown) => reason);
+      expect(issued).toBeInstanceOf(ContractViolation);
+      for (const error of [e, issued]) {
+        expect((error as Error).message).toContain("cannot go in a header");
+        expect(inspect(error)).not.toContain("SECRET");
+      }
+      expect(g.requestsTo("/api/users/current")).toHaveLength(0);
+    });
+
+    // An outage is no verdict on the server, whichever request meets it.
+    it("a 503 or a dropped connection settles nothing", async () => {
+      const g = await broken({});
+      const { metadata, grant } = await grantAndMetadata(g);
+      let revocations = 0;
+      g.setRoute("POST", "/oauth/revoke", () => ({ status: ++revocations === 1 ? 503 : 200 }));
+      const revoking = () => unsettled(checkRevocationWorks(g.baseUrl, metadata, grant));
+      expect(await revoking()).toMatch(/HTTP 503.*revoke the token,/);
+      revocations = -1;
+      g.setRoute("GET", "/api/users/current", () => ({
+        body: revocations < 0 ? '{"id":"1","username":"fake-user"}' : "{}",
+      }));
+      g.setRoute("POST", "/oauth/revoke", () => ({ status: ++revocations === 0 ? 200 : 503 }));
+      expect(await revoking()).toMatch(/HTTP 503.*revoke the token again/);
+      g.setDeviceAuthorizationOverride({ status: 503, body: "" });
+      expect(await unsettled(obtainGrant(metadata, () => undefined))).toMatch(
+        /HTTP 503.*login code/,
+      );
+      g.setVersionOverride({ status: 503, body: "" });
+      expect(await unsettled(checkTokenTypeHonest(g.baseUrl, grant))).toMatch(/HTTP 503.*version/);
+      g.setMetadataMode("unavailable");
+      expect(await unsettled(fetchMetadata(g.baseUrl))).toMatch(/HTTP 503.*metadata/);
+      const gone = await startFakeGalaxy();
+      await gone.close();
+      expect(await unsettled(fetchMetadata(gone.baseUrl))).toMatch(/fetch failed/);
+    });
+
     it("a token Galaxy does not know: nothing is revoked, and the check does not pass", async () => {
       const g = await broken({});
       const metadata = await fetchMetadata(g.baseUrl);
@@ -390,10 +483,19 @@ describe.skipIf(REAL_URL)(
       expect(other.requests).toHaveLength(0);
     });
 
-    it("plain http to another machine: refused before anything is sent", async () => {
-      await expect(fetchMetadata("http://galaxy.invalid")).rejects.toThrow(
-        /gxy's own rule.*plain http/,
-      );
+    it("plain http to another machine: refused before anything is sent, a token you hold too", async () => {
+      const url = "http://galaxy.invalid";
+      for (const check of [
+        fetchMetadata(url),
+        checkTokenTypeHonest(url, { access_token: "fake-token" }),
+      ])
+        await expect(check).rejects.toThrow(/gxy's own rule.*plain http/);
+    });
+
+    it("metadata that is not JSON: the metadata check says RFC 8414 §3.2", async () => {
+      const g = await broken({});
+      g.setMetadataMode("malformed");
+      await expect(fetchMetadata(g.baseUrl)).rejects.toThrow(/RFC 8414 §3\.2.*not with JSON/);
     });
 
     it.each([
@@ -443,6 +545,131 @@ describe.skipIf(REAL_URL)(
       },
     );
 
+    it("a device request that is refused, or answered without a JSON object: the login says RFC 8628 §3.2", async () => {
+      const g = await broken({});
+      const metadata = await fetchMetadata(g.baseUrl);
+      for (const [answer, says] of [
+        [{ status: 400, body: "{}" }, /RFC 8628 §3\.2.*HTTP 400/],
+        [{ status: 200, body: '"text"' }, /RFC 8628 §3\.2.*without a JSON object/],
+      ] as const) {
+        g.setDeviceAuthorizationOverride(answer);
+        await expect(obtainGrant(metadata, () => undefined)).rejects.toThrow(says);
+      }
+    });
+
+    // gxy ends the login on each of these. A server that fills its models in, rather than leaving out
+    // what it has no value for, sends the nulls.
+    it.each([
+      ["interval", null],
+      ["interval", 0],
+      ["expires_in", -1],
+      ["verification_uri_complete", null],
+    ])("a device response with %s as %s: the login says so", async (field, value) => {
+      const g = await broken({});
+      deviceResponse(g, { [field]: value });
+      await expect(obtainGrant(await fetchMetadata(g.baseUrl), () => undefined)).rejects.toThrow(
+        new RegExp(`RFC 8628 §3\\.2.*"${field}"`),
+      );
+    });
+
+    it.each([
+      ["access_token", undefined],
+      ["expires_in", null],
+      ["expires_in", 0],
+      ["expires_in", "abc"],
+      ["scope", null],
+      ["scope", ["read"]],
+      ["refresh_token", null],
+    ])("a token response with %s as %s: the login says RFC 6749 §5.1", async (field, value) => {
+      const g = await broken({});
+      await expect(grantAndMetadata(g, { tokenResponse: { [field]: value } })).rejects.toThrow(
+        new RegExp(`RFC 6749 §5\\.1.*"${field}"`),
+      );
+    });
+
+    it.each([
+      [
+        "as a redirect",
+        { status: 302, body: '{"error":"authorization_pending"}' },
+        /RFC 6749 §5\.2.*302/,
+      ],
+      [
+        "as plain text",
+        {
+          status: 400,
+          body: '{"error":"authorization_pending"}',
+          contentType: "text/plain",
+        },
+        /RFC 6749 §5\.2.*text\/plain/,
+      ],
+      [
+        "with an unknown error",
+        { status: 400, body: '{"error":"no_idea"}' },
+        /RFC 8628 §3\.5.*"no_idea"/,
+      ],
+    ])("a poll answered %s: the login says so", async (_how, answer, says) => {
+      const g = await broken({});
+      g.setTokenOverride(answer);
+      await expect(
+        obtainGrant(await fetchMetadata(g.baseUrl), () => undefined, FAST),
+      ).rejects.toThrow(says);
+    });
+
+    // The waits are recorded, not waited.
+    describe("polls no faster than gxy", () => {
+      const waits = async (
+        interval: unknown,
+        before: (g: FakeGalaxy) => void = () => undefined,
+      ) => {
+        const g = await broken({});
+        const metadata = await fetchMetadata(g.baseUrl);
+        deviceResponse(g, { interval });
+        before(g);
+        const slept: number[] = [];
+        await obtainGrant(metadata, () => undefined, {
+          sleep: async (ms) => {
+            slept.push(ms);
+            if (slept.length === 3)
+              g.setRoute("POST", "/oauth/token", { body: '{"access_token":"fake"}' });
+          },
+        });
+        return slept;
+      };
+      const pending = (g: FakeGalaxy) => {
+        g.setRoute("POST", "/oauth/token", {
+          status: 400,
+          body: '{"error":"authorization_pending"}',
+        });
+      };
+
+      it.each([
+        ["the 5 s of RFC 8628 when it names none", undefined, 5000],
+        ["what the server asks", 7, 7000],
+        ["at least a second", 0.01, 1000],
+        ["at most a minute", 3600, 60_000],
+      ])("waits %s", async (_what, interval, ms) => {
+        expect(await waits(interval, pending)).toEqual([ms, ms, ms]);
+      });
+
+      it("waits 5 s more from each slow_down on", async () => {
+        const slow = (g: FakeGalaxy) => {
+          g.setRoute("POST", "/oauth/token", { status: 400, body: '{"error":"slow_down"}' });
+        };
+        expect(await waits(1, slow)).toEqual([1000, 6000, 11_000]);
+      });
+
+      it("waits out a Retry-After, up to a minute", async () => {
+        const limited = (retryAfter: string) => (g: FakeGalaxy) => {
+          g.setRoute("POST", "/oauth/token", {
+            status: 429,
+            headers: { "retry-after": retryAfter },
+          });
+        };
+        expect(await waits(1, limited("20"))).toEqual([1000, 20_000, 20_000]);
+        expect(await waits(1, limited("9999"))).toEqual([1000, 60_000, 60_000]);
+      });
+    });
+
     it("a login the person denies is not the server's fault", async () => {
       const g = await broken({});
       const denied = obtainGrant(
@@ -478,9 +705,46 @@ describe.skipIf(REAL_URL)(
       await expect(stuck).rejects.not.toBeInstanceOf(ContractViolation);
     });
 
+    it("nine 502s, an answer and nine more do not end the wait", async () => {
+      const g = await broken({});
+      let polls = 0;
+      g.setRoute("POST", "/oauth/token", () => {
+        polls += 1;
+        if (polls === 20) return { body: '{"access_token":"fake"}' };
+        return polls === 10
+          ? { status: 400, body: '{"error":"authorization_pending"}' }
+          : { status: 502 };
+      });
+      await obtainGrant(await fetchMetadata(g.baseUrl), () => undefined, FAST);
+      expect(polls).toBe(20);
+    });
+
+    it("a login nobody approves in time is no verdict on the server", async () => {
+      const g = await broken({});
+      const login = obtainGrant(await fetchMetadata(g.baseUrl), () => undefined, {
+        timeoutMs: 50,
+        ...FAST,
+      });
+      expect(await unsettled(login)).toMatch(/not approved in time/);
+    });
+
+    it("a token without a revocation_endpoint to send it to: the revocation check says so", async () => {
+      const g = await broken({ revocationEndpoint: false });
+      const { metadata, grant } = await grantAndMetadata(g);
+      await expect(checkRevocationWorks(g.baseUrl, metadata, grant)).rejects.toThrow(
+        /no "revocation_endpoint"/,
+      );
+    });
+
+    it("metadata without an issuer: the metadata check says RFC 8414 §2", async () => {
+      const g = await broken({});
+      g.setMetadataOverrides({ issuer: undefined });
+      await expect(fetchMetadata(g.baseUrl)).rejects.toThrow(/RFC 8414 §2.*no "issuer"/);
+    });
+
     it("a token_type nobody can present: the token_type check says RFC 6749 §7.1", async () => {
-      const g = await broken({ tokenType: "mac" });
-      const { grant } = await grantAndMetadata(g);
+      const g = await broken({});
+      const { grant } = await grantAndMetadata(g, { tokenResponse: { token_type: "mac" } });
       await expect(checkTokenTypeHonest(g.baseUrl, grant)).rejects.toThrow(/RFC 6749 §7\.1.*"mac"/);
     });
 
@@ -494,6 +758,13 @@ describe.skipIf(REAL_URL)(
       },
     );
 
+    it("one dropped connection while waiting for approval does not end the login", async () => {
+      const g = await broken({});
+      g.failTokenPolls(1, { reset: true });
+      const { grant } = await grantAndMetadata(g);
+      expect(g.isTokenValid(grant.access_token)).toBe(true);
+    });
+
     it("Bearer advertised but the token accepted only as x-api-key: the token_type check says RFC 6750", async () => {
       const g = await broken({ acceptBearer: false });
       const grant = await grantFromFake(g)(await fetchMetadata(g.baseUrl));
@@ -504,8 +775,8 @@ describe.skipIf(REAL_URL)(
     });
 
     it("no token_type in the response: the token_type check says RFC 6749 §5.1", async () => {
-      const g = await broken({ tokenType: null });
-      const grant = await grantFromFake(g)(await fetchMetadata(g.baseUrl));
+      const g = await broken({});
+      const { grant } = await grantAndMetadata(g, { tokenResponse: { token_type: undefined } });
       await expect(checkTokenTypeHonest(g.baseUrl, grant)).rejects.toThrow(/RFC 6749 §5\.1/);
     });
   },

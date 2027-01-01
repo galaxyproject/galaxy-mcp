@@ -11,6 +11,8 @@ declare module "vitest" {
   export interface ProvidedContext {
     /** The developer's GALAXY_URL and GALAXY_API_KEY, for the opt-in smoke test only. */
     gxyLive: { url?: string; apiKey?: string };
+    /** GXY_CONTRACT_TOKEN, for test/auth/contract only. */
+    gxyContractToken: string | undefined;
   }
 }
 
@@ -37,6 +39,9 @@ export default function setup(project: Pick<TestProject, "provide">): () => void
     url: process.env.GXY_LIVE_URL || process.env.GALAXY_URL || undefined,
     apiKey: process.env.GXY_LIVE_API_KEY || process.env.GALAXY_API_KEY || undefined,
   });
+  // The same for the token that test/auth/contract may be given.
+  project.provide("gxyContractToken", process.env.GXY_CONTRACT_TOKEN || undefined);
+  Reflect.deleteProperty(process.env, "GXY_CONTRACT_TOKEN");
   Reflect.deleteProperty(process.env, "GXY_LIVE_URL");
   Reflect.deleteProperty(process.env, "GXY_LIVE_API_KEY");
   for (const name of LEAKY_ENV) Reflect.deleteProperty(process.env, name);
