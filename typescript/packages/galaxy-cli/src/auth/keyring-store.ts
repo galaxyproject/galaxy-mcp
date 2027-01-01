@@ -175,8 +175,8 @@ function isNoReply(e: unknown): boolean {
  */
 const DISMISSED = /unlock prompt was dismissed/i;
 
-function isDismissed(e: KeyringUnavailableError): boolean {
-  return !e.timedOut && DISMISSED.test(causeText(e));
+export function isDismissed(e: unknown): boolean {
+  return e instanceof KeyringUnavailableError && !e.timedOut && DISMISSED.test(causeText(e));
 }
 
 /**
@@ -230,7 +230,9 @@ interface KeyringStoreOptions {
  * that did not answer is not going to answer the next call either, and each further wait is
  * another timeout on a login (a failed write, then its cleanup) or a logout (a delete and its
  * check). The same after the person dismissed an unlock prompt (see `DISMISSED`): they were asked
- * and said no. After a refusal on macOS (see `KEYCHAIN_FAILURE`) only reads and writes of that entry fail at once.
+ * and said no. On macOS each entry has a dialog of its own, so a refusal (see `KEYCHAIN_FAILURE`) or a
+ * dialog that nobody answered says nothing of the others: only reads and writes of that entry fail at
+ * once. Its delete is still tried, as macOS answers that without a dialog.
  */
 export class KeyringStore {
   private readonly backend: KeyringBackend;
@@ -240,6 +242,8 @@ export class KeyringStore {
   private dismissed = false;
   /** The entries macOS refused access to, and what it said, by service and account. */
   private readonly refused = new Map<string, string>();
+  /** On macOS, the entries whose dialog nobody answered. */
+  private readonly unanswered = new Set<string>();
   private noticed = false;
 
   // No parameter properties: the integration test runs this file as source under Node's type
@@ -259,9 +263,16 @@ export class KeyringStore {
     return this.backend === noKeyringBackend;
   }
 
-  get(baseUrl: BaseUrl, account: string): Promise<string | null> {
+  /** `limitMs` is for a read that nobody should be kept waiting for; it only ever shortens the wait. */
+  get(baseUrl: BaseUrl, account: string, limitMs?: number): Promise<string | null> {
     const service = keyringService(baseUrl);
-    return this.call("read", service, account, (o) => this.backend.get(service, account, o));
+    return this.call(
+      "read",
+      service,
+      account,
+      (o) => this.backend.get(service, account, o),
+      limitMs,
+    );
   }
 
   /**
@@ -303,7 +314,10 @@ export class KeyringStore {
       this.backend.delete(service, account, o),
     );
     // Gone, so there is no entry left to refuse the check of.
-    if (existed) this.refused.delete(JSON.stringify([service, account]));
+    if (existed) {
+      this.refused.delete(JSON.stringify([service, account]));
+      this.unanswered.delete(JSON.stringify([service, account]));
+    }
     const remaining = await this.call("check after delete", service, account, (o) =>
       this.backend.get(service, account, o),
     );
@@ -327,16 +341,17 @@ export class KeyringStore {
     service: string,
     account: string,
     fn: (o: CallOptions) => Promise<T>,
+    limitMs = Infinity,
   ): Promise<T> {
     const entry = JSON.stringify([service, account]);
     try {
-      return await this.attempt(what, entry, fn);
+      return await this.attempt(what, entry, fn, limitMs);
     } catch (e) {
       // One retry, and only for a handshake flake. Each native call is a new helper process and so
       // a new Secret Service session with a new key pair, so the retry is not the same dice roll.
       // A timeout is never retried (`wedged` stops it anyway); neither is a locked, cancelled or
       // missing-entry answer. If the retry also fails, its error is the one reported.
-      if (isTransientSessionError(e)) return await this.attempt(what, entry, fn);
+      if (isTransientSessionError(e)) return await this.attempt(what, entry, fn, limitMs);
       throw e;
     }
   }
@@ -345,8 +360,9 @@ export class KeyringStore {
     what: string,
     entry: string,
     fn: (o: CallOptions) => Promise<T>,
+    limitMs: number,
   ): Promise<T> {
-    if (this.wedged) {
+    if (this.wedged || (what !== "delete" && this.unanswered.has(entry))) {
       this.opts.debug?.log("keyring", `${what} skipped: an earlier call timed out`);
       throw new KeyringUnavailableError(
         `The system keyring did not answer earlier, so a ${what} was not tried.`,
@@ -367,9 +383,13 @@ export class KeyringStore {
         refused: true,
       });
     }
-    const timeoutMs = this.opts.interactive
-      ? (this.opts.interactiveTimeoutMs ?? KEYRING_INTERACTIVE_TIMEOUT_MS)
-      : this.timeoutMs;
+    const mac = (this.opts.platform ?? process.platform) === "darwin";
+    const timeoutMs = Math.min(
+      limitMs,
+      this.opts.interactive
+        ? (this.opts.interactiveTimeoutMs ?? KEYRING_INTERACTIVE_TIMEOUT_MS)
+        : this.timeoutMs,
+    );
     let timer: NodeJS.Timeout | undefined;
     let noticeTimer: NodeJS.Timeout | undefined;
     if (this.opts.interactive && this.opts.notify && !this.noticed) {
@@ -406,14 +426,13 @@ export class KeyringStore {
       // The Secret Service's own failures (a handshake flake, a lost reply) start the same way and
       // keep their retry and read-back, whatever the platform says.
       const refusal =
-        (this.opts.platform ?? process.platform) === "darwin" &&
-        !err.timedOut &&
-        !isTransientSessionError(err) &&
-        !isNoReply(err)
+        mac && !err.timedOut && !isTransientSessionError(err) && !isNoReply(err)
           ? KEYCHAIN_FAILURE.exec(causeText(err))?.[1]
           : undefined;
       if (err.timedOut) {
-        this.wedged = true;
+        // A delete raises no dialog, so one that hangs on a Mac is the Keychain itself.
+        if (mac && what !== "delete") this.unanswered.add(entry);
+        else this.wedged = true;
         this.opts.debug?.log("keyring", `${what} timed out (limit ${timeoutMs} ms)`);
       } else if (isDismissed(err)) {
         this.dismissed = true;

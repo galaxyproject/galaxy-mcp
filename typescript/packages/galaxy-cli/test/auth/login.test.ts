@@ -11,7 +11,7 @@ import { markAnswered } from "../../src/auth/network";
 import { createWhoami } from "../../src/auth/whoami";
 import { KeyringStore, noKeyringBackend } from "../../src/auth/keyring-store";
 import { CombinedStore } from "../../src/auth/store";
-import { AuthError, RefusedTokenError, type BaseUrl } from "../../src/auth/types";
+import { AuthError, RefusedTokenError, type BaseUrl, type StoredLogin } from "../../src/auth/types";
 import { useFakeGalaxies, type MetadataMode } from "../support/fake-galaxy";
 import {
   FAKE_TOKEN,
@@ -23,6 +23,7 @@ import {
   harness,
   realStore,
   useTempDir,
+  type Harness,
 } from "./harness";
 
 const HOST_ARG = "https://dev.galaxy.example.org";
@@ -816,6 +817,7 @@ describe("a device login denied on the approval page", () => {
   it("exits 77, says it was denied, and stores and revokes nothing", async () => {
     const galaxy = await galaxyOf();
     const h = harness();
+    h.deps.now = () => new Date(); // the client dates its codes by the real clock
     h.deps.discover = (u: BaseUrl, signal?: AbortSignal) =>
       discover(u, { signal, minIntervalMs: 0 });
     const p = loginCommand({ host: galaxy.baseUrl }, h.deps);
@@ -1104,6 +1106,7 @@ describe("cancelling with Ctrl-C", () => {
       const galaxy = await galaxyOf();
       const h = harness();
       const ac = new AbortController();
+      h.deps.now = () => new Date(); // the client dates its codes by the real clock
       h.deps.discover = (u: BaseUrl, signal?: AbortSignal) =>
         discover(u, { signal, minIntervalMs: 0 });
       h.deps.whoami = () => (ac.abort(), never());
@@ -1127,6 +1130,7 @@ describe("cancelling with Ctrl-C", () => {
     it("stores a valid expiry, capped", async () => {
       const galaxy = await galaxyOf();
       const h = harness();
+      h.deps.now = () => new Date(); // the client dates its codes by the real clock
       h.deps.discover = (u: BaseUrl, signal?: AbortSignal) =>
         discover(u, { signal, minIntervalMs: 0 });
       const p = loginCommand({ host: galaxy.baseUrl }, h.deps);
@@ -1444,6 +1448,115 @@ describe("login --with-token", () => {
 // after the warning, rather than quietly saved to a file.
 // A login over one kept in the keyring, with the keyring switched off: replacing the record would
 // orphan the old token, so login refuses (64), says how to proceed, and says nothing of success.
+// The record of the earlier login is replaced, so `logout` could never find its token again.
+describe("logging in again over an earlier login", () => {
+  const OLD_TOKEN = "fake-token-earlier-987654321";
+  const again = async (
+    over: Partial<StoredLogin> = {},
+    setUp: (h: Harness) => void = () => {},
+    withToken = false,
+    signal?: AbortSignal,
+  ) => {
+    const h = harness({
+      stored: [fakeLogin({ token: OLD_TOKEN, ...over })],
+      ...(withToken ? { stdinText: "fake-pasted-key\n" } : {}),
+    });
+    setUp(h);
+    const code = await loginCommand({ host: HOST_ARG, withToken, signal }, h.deps);
+    expect(h.cap.err + h.cap.out).not.toContain(OLD_TOKEN);
+    return { h, code };
+  };
+
+  it.each([
+    ["the device flow", false],
+    ["a pasted key", true],
+  ])("revokes the earlier device login's token after %s", async (_what, withToken) => {
+    const { h, code } = await again({}, undefined, withToken);
+    expect(code).toBe(0);
+    expect(h.server.revoked).toEqual([OLD_TOKEN]);
+    expect(h.cap.err).toContain("✓ Revoked the token of your earlier login");
+  });
+
+  it.each([
+    ["a pasted key, which may be in use elsewhere", { method: "pasted", expiresAt: null }],
+    ["a token that has expired", { expiresAt: "2026-11-01T00:00:00.000Z" }],
+    ["the same token", { token: FAKE_TOKEN }],
+  ] as const)("leaves alone, and says nothing of, %s", async (_what, over) => {
+    const h = harness({ stored: [fakeLogin({ token: OLD_TOKEN, ...over })] });
+    expect(await loginCommand({ host: HOST_ARG }, h.deps)).toBe(0);
+    expect(h.server.revoked).toEqual([]);
+    expect(h.cap.err).not.toMatch(/earlier login/);
+  });
+
+  it.each([
+    [
+      "the revocation fails",
+      (h: Harness) => (h.server.revokeError = new Error("server said no.")),
+      "server said no",
+      "may stay",
+    ],
+    [
+      "the server cannot revoke",
+      (h: Harness) => (h.server.supportsRevocation = false),
+      `${HOST} does not offer token revocation`,
+      "stays",
+    ],
+    [
+      "the earlier token cannot be read",
+      (h: Harness) => (h.store.replacedUnreadable = true),
+      "it could not be read",
+      "stays",
+    ],
+  ])("still logs in, and says the token stays valid, when %s", async (_what, setUp, why, stays) => {
+    const { h, code } = await again({}, setUp);
+    expect(code).toBe(0);
+    expect(h.store.logins.get(HOST)?.token).toBe(FAKE_TOKEN);
+    expect(h.cap.err).toContain(
+      `! Could not revoke the token of your earlier login (${why}). It ${stays} valid until it expires (2026-11-06 18:42 UTC).`,
+    );
+  });
+
+  it("does not wait for a server that never answers once Ctrl-C is pressed", async () => {
+    const ac = new AbortController();
+    const h = harness({ stored: [fakeLogin({ token: OLD_TOKEN })] });
+    let asked: AbortSignal | undefined;
+    h.server.revoke = (_token, signal) => {
+      asked = signal;
+      ac.abort();
+      return never();
+    };
+    expect(await loginCommand({ host: HOST_ARG, signal: ac.signal }, h.deps)).toBe(130);
+    expect(h.cap.err).toContain("earlier login (interrupted). It may stay valid");
+    expect(h.store.logins.get(HOST)?.token).toBe(FAKE_TOKEN);
+    expect(asked?.aborted).toBe(true); // or the request would keep the process alive
+  });
+
+  it("says what a cancelled login left behind in the keyring", async () => {
+    const ac = new AbortController();
+    const { h, code } = await again(
+      {},
+      (x) => {
+        x.deps.store.put = (_login, opts) => {
+          ac.abort();
+          opts?.onLeftover?.("The earlier login may no longer work");
+          return Promise.reject(new Error("cancelled"));
+        };
+      },
+      false,
+      ac.signal,
+    );
+    expect(code).toBe(130);
+    expect(h.cap.err).toContain("! The earlier login may no longer work.\n");
+  });
+
+  it("keeps the earlier token working when the new login is not stored", async () => {
+    const { h, code } = await again({}, (x) => (x.store.putError = new Error("disk full")));
+    expect(code).not.toBe(0);
+    expect(h.server.revoked).toEqual([FAKE_TOKEN]); // the new one
+    expect(h.store.logins.get(HOST)?.token).toBe(OLD_TOKEN);
+  });
+});
+
 describe("over a keyring login while GXY_NO_KEYRING is set", () => {
   const tmp = useTempDir("gxy-nk-");
   it("exits 64, stores nothing and leaves the old login as it was", async () => {
@@ -1600,6 +1713,7 @@ describe("tokens that carry admin rights", () => {
         insecureStorage: undefined,
         requireKeyring: true,
         signal: ac.signal,
+        onLeftover: expect.any(Function) as unknown,
       });
     },
   );

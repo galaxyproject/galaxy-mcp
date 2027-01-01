@@ -319,6 +319,48 @@ describe("KeyringStore after an unlock prompt is dismissed", () => {
   });
 });
 
+// Nor is a dialog that nobody answers on macOS: an agent's, say, or one behind another window.
+describe("KeyringStore after nobody answers macOS's dialog for an entry", () => {
+  const other = "https://other.example" as typeof baseUrl;
+  async function silent() {
+    const kr = new FakeKeyring();
+    const seed = new KeyringStore(kr, 30);
+    await seed.set(baseUrl, "a", "x");
+    await seed.set(other, "a", "y");
+    kr.calls.length = 0;
+    const real = kr.get.bind(kr);
+    // A dialog is for an entry that is there: once it is deleted, there is none.
+    kr.get = (service, account) =>
+      service.endsWith(baseUrl) && kr.data.has(`${service}|${account}`)
+        ? (kr.calls.push("get"), new Promise<never>(() => {}))
+        : real(service, account);
+    return kr;
+  }
+
+  it("does not ask for that entry again, and still reads another's", async () => {
+    const kr = await silent();
+    const s = new KeyringStore(kr, 30, { platform: "darwin" });
+    await expect(s.get(baseUrl, "a")).rejects.toMatchObject({ timedOut: true });
+    await expect(s.set(baseUrl, "a", "z")).rejects.toThrow(/so a write was not tried/);
+    expect(kr.calls).toEqual(["get"]);
+    expect(await s.get(other, "a")).toBe("y");
+  });
+
+  it("still deletes that entry", async () => {
+    const kr = await silent();
+    const s = new KeyringStore(kr, 30, { platform: "darwin" });
+    await s.get(baseUrl, "a").catch(() => undefined);
+    expect(await s.delete(baseUrl, "a")).toBe(true);
+    expect([...kr.data.values()]).toEqual(["y"]);
+  });
+
+  it("gives up on the whole keyring elsewhere, where one prompt unlocks it all", async () => {
+    const s = new KeyringStore(await silent(), 30, { platform: "linux" });
+    await s.get(baseUrl, "a").catch(() => undefined);
+    await expect(s.get(other, "a")).rejects.toThrow(/did not answer earlier/);
+  });
+});
+
 // Deny on macOS's dialog is an answer for the one entry it is about.
 describe("KeyringStore after macOS refuses access to an entry", () => {
   const mac = { platform: "darwin" } as const;

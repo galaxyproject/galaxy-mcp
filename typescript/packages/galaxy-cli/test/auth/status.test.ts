@@ -9,7 +9,19 @@ import { createWhoami } from "../../src/auth/whoami";
 import { normalizeBaseUrl } from "../../src/auth/base-url";
 import { AuthError } from "../../src/auth/types";
 import { describeKeyReport, keySourceFor, type GlobalFlags, type Sources } from "../../src/config";
-import { FAKE_TOKEN, HOST, OTHER, fakeLogin, harness, makeTokenUnreadable } from "./harness";
+import { KeyringStore } from "../../src/auth/keyring-store";
+import { CombinedStore } from "../../src/auth/store";
+import {
+  FAKE_TOKEN,
+  FakeKeyring,
+  HOST,
+  OTHER,
+  fakeLogin,
+  harness,
+  makeTokenUnreadable,
+  realStore,
+  useTempDir,
+} from "./harness";
 
 const expiredLogin = () => fakeLogin({ expiresAt: "2026-11-06T09:00:00.000Z" });
 const twoLogins = () =>
@@ -510,6 +522,54 @@ describe("auth status", () => {
       makeTokenUnreadable(h, [HOST]);
       expect(await statusCommand({ host: HOST }, h.deps)).toBe(1);
       expect(h.cap.err).toContain("token unavailable:");
+    });
+  });
+
+  // Each read of a locked keyring raises its unlock prompt, so reads that overlap would raise one for
+  // every login, and dismissing the first would be too late to stop the rest.
+  describe("with several logins in a locked keyring", () => {
+    const tmp = useTempDir("gxy-ss-");
+
+    it("asks for one unlock, and says once that it is waiting", async () => {
+      const keyring = new FakeKeyring();
+      const { store, file } = realStore(tmp.path, keyring);
+      await store.put(fakeLogin());
+      await store.put(fakeLogin({ baseUrl: OTHER }));
+      keyring.mode = "dismiss";
+      const dismiss = keyring.get.bind(keyring);
+      keyring.get = async (service, account) => {
+        await new Promise((r) => setTimeout(r, 40)); // the person, finding Escape
+        return dismiss(service, account);
+      };
+      keyring.calls.length = 0;
+      const notices: string[] = [];
+      const h = harness();
+      h.deps.store = new CombinedStore(
+        file,
+        new KeyringStore(keyring, 500, {
+          interactive: true,
+          interactiveTimeoutMs: 500,
+          noticeAfterMs: 5,
+          notify: (m) => notices.push(m),
+        }),
+      );
+      expect(await statusCommand({}, h.deps)).toBe(1);
+      expect(keyring.calls).toEqual(["get"]);
+      expect(notices).toHaveLength(1);
+      expect(h.cap.err.match(/token unavailable:/g)).toHaveLength(2);
+    });
+
+    it("starts no other read after Ctrl-C", async () => {
+      const h = twoLogins();
+      const ac = new AbortController();
+      const read: string[] = [];
+      h.store.get = async (baseUrl) => {
+        read.push(baseUrl);
+        ac.abort();
+        throw new Error("helper killed by SIGINT");
+      };
+      expect(await statusCommand({ signal: ac.signal }, h.deps)).toBe(130);
+      expect(read).toEqual([HOST]);
     });
   });
 

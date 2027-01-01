@@ -358,7 +358,11 @@ export function debugStore(inner: CredentialStore, debug: Debug): CredentialStor
       ].filter((w) => w !== undefined);
       return timed(
         `put ${login.baseUrl} (${login.method} login${why.length ? `, ${why.join(", ")}` : ""})`,
-        () => inner.put(login, opts),
+        async () => {
+          const r = await inner.put(login, opts);
+          debug.register(r.replaced?.token);
+          return r;
+        },
         (r: PutResult) => `stored in the ${r.storage}${r.warning ? "; with a warning" : ""}`,
       );
     },

@@ -1,12 +1,11 @@
 import { homedir } from "node:os";
-import { withDeadline } from "../abort";
 import { checkExpiry, formatExpiry } from "../expiry";
 import { colourEnabled, paintMarks } from "../marks";
 import { KeyringUnavailableError, keyringService } from "../keyring-store";
 import { configDir, hostsFile, tildePath } from "../paths";
 import { AuthError, removedBy, type AuthDeps, type StoredLogin } from "../types";
 import { wrapLines } from "../wrap";
-import { fail, sanitize, wantsJson } from "./common";
+import { fail, revokeAt, sanitize, wantsJson } from "./common";
 
 export interface LogoutOptions {
   host?: string;
@@ -41,7 +40,7 @@ function raceAbort(p: Promise<string | null>, signal: AbortSignal): Promise<stri
  * in use elsewhere (a script, another machine), so the output says it still works until it is
  * revoked, and where to do that.
  *
- * Revoking is bounded (`withDeadline`, discovery included): logout is what a person runs when
+ * Revoking is bounded (`revokeAt`, discovery included): logout is what a person runs when
  * the server is down or the network is wrong, and a hang there would delay the local removal they
  * asked for until the network gave up on its own, minutes later. A token that has already expired
  * is not revoked, since there is nothing left to take back.
@@ -105,15 +104,9 @@ export async function logoutCommand(opts: LogoutOptions, deps: AuthDeps): Promis
     } else if (!login) {
       revokeProblem = `the stored token could not be read: ${unreadable ?? "no reason given"}`;
     } else if (login.method === "device") {
-      // Only a device login has a revocation call to make (RFC 7009). Discovery runs again here
-      // because the store keeps no endpoints, only the login.
+      // Only a device login has a revocation call to make.
       try {
-        const work = withDeadline(async (signal) => {
-          const server = await deps.discover(baseUrl, signal);
-          if (!server.supportsRevocation) return `${host} does not offer token revocation`;
-          await server.revoke(login.token, signal);
-          return null;
-        });
+        const work = revokeAt(deps, baseUrl, login.token, { cancel: opts.signal });
         const problem = opts.signal ? await raceAbort(work, opts.signal) : await work;
         revokeProblem = problem;
         revoked = problem === null;

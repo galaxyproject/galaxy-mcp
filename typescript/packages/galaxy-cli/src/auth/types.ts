@@ -63,6 +63,19 @@ export interface PutResult {
    * earlier token left in the keyring) and says nothing of where the new one went.
    */
   fellBack?: true;
+  /**
+   * The device login this one replaced. No record points at its token any more, so the caller is the
+   * last that can revoke it. `token` is missing when it could not be read.
+   */
+  replaced?: LoginSummary & { token?: string };
+}
+
+export interface PutOptions {
+  insecureStorage?: boolean;
+  requireKeyring?: boolean;
+  signal?: AbortSignal;
+  /** Told what a cancelled `put` could not put right, as its error is only the cancel. */
+  onLeftover?: (note: string) => void;
 }
 
 export interface CredentialStore {
@@ -80,10 +93,7 @@ export interface CredentialStore {
    * carry full, unscoped admin power (see `WhoAmI`), so a plaintext copy has to be asked for by
    * name with `insecureStorage` and never arrives by fallback.
    */
-  put(
-    login: StoredLogin,
-    opts?: { insecureStorage?: boolean; requireKeyring?: boolean; signal?: AbortSignal },
-  ): Promise<PutResult>;
+  put(login: StoredLogin, opts?: PutOptions): Promise<PutResult>;
   /**
    * Reject now with what `put` would reject with for this Galaxy for a reason that exists before
    * any token does: a `hosts.yml` that cannot be read or used, a login a newer gxy wrote, or a

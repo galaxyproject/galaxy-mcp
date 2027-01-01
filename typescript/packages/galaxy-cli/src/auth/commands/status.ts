@@ -3,6 +3,7 @@ import { checkExpiry, describeExpiry, formatExpiry } from "../expiry";
 import {
   AuthError,
   type AuthDeps,
+  type BaseUrl,
   type KeySourceId,
   type LoginSummary,
   type StoredLogin,
@@ -81,13 +82,24 @@ export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promis
     const now = deps.now();
     // Ended when this command returns on a failure, so the other hosts' requests do not outlive it.
     const stop = new AbortController();
+    // One token is read at a time. Several helpers asking a locked keyring at once would each raise
+    // its unlock prompt, and one that was dismissed, or never answered, could not stop the others.
+    let lastRead: Promise<unknown> = Promise.resolve();
+    const readLogin = (baseUrl: BaseUrl): ReturnType<typeof deps.store.get> => {
+      const read = lastRead.then(() => {
+        opts.signal?.throwIfAborted();
+        return deps.store.get(baseUrl);
+      });
+      lastRead = read.catch(() => undefined);
+      return read;
+    };
     /** One host's check; `undefined` when Ctrl-C ended it. */
     const check = async (summary: LoginSummary): Promise<Checked | undefined> => {
       // Each host on its own: one unreadable token must not hide the others.
       let login: (StoredLogin & { storage: LoginSummary["storage"] }) | null = null;
       let unreadable: string;
       try {
-        login = await deps.store.get(summary.baseUrl);
+        login = await readLogin(summary.baseUrl);
         unreadable = "the token is not in the store";
       } catch (e) {
         // Ctrl-C while the keyring was being read ends the helper, and that is not "unavailable".
@@ -147,7 +159,7 @@ export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promis
         };
       }
     };
-    // All at once, so N unreachable Galaxies cost one timeout and not N; `checked` keeps the order
+    // The requests go out together, so N unreachable Galaxies cost one timeout and not N; `checked` keeps the order
     // of `summaries`, which is the order the report is printed in.
     let results: (Checked | undefined)[];
     try {

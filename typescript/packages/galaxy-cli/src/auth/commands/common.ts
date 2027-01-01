@@ -1,4 +1,5 @@
 import { exitCodeForAuthError, EX_SOFTWARE } from "../../exit";
+import { withDeadline } from "../abort";
 import { colourEnabled, paintMarks } from "../marks";
 import { describeExpiry, isExpired } from "../expiry";
 import { NoHostError } from "../host";
@@ -9,6 +10,7 @@ import { sanitize } from "../sanitize";
 import {
   AuthError,
   type AuthDeps,
+  type AuthServer,
   type BaseUrl,
   type StoredLogin,
   type StorageKind,
@@ -131,6 +133,27 @@ export function describeStorage(
   return kind === "keyring"
     ? `system keyring (${keyringService(baseUrl)})`
     : `plaintext file ${tildePath(hostsFile(dir, platform), home, platform)} (${fileAccessPhrase(dir, platform, home)})`;
+}
+
+/**
+ * Ask a Galaxy to revoke a device login's token (RFC 7009), discovery included, in the time
+ * `withDeadline` allows. Resolves to null once it is revoked, or to why it cannot be there; rejects when
+ * asking failed. The store keeps no endpoints, so the server is discovered unless the caller has it.
+ * `cancel` ends the requests too, which would otherwise keep the process alive after a Ctrl-C.
+ */
+export function revokeAt(
+  deps: AuthDeps,
+  baseUrl: BaseUrl,
+  token: string,
+  { server: known, cancel }: { server?: AuthServer; cancel?: AbortSignal } = {},
+): Promise<string | null> {
+  return withDeadline(async (deadline) => {
+    const signal = cancel ? AbortSignal.any([deadline, cancel]) : deadline;
+    const server = known ?? (await deps.discover(baseUrl, signal));
+    if (!server.supportsRevocation) return `${baseUrl} does not offer token revocation`;
+    await server.revoke(token, signal);
+    return null;
+  });
 }
 
 /**
