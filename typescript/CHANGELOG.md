@@ -100,6 +100,11 @@ name, type, element count and history. On the CLI a list of objects is one JSON 
 `--elements`, now exits 64 with `--<flag> is not valid JSON: …` when its value is not JSON,
 instead of throwing a SyntaxError; a flag that also takes text still passes it through.
 
+### `run_tool` says that Galaxy ignores misnamed inputs
+
+Its description now says that Galaxy silently replaces misnamed inputs with defaults, and that
+`params` and `inputs` in `get_job_details` show what a run used.
+
 ### Purpose notes: `run_tool`, `run_user_tool` and `create_history` take a `purpose`
 
 On both servers, `run_tool`, `run_user_tool` and `create_history` take an optional `purpose`,
