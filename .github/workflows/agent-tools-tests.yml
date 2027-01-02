@@ -267,6 +267,13 @@ jobs:
           GXY_KEYRING_CONTRACT: "1"
         run: pnpm --filter @galaxyproject/galaxy-cli test:keyring
 
+      # The dialog macOS shows when node was upgraded since a login, with Deny pressed on it.
+      - name: Keychain access denied
+        if: runner.os == 'macOS'
+        env:
+          GXY_KEYCHAIN_DENIED: "1"
+        run: pnpm --filter @galaxyproject/galaxy-cli test:keychain
+
       # Linux has no keyring until one is started: gnome-keyring on a session bus of its own, its
       # login collection made and unlocked with a throwaway password. secret-tool is how the test
       # reads an entry back without gxy. The test file clears DBUS_SESSION_BUS_ADDRESS (as every

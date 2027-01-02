@@ -113,9 +113,10 @@ const test = base.extend<{
 });
 
 /**
- * C# for Windows PowerShell: print the secret of the generic credential named in
- * `$env:GXY_CONTRACT_TARGET`, or exit 44 when there is none. Windows has no tool that prints one
- * (`cmdkey` lists names only). The secret is UTF-16, which is how the keyring module stores it.
+ * C# for Windows PowerShell: print the `Persist` of the generic credential named in
+ * `$env:GXY_CONTRACT_TARGET` (how long Windows keeps it), a colon and its secret, or exit 44 when
+ * there is none. Windows has no tool that prints one (`cmdkey` lists names only). The secret is
+ * UTF-16, which is how the keyring module stores it.
  */
 const CRED_READ = `
 Add-Type -TypeDefinition @'
@@ -138,15 +139,45 @@ public static class GxyCred {
     if (!CredReadW(target, 1, 0, out p)) return null;
     try {
       CREDENTIAL c = (CREDENTIAL)Marshal.PtrToStructure(p, typeof(CREDENTIAL));
-      return Marshal.PtrToStringUni(c.CredentialBlob, (int)c.CredentialBlobSize / 2);
+      return c.Persist + ":" + Marshal.PtrToStringUni(c.CredentialBlob, (int)c.CredentialBlobSize / 2);
     } finally { CredFree(p); }
   }
 }
 '@
-$secret = [GxyCred]::Read($env:GXY_CONTRACT_TARGET)
-if ($null -eq $secret) { exit 44 }
-[Console]::Out.Write($secret)
+$found = [GxyCred]::Read($env:GXY_CONTRACT_TARGET)
+if ($null -eq $found) { exit 44 }
+[Console]::Out.Write($found)
 `;
+
+/** What Credential Manager holds for `user` at `url`, or `null` when there is no entry. */
+async function windowsCredential(
+  env: Record<string, string>,
+  url: string,
+  user: string,
+): Promise<{ persist: number; secret: string } | null> {
+  // The keyring module names a Windows credential `<user>.<service>`.
+  const r = await execa(
+    "powershell",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-EncodedCommand",
+      Buffer.from(CRED_READ, "utf16le").toString("base64"),
+    ],
+    {
+      extendEnv: false,
+      env: { ...env, GXY_CONTRACT_TARGET: `${user}.gxy:${url}` },
+      stdin: "ignore",
+      reject: false,
+      timeout: 60_000,
+      stripFinalNewline: false,
+    },
+  );
+  if (r.exitCode === 44) return null;
+  expect(r.exitCode, r.stderr).toBe(0);
+  const colon = r.stdout.indexOf(":");
+  return { persist: Number(r.stdout.slice(0, colon)), secret: r.stdout.slice(colon + 1) };
+}
 
 /**
  * What the system's own tool finds for `user` at `url`: the secret, `null` when there is no
@@ -170,27 +201,7 @@ async function stored(
     const r = await tool("security", ["find-generic-password", "-s", service, "-a", user]);
     return r.exitCode === 0 ? true : null;
   }
-  // The keyring module names a Windows credential `<user>.<service>`.
-  const r = await execa(
-    "powershell",
-    [
-      "-NoProfile",
-      "-NonInteractive",
-      "-EncodedCommand",
-      Buffer.from(CRED_READ, "utf16le").toString("base64"),
-    ],
-    {
-      extendEnv: false,
-      env: { ...env, GXY_CONTRACT_TARGET: `${user}.${service}` },
-      stdin: "ignore",
-      reject: false,
-      timeout: 60_000,
-      stripFinalNewline: false,
-    },
-  );
-  if (r.exitCode === 44) return null;
-  expect(r.exitCode, r.stderr).toBe(0);
-  return r.stdout;
+  return (await windowsCredential(env, url, user))?.secret ?? null;
 }
 
 /** `token` where the secret can be read, and "there is an entry" on macOS, where it cannot. */
@@ -304,6 +315,23 @@ describe.skipIf(MODE !== "1" && MODE !== "locked")("gxy against the system's rea
       expect(logout.exitCode, logout.stderr).toBe(0);
       expect(await stored(tool, env, url, "fake-user2")).toBeNull();
     }, 120_000);
+
+    test.runIf(process.platform === "win32")(
+      "the login is kept when the person signs out of Windows, not only for this session",
+      async ({ galaxy, run, env }) => {
+        const url = galaxy.baseUrl;
+        const token = galaxy.issueToken({ accessToken: "fake-contract-p-000000000006" });
+        const login = await run(["auth", "login", "--host", url, "--with-token"], {
+          input: `${token}\n`,
+        });
+        expect(login.exitCode, login.stderr).toBe(0);
+        // 1 is CRED_PERSIST_SESSION: gone at sign-out. 2 (LOCAL_MACHINE) and 3 (ENTERPRISE) stay.
+        const entry = await windowsCredential(env, url, "fake-user");
+        expect(entry?.secret).toBe(token);
+        expect([2, 3]).toContain(entry?.persist);
+      },
+      120_000,
+    );
 
     test("GXY_DEBUG traces the keyring on stderr, and the token is in none of it", async ({
       galaxy,

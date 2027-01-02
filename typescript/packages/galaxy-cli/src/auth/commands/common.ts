@@ -13,6 +13,7 @@ import {
   type StoredLogin,
   type StorageKind,
 } from "../types";
+import { wrapLines } from "../wrap";
 
 export { sanitize };
 
@@ -64,7 +65,7 @@ export function fail(deps: AuthDeps, e: unknown): number {
   deps.debug?.error(e);
   const colour = colourEnabled(deps.io.stderr, deps.env);
   const write = (block: string) => {
-    deps.io.stderr.write(paintMarks(block, colour));
+    deps.io.stderr.write(paintMarks(wrapLines(block, deps.io.stderr), colour));
   };
   if (e instanceof AuthError) {
     write(failureBlock(sanitize(e.message, { keepNewlines: true })));
