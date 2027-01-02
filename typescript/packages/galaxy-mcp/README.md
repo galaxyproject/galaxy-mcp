@@ -66,9 +66,9 @@ There is no OAuth on this server yet, so every caller acts with the configured
   `GALAXY_MCP_ALLOWED_HOSTS` and `GALAXY_MCP_ALLOWED_ORIGINS` (comma-separated; `*`
   disables the check).
 - **No server-filesystem access.** `upload_file` and `download_dataset` with
-  `file_path` would use paths on the machine running the server, so they are refused
-  over HTTP. A trusted single-user deployment can turn them back on with
-  `GALAXY_MCP_ALLOW_LOCAL_FILES=1`.
+  `file_path` would use paths on the machine running the server, so over HTTP
+  `upload_file` is not listed and `file_path` is refused. A trusted single-user
+  deployment can turn them back on with `GALAXY_MCP_ALLOW_LOCAL_FILES=1`.
 
 The older HTTP+SSE transport the Python server also offers (`--transport sse`) is deprecated
 in MCP and not provided here.

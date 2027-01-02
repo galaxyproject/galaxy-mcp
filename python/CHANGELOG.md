@@ -114,6 +114,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its heading line, as Galaxy's page editor does, and `expect_hash` to refuse a write
   when the page changed since it was read -- a read then the write, not one atomic
   request. The answer carries the page's new `content_hash`.
+- `start_file_upload` and `finish_file_upload` upload a file that the client has and the server
+  cannot read, such as one attached to a conversation. The first opens an upload on Galaxy and
+  answers with its address, where the client sends the bytes itself; the second adds the file to
+  a history once Galaxy has every byte.
 - `get_invocations` given an invocation id adds `job_states` and `outcome` (`failing`,
   `failed`, `cancelled`, `completed`), read from its jobs summary with one more request:
   Galaxy's `state` describes scheduling and reports `completed` for a run whose jobs
@@ -146,6 +150,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `import_workflow_from_iwc` posts to `POST /api/workflows`, as the TypeScript server
   does, instead of bioblend's deprecated `/api/workflows/upload`. Galaxy stores the
   workflow the same way.
+- `upload_file` is no longer listed over HTTP, where it was always refused: its path names a
+  file on the server, not the caller's. Use `start_file_upload` for such a file.
+  `GALAXY_MCP_ALLOW_LOCAL_FILES=1` lists it again.
 - `run_tool` input description aligned with galaxy-ops: both list the batch form for
   mapping over a collection, `{"input_name": {"batch": true, "values": [{"src": "hdca", "id": "..."}]}}`,
   `map_over_type` for mapping over sub-collections, and flat `|`-joined keys for nested parameters.

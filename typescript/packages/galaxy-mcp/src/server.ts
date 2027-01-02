@@ -86,13 +86,16 @@ export function toolResult(
 /**
  * Tools that take a path on the machine running this server. Over stdio that machine is the
  * caller's own; over HTTP it is not, so they are refused there with the Python server's
- * sentence (its `require_local_files`), unless the operator turns them back on.
+ * sentence (its `require_local_files`), unless the operator turns them back on. upload_file takes
+ * nothing else, so it is not listed there either; a call to it still hears what to use instead.
  */
 const localFileTools: Record<string, { uses: (input: Record<string, unknown>) => boolean; action: string; alternative: string }> = {
   upload_file: {
     uses: () => true,
     action: "upload_file",
-    alternative: "Use upload_file_from_url to load data the Galaxy server can fetch itself.",
+    alternative:
+      "Use start_file_upload to send a file from your machine, or upload_file_from_url for data the Galaxy server " +
+      "can fetch itself.",
   },
   download_dataset: {
     uses: (input) => Boolean(input.filePath),
@@ -381,6 +384,6 @@ export function buildServer(
   // Arguments are decoded as a call arrives, under the same wire names they are validated
   // against; see LaxArgumentsTransport for why it is here and not in the handlers above.
   const connect = server.connect.bind(server);
-  server.connect = (transport: Transport) => connect(new LaxArgumentsTransport(transport, shapes));
+  server.connect = (transport: Transport) => connect(new LaxArgumentsTransport(transport, shapes, allowLocalFiles ? [] : ["upload_file"]));
   return server;
 }

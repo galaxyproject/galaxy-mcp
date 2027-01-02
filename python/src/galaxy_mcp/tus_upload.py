@@ -26,7 +26,8 @@ UPLOAD_CHUNK_SIZE = 10**7
 REDIRECT_TARGET_MAX = 200
 
 _AUTHORITY = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]*:)?//[^/?#\\]*")
-_UPLOAD_ID = re.compile(r"[A-Za-z0-9_-]+")
+# An upload's id: Galaxy's fetch takes only `[\w-]+` (lib/galaxy/tools/parameters/basic.py).
+UPLOAD_ID = re.compile(r"[A-Za-z0-9_-]+")
 
 
 class TusRefusedError(Exception):
@@ -74,7 +75,7 @@ def upload_path_in(location: str, prefix: str) -> str | None:
     authority = _AUTHORITY.match(no_fragment)
     rest = no_fragment[authority.end() :] if authority else no_fragment
     path, sep, query = rest.partition("?")
-    if not path.startswith(prefix) or not _UPLOAD_ID.fullmatch(path[len(prefix) :]):
+    if not path.startswith(prefix) or not UPLOAD_ID.fullmatch(path[len(prefix) :]):
         return None
     return f"{path}{sep}{query}"
 

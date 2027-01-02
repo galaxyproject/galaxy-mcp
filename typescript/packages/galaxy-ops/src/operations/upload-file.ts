@@ -22,17 +22,13 @@ import {
   httpError,
   redirectRefusal,
 } from "../errors";
-import { legacyPost } from "../legacy";
 import { PY_STATUS_HINTS, pyLibraryText } from "../python-failure";
 import { tusUploadFile } from "../tus-upload";
 import { register, runOperation } from "./registry";
 import type { AnyOperation, Operation } from "./types";
+import { addUpload, type UploadResult } from "./add-upload";
 
-export interface UploadFileResult {
-  outputs?: unknown[];
-  jobs?: unknown[];
-  [k: string]: unknown;
-}
+export type UploadFileResult = UploadResult;
 
 const input = {
   path: z.string().describe("Local file path to upload"),
@@ -125,28 +121,7 @@ async function run(i: In, ctx: GalaxyContext): Promise<UploadFileResult> {
     throw new GalaxyConnectionError(said, status, err);
   }
 
-  const payload: Record<string, unknown> = {
-    targets: [
-      {
-        destination: { type: "hdas" },
-        elements: [
-          {
-            src: "files",
-            ext: "auto",
-            dbkey: "?",
-            to_posix_lines: true,
-            space_to_tab: false,
-            name: file,
-          },
-        ],
-      },
-    ],
-    "files_0|file_data": { session_id: sessionId, name: file },
-    auto_decompress: false,
-    history_id: historyId,
-  };
-
-  return legacyPost<UploadFileResult>(ctx, "/api/tools/fetch", { body: payload });
+  return addUpload(ctx, sessionId, file, historyId);
 }
 
 export const uploadFileOp: Operation<typeof input, UploadFileResult> = {

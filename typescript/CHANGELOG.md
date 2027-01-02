@@ -123,6 +123,13 @@ The client and `upload_file`'s tus upload drop a query, fragment or trailing sla
 configured Galaxy URL before adding a path; with them, every request reached the wrong path.
 `get_server_info` reports the URL without its query or fragment, which can carry a secret.
 
+### `start_file_upload` and `finish_file_upload`: a client's own file, straight to Galaxy
+
+Two new write operations on both servers, for a file that the client has and an MCP server cannot
+read, such as one attached to a conversation. The first opens an upload on Galaxy and answers with
+its address, where the client sends the bytes itself; the second adds the file to a history once
+Galaxy has every byte.
+
 ### galaxy-mcp can hide tools
 
 The tools carry the Python server's tags, and `GALAXY_MCP_INCLUDE_TAGS` and
@@ -130,6 +137,12 @@ The tools carry the Python server's tags, and `GALAXY_MCP_INCLUDE_TAGS` and
 servers, hides tools by name. `buildServer` takes the same filters as `includeTags`, `excludeTags`
 and `excludeTools`. A hidden tool is not registered. A name no tool has stops the server at
 startup, and so, with the cards on, does hiding a tool a shown card calls.
+
+### galaxy-mcp no longer lists `upload_file` over HTTP
+
+Over HTTP it was always refused: its path names a file on the server, not the caller's. Use
+`start_file_upload` for such a file. A call to `upload_file` is still refused with what to use
+instead. `GALAXY_MCP_ALLOW_LOCAL_FILES=1` lists it again.
 
 ### `get_invocations`: `failing` while a failed invocation's jobs still run, `cancelled` for deleted jobs
 
