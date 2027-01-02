@@ -138,13 +138,15 @@ missing from the list below means this file is stale.
 
 ## Waiting for jobs
 
-No operation waits for a job. §run_tool§, §run_user_tool§, §invoke_workflow§, §upload_file§ and
+§run_tool§, §run_user_tool§, §invoke_workflow§, §upload_file§ and
 §upload_file_from_url§ return as soon as Galaxy accepts the request, with job or invocation ids.
-Poll yourself, with a pause that grows (start near 5 s, cap near 30 s) and a limit you choose:
+Poll with a growing pause (5 s to 30 s) and a limit you choose:
 
 - A job: §get_job_details --job-id <id>§ (or give a dataset id). State §ok§ is success;
   §error§ and §failed§ are failures; §deleted§, §skipped§ and §stopped§ ended early or never ran;
   every other state is still moving. For a failure read §get_job_logs <jobId>§.
+- Datasets, as after an upload: §wait_for_datasets <historyId> --dataset-ids <id>§ waits up to 30 s
+  itself (§--timeout-seconds§, at most 45); repeat while §done§ is false.
 - A workflow: §get_invocations --invocation-id <id>§. Read §outcome§, not §state§: §state§ says only
   whether Galaxy has scheduled the steps.
 

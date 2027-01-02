@@ -1,0 +1,26 @@
+{
+  "data": {
+    "done": true,
+    "datasets": [
+      {
+        "id": "d0000001",
+        "hid": 1,
+        "name": "reads_1.fastq",
+        "state": "ok"
+      },
+      {
+        "id": "d0000002",
+        "hid": 2,
+        "name": "reads_2.fastq",
+        "state": "error"
+      }
+    ],
+    "missing": [
+      "d0000003"
+    ]
+  },
+  "success": true,
+  "message": "1 of 3 datasets are ready. Deleted or not in this history: 1. The rest will not change by themselves.",
+  "count": null,
+  "pagination": null
+}

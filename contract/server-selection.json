@@ -130,7 +130,8 @@
       "update_history": "write",
       "update_page": "write",
       "upload_file": "write",
-      "upload_file_from_url": "write"
+      "upload_file_from_url": "write",
+      "wait_for_datasets": "read"
     }
   },
   "cases": [

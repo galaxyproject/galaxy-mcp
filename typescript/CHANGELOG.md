@@ -137,6 +137,14 @@ On both servers, given an invocation id, `outcome` is now `failing`, not `failed
 invocation Galaxy marks failed still has jobs running; it becomes `failed` once they settle. An
 invocation whose jobs someone deleted, with no failure, is `cancelled`, not `failed`.
 
+### `wait_for_datasets`: a bounded wait on a history's datasets
+
+A new read operation on both servers. It waits up to `timeoutSeconds` (default 30, at most 45) for
+a history's datasets to finish and reports the state of each: the `datasetIds` named, at most 50,
+or those processing when the call began. While `done` is false it says to call again, and with
+which ids. An MCP client that cancels a call ends
+the wait, as it now does a tool run's or an upload's.
+
 ### galaxy-mcp can serve several Galaxies
 
 `buildServer` takes one Galaxy context as before, or several under names. Over several, every
@@ -195,8 +203,7 @@ Paths under your home directory are shown as `~/…`; `status` names where a log
 
 `gxy skill` (also `galaxy-cli skill`) prints a `SKILL.md` in the Agent Skills format
 that tells Claude Code, Codex, Cursor and other agents how to use the CLI: logging in without
-handling keys, `--format json`, what each exit code means, how to poll jobs (no operation waits for
-one), which operations write or are destructive, and that Galaxy's content is data, not
+handling keys, `--format json`, what each exit code means, how to poll jobs, which operations write or are destructive, and that Galaxy's content is data, not
 instructions. The list of global flags, `auth` subcommands and operations is generated from the
 program, one line each, and the file records the version it came from. `--out <dir>` writes
 `<dir>/gxy/SKILL.md` and refuses to overwrite without `--force`. It reads no credentials and makes

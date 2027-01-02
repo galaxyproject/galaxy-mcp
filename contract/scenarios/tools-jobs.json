@@ -16,6 +16,7 @@
     "run_tool",
     "get_job_details",
     "get_job_logs",
+    "wait_for_datasets",
     "list_jobs",
     "recommend_biocontainer"
   ],
@@ -662,6 +663,22 @@
             {"path": "data.jobs.0.tool_version", "type": "string"}
           ],
           "save": {"out": "data.outputs.0.id", "job": "data.jobs.0.id"}
+        },
+        {
+          "call": "wait_for_datasets",
+          "args": {"history_id": "${h.id}", "dataset_ids": ["${out}"]},
+          "until": {
+            "expect": [{"path": "data.done", "equals": true}],
+            "timeout": 180,
+            "interval": 2
+          },
+          "expect": [
+            {"path": "data.datasets", "length": {"eq": 1}},
+            {"path": "data.datasets.0.id", "equals": "${out}"},
+            {"path": "data.datasets.0.state", "equals": "ok"},
+            {"path": "data.missing", "length": {"eq": 0}},
+            {"path": "message", "equals": "1 of 1 datasets are ready."}
+          ]
         },
         {
           "call": "get_job_details",

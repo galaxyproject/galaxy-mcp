@@ -110,6 +110,12 @@ export { getToolCitationsOp, getToolCitations, type ToolCitation, type ToolCitat
 export { getToolRunExamplesOp, getToolRunExamples, type ToolRunExamples } from "./operations/get-tool-run-examples";
 export { searchToolsByKeywordsOp, searchToolsByKeywords, type ToolKeywordMatch } from "./operations/search-tools-by-keywords";
 export { getJobDetailsOp, getJobDetails, type GetJobDetailsResult, type JobDetail } from "./operations/get-job-details";
+export {
+  waitForDatasetsOp,
+  waitForDatasets,
+  type DatasetsWait,
+  type WaitedDataset,
+} from "./operations/wait-for-datasets";
 export { getJobLogsOp, getJobLogs, JOB_LOG_FIELDS, type JobLogs } from "./operations/get-job-logs";
 export { logEnds } from "./operations/log-ends";
 export { listJobsOp, listJobs, type JobSummary } from "./operations/list-jobs";

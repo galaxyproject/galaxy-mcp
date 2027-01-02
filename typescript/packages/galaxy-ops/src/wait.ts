@@ -5,7 +5,8 @@ import { isJobSuccess, isJobTerminal } from "./terminal-states";
 
 export type JobDetail = components["schemas"]["EncodedJobDetails"];
 
-function delay(ms: number, signal?: AbortSignal): Promise<void> {
+/** Resolves after `ms`, or rejects at once when `signal` aborts. */
+export function delay(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error("aborted"));
     const t = setTimeout(() => {

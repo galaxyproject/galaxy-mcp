@@ -277,7 +277,7 @@ export function buildServer(
         annotations: annotations[op.name],
         ...(meta && { _meta: meta }),
       },
-      async (args: unknown) => {
+      async (args: unknown, { signal }: { signal: AbortSignal }) => {
         const input = toOperationInput(args as Record<string, unknown>, toInput);
         const localFiles = localFileTools[op.name];
         if (!allowLocalFiles && localFiles?.uses(input as Record<string, unknown>)) {
@@ -292,7 +292,9 @@ export function buildServer(
         const added = extra.also?.(input as Record<string, unknown>, galaxy.ctx);
         // The budget is measured on what is sent, so on the result with its server named.
         const tagged = <T extends object>(result: T) => from(result, galaxy.server);
-        const result = await runWithEnvelope(op as never, input as never, galaxy.ctx, (r) => JSON.stringify(tagged(r)));
+        // The client's cancellation ends a wait, which otherwise runs on for up to 45 seconds.
+        const ctx = { ...galaxy.ctx, signal: AbortSignal.any([signal, ...(galaxy.ctx.signal ? [galaxy.ctx.signal] : [])]) };
+        const result = await runWithEnvelope(op as never, input as never, ctx, (r) => JSON.stringify(tagged(r)));
         if (result.success && added) Object.assign(result.data as object, await added);
         return toolResult(name, tagged(result));
       },

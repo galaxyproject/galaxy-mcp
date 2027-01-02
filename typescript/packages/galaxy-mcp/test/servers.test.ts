@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createGalaxyContext, OUTPUT_BUDGET_BYTES, type GalaxyContext } from "@galaxyproject/galaxy-ops";
@@ -298,6 +298,36 @@ describe("a server over several Galaxies", () => {
     const result = await client.callTool({ name: "get_galaxy_connections", arguments: {} });
     expect(JSON.parse(text(result)).data.connections[0].url).toBe("https://us.example/galaxy/");
     for (const secret of ["someone", "hunter2", "abc", "frag", "key-us"]) expect(text(result)).not.toContain(secret);
+  });
+
+  it("stops a wait when the client cancels the call", async () => {
+    let reads = 0;
+    let read!: () => void;
+    const started = new Promise<void>((resolve) => (read = resolve));
+    const context = createGalaxyContext({
+      baseUrl: "https://us.example",
+      apiKey: "key-us",
+      serverVersion: "26.1",
+      fetchImpl: async () => {
+        reads++;
+        read();
+        return Response.json([{ id: "d1", hid: 1, name: "1.txt", state: "running" }]);
+      },
+    });
+    const client = await connect(context);
+    vi.useFakeTimers();
+    try {
+      const cancel = new AbortController();
+      const call = client.callTool({ name: "wait_for_datasets", arguments: { history_id: "a1", dataset_ids: ["d1"] } }, undefined, { signal: cancel.signal });
+      const cancelled = expect(call).rejects.toThrow();
+      await started;
+      cancel.abort();
+      await cancelled;
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(reads).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("refuses names a model could not type back, and a default that is not connected", () => {
