@@ -141,14 +141,30 @@ invocation whose jobs someone deleted, with no failure, is `cancelled`, not `fai
 
 `buildServer` takes one Galaxy context as before, or several under names. Over several, every
 tool that reaches Galaxy takes an optional `server`, a call goes to the Galaxy it names, and a
-result says which one answered; the IWC tools and `recommend_biocontainer` never reach Galaxy and
-take none. A read that names none uses `defaultServer`; anything that changes Galaxy has to name
+result says which one answered; the IWC lookups and `recommend_biocontainer` never reach Galaxy and
+take none (`import_workflow_from_iwc` imports into Galaxy, so it takes one). A read that names none uses `defaultServer`; anything that changes Galaxy has to name
 one (`download_dataset` only reads it). A name is the Galaxy's host or a shorter alias. A card
 shows the Galaxy its result came from and pages through that one only. A new tool,
 `get_galaxy_connections`, lists the Galaxies by name with their URLs and the default marked, and
 never their keys. Over one Galaxy that tool is the only addition: the other tools and their results
 are unchanged, and the `galaxy-mcp` command still takes one. The rule, and what each tool does with
 Galaxy, is `contract/server-selection.json`.
+
+### galaxy-mcp lists Galaxies an embedder cannot connect
+
+`buildServer` takes `notConnected`: Galaxies by name that the embedder knows but cannot use now,
+each with its URL and an optional `hint` on what the user can do. `get_galaxy_connections` lists
+them after the connected ones with `connected: false` and the hint, and its message counts only the connected
+ones. A call that names one, or a read whose default is one, is refused before anything is sent
+with "Not connected to Galaxy." and the hint; the read that named none is also told which Galaxy the
+default is and which are connected. "Not connected to Galaxy." is the sentence the Python server starts with when a
+session's unnamed connection is gone, and `contract/server-selection.json` now holds it. The
+refusals for an unknown or missing `server`, and the parameter's description, say which Galaxies
+are connected and which are not (`Connected: us. Not connected now: eu.`); the Python server still
+lists its lost default among the connected. A name that is also connected fails the build. The
+Galaxies in `notConnected` may be all the server has, for a user whose every sign-in lapsed: it then
+lists only them, says "Not connected to any Galaxy.", and refuses
+every tool that reaches Galaxy. Without the option nothing changes.
 
 ### `search_tools_by_name` and `search_tools_by_keywords` use Galaxy's search index
 
