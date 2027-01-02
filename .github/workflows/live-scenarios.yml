@@ -73,6 +73,17 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm -r build
 
+      # gxy auth against the Galaxy: login with the API key, status, token, get_user, logout
+      # (packages/galaxy-cli/test/auth/auth.smoke.int.test.ts, with the keyring off). The test
+      # reads the secrets as GXY_LIVE_URL and GXY_LIVE_API_KEY, which global-setup.ts takes out
+      # of the environment before any test runs, and changes nothing on the Galaxy.
+      - name: gxy auth against the Galaxy
+        working-directory: typescript
+        env:
+          GXY_LIVE_URL: ${{ secrets.GALAXY_URL }}
+          GXY_LIVE_API_KEY: ${{ secrets.GALAXY_API_KEY }}
+        run: pnpm --filter @galaxyproject/galaxy-cli exec vitest run test/auth/auth.smoke.int.test.ts
+
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
