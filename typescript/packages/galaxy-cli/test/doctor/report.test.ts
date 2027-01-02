@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { AuthError } from "../../src/auth/types";
 import { formatFinding, formatSummary } from "../../src/doctor/run";
 import type { Finding } from "../../src/doctor/types";
-import { doctorHarness, fakeLogin } from "./harness";
+import { doctorHarness, fakeLogin, HOME } from "./harness";
 import { HOST, NOW, at, galaxyFetch, refused, row, runJson, type Row } from "./helpers";
 
 const stored = (over = {}) => [{ login: fakeLogin({ baseUrl: HOST, token: "tok-aaaaaaaa", ...over }), storage: "file" as const }];
@@ -31,8 +31,61 @@ describe("the lines", () => {
     expect(h.cap.out).toBe("");
     const lines = h.cap.err.trimEnd().split("\n");
     expect(lines[0]).toMatch(/^✓ Node\.js: /);
-    expect(lines.at(-1)).toBe("6 checks, 0 warnings, 0 problems");
+    expect(lines.slice(-2)).toEqual(["", "6 checks, 0 warnings, 0 problems"]);
     expect(h.cap.err).toContain("✓ Login: logged in as ann");
+  });
+});
+
+describe("the marks", () => {
+  const failing = (o = {}) =>
+    healthy({ stored: stored({ expiresAt: at(2 * 3_600_000) }), fetch: async () => { throw refused(); }, ...o });
+  it("are coloured on a terminal, and nothing else is", async () => {
+    const h = failing({ tty: true });
+    await h.run();
+    expect(h.cap.err).toMatch(/^\x1b\[32m✓\x1b\[39m Node\.js: /);
+    expect(h.cap.err).toContain("\n\x1b[33m!\x1b[39m Stored logins: ");
+    expect(h.cap.err).toContain("\n\x1b[31m✗\x1b[39m Galaxy: ");
+    const plain = failing();
+    await plain.run();
+    expect(h.cap.err.replace(/\x1b\[3[1239]m(?=[✓!✗ ])/g, "")).toBe(plain.cap.err);
+  });
+  it("are plain in a pipe, with NO_COLOR and in --json", async () => {
+    for (const h of [failing(), failing({ tty: true, env: { NO_COLOR: "1" } })]) {
+      await h.run();
+      expect(h.cap.err).toContain("✗ Galaxy: ");
+      expect(h.all()).not.toContain("\x1b");
+    }
+    const h = failing({ tty: true });
+    await h.run({ json: true });
+    expect(h.all()).not.toContain("\x1b");
+  });
+});
+
+describe("a narrow terminal", () => {
+  it("wraps the lines under their marks, and keeps each fix's command whole", async () => {
+    const spaced = `${HOME}/My Config/gxy`;
+    const info = { isFile: true, isDirectory: false, isSymlink: false, uid: 1000 };
+    const h = healthy({
+      tty: true,
+      env: { NO_COLOR: "1" },
+      inspect: {
+        [spaced]: { ...info, isFile: false, isDirectory: true, mode: 0o777 },
+        [`${spaced}/hosts.yml`]: { ...info, mode: 0o666 },
+      },
+    });
+    h.deps.configDir = spaced;
+    h.cap.stderr.columns = 40;
+    expect(await h.run()).toBe(1);
+    const lines = h.cap.err.trimEnd().split("\n");
+    expect(h.cap.err).toContain(
+      "chmod 600 ~/'My Config/gxy/hosts.yml'  # after checking nobody else has changed it\n",
+    );
+    expect(h.cap.err).toContain("chmod 700 ~/'My Config/gxy'\n");
+    // Only a command or a single word, such as an address, may be longer than the terminal.
+    const breakable = lines.filter((l) => !/chmod|gxy auth/.test(l) && /\S \S/.test(l.replace(/^[✓!✗-] /, "")));
+    expect(breakable.length).toBeGreaterThan(5);
+    for (const line of breakable) expect(line.length, line).toBeLessThanOrEqual(40);
+    for (const line of lines.slice(0, -2)) expect(line).toMatch(/^(?:[✓!✗-] | {2})\S| {3}/);
   });
 });
 
