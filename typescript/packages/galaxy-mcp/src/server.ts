@@ -7,11 +7,13 @@ import {
   getHistoryName,
   getSelectedDatasets,
   MAX_SELECTED_DATASETS,
+  readDatasetBytes,
   runWithEnvelope,
   type GalaxyContext,
 } from "@galaxyproject/galaxy-ops";
 import { galaxyLabel, registerCard, type CardSpec } from "./apps/card-page.js";
 import { datasetsCard, historiesCard, historyCard } from "./apps/cards.js";
+import { pdfLibrary } from "./apps/pdf-library.js";
 import { LaxArgumentsTransport } from "./lax-transport.js";
 import { galaxyUse, pickServer, readGalaxies, SERVER_PARAMETER, serverShape, shownUrl } from "./servers.js";
 import { hiddenTools, type ToolFilter } from "./visibility.js";
@@ -137,8 +139,9 @@ const showDatasetsDescription =
   '"dataset"), passing their id, not their hid. For "the latest successful ones", for example, read with ' +
   'order="create_time-dsc" and take the first entries whose state is "ok", paging on until you have enough ' +
   "or saying how far you read. Galaxy supplies every name and state; an id that is not in this history, or " +
-  "that the user cannot access, is shown as such. The card opens on five rows. Use a show_* tool only when " +
-  "the user wants to see something, and show at most one card per reply across all of them.";
+  "that the user cannot access, is shown as such. The card opens on five rows, or, given one id, on that " +
+  "dataset, with the start of its text, or the figure itself (png, jpg, gif, webp, bmp, svg, pdf), where the card can read it; an HTML report's content is not shown in the card. Use a show_* tool " +
+  "only when the user wants to see something, and show at most one card per reply across all of them.";
 
 export interface ServerOptions extends ToolFilter {
   /** Whether tools may read or write paths on this machine. True over stdio. */
@@ -153,6 +156,21 @@ export interface ServerOptions extends ToolFilter {
    */
   serverParameter?: "auto" | "always";
 }
+
+/**
+ * How much of a file one call carries to a card. As base64 this stays under the 150,000
+ * characters past which Claude may set a tool's result aside instead of passing it on.
+ */
+const PIECE = 96 * 1024;
+
+/**
+ * A piece of a file for a card's frame. The bytes are structured content, which a host with MCP Apps
+ * passes to the card and keeps out of the model's context; the text says only how many there are.
+ */
+export const pieceResult = ({ bytes, offset, total }: { bytes: Uint8Array; offset: number; total: number }) => ({
+  content: [{ type: "text" as const, text: `${bytes.length} bytes from ${offset} of ${total}` }],
+  structuredContent: { bytes: Buffer.from(bytes).toString("base64"), offset, total } as Record<string, unknown>,
+});
 
 /** What a show_* tool adds to its read's `data` for the card, from the operation's own input. */
 type Also = (input: Record<string, unknown>, ctx: GalaxyContext) => Promise<Record<string, unknown>>;
@@ -180,7 +198,7 @@ const readCards: { name: string; operation: string; card: CardSpec; guidance: st
     card: historyCard,
     guidance:
       "Show one history's datasets and collections as a card the user can page through and open, with a " +
-      "small limit such as 5 to 20. The card opens on five rows. Use a show_* tool only when the user wants " +
+      "small limit such as 5 to 20. An opened figure (png, jpg, gif, webp, bmp, svg, pdf) is shown as it is where the card can read it. The card opens on five rows. Use a show_* tool only when the user wants " +
       "to see something, and show at most one card per reply across all of them. For your own lookups and " +
       "polling use get_history_contents, which shows nothing. To show only some datasets, use show_datasets.",
     // The card is titled with the history's name, which its contents do not carry. A history
@@ -198,9 +216,32 @@ const CARDS: { name: string; card: CardSpec }[] = [
   { name: "show_datasets", card: datasetsCard },
 ];
 
-/** The tools a card's frame calls: the reads it pages through and reopens. */
-const cardCalls = (card: CardSpec): string[] =>
+/** The tools a card cannot work without: the reads it pages through and reopens. */
+const cardNeeds = (card: CardSpec): string[] =>
   [card.pageTool, card.openTool].filter((tool): tool is string => tool !== undefined);
+
+/** Every tool a card's frame calls: those it needs, and the read an opened row shows. */
+const cardCalls = (card: CardSpec): string[] => [
+  ...cardNeeds(card),
+  ...(card.content ? [card.content.tool] : []),
+  ...(card.figure ? [card.figure.tool] : []),
+  ...(card.figure?.pdfTool ? [card.figure.pdfTool] : []),
+];
+
+/**
+ * A card as this server serves it. An opened row reads its content only while that read is
+ * shown; with it hidden the row shows its detail, and an HTML report the line saying it is one, so
+ * hiding it costs the card nothing else. With the read behind its figures hidden, a figure is
+ * opened like any other dataset.
+ */
+function servedCard(card: CardSpec, hidden: Set<string>): CardSpec {
+  const { content, figure, ...rest } = card;
+  return {
+    ...rest,
+    ...(content && !hidden.has(content.tool) && { content }),
+    ...(figure && !hidden.has(figure.tool) && { figure: { tool: figure.tool, ...(figure.pdfTool && !hidden.has(figure.pdfTool) && { pdfTool: figure.pdfTool }) } }),
+  };
+}
 
 /**
  * With the cards on, a card's frame can call this server's tools. A card only calls the reads its
@@ -213,14 +254,15 @@ const cardCallable = (hidden: Set<string>): Set<string> =>
 
 /**
  * The tools these options hide. Throws when the filter names a tool no server has, or, with the
- * cards on, hides a tool a shown card calls: the card would open and then fail. Without the cards
- * any tool can be hidden. Call it at startup to refuse a bad configuration before serving.
+ * cards on, hides a tool a shown card pages through or reopens with: the card would open and then
+ * fail. Without the cards any tool can be hidden. Call it at startup to refuse a bad configuration
+ * before serving.
  */
 export function checkToolFilter({ apps = false, ...filter }: ServerOptions = {}): Set<string> {
   const hidden = hiddenTools(filter);
   if (apps) {
     for (const { name, card } of CARDS) {
-      const needed = cardCalls(card).find((tool) => hidden.has(tool));
+      const needed = cardNeeds(card).find((tool) => hidden.has(tool));
       if (!hidden.has(name) && needed) {
         throw new Error(`${name} calls ${needed}, which is hidden: hide ${name} too, or leave ${needed} shown`);
       }
@@ -339,14 +381,19 @@ export function buildServer(
     const origin = galaxies.named
       ? Object.fromEntries([...labels].map(([name, label]) => [name, shared(label) ? `${name} \u00b7 ${label}` : label]))
       : labelOf(galaxies.names[0]!);
+    // And links to it, at the address get_galaxy_connections shows; to none where that shows none.
+    const addressOf = (name: string) => shownUrl(galaxies.contexts.get(name)!.baseUrl) ?? undefined;
+    const address = galaxies.named
+      ? Object.fromEntries(galaxies.names.flatMap((name) => (addressOf(name) ? [[name, addressOf(name)!]] : [])))
+      : addressOf(galaxies.names[0]!);
     for (const { name, operation, card, guidance, also } of readCards) {
       if (hidden.has(name)) continue;
-      registerCard(server, name, card, origin);
+      registerCard(server, name, servedCard(card, hidden), origin, address);
       const op = allOperations.find((candidate) => candidate.name === operation)!;
       register(name, op, { guidance, _meta: { ui: { resourceUri: card.uri } }, ...(also && { also }) });
     }
     if (!hidden.has("show_datasets")) {
-      registerCard(server, "show_datasets", datasetsCard, origin);
+      registerCard(server, "show_datasets", servedCard(datasetsCard, hidden), origin, address);
       const shownShape = { ...showDatasetsShape, ...serverParam };
       shapes.set("show_datasets", shownShape);
       server.registerTool(
@@ -373,6 +420,64 @@ export function buildServer(
             return toolResult("show_datasets", from(answer, galaxy.server));
           } catch (error) {
             return toolResult("show_datasets", { success: false, message: `Failed to show datasets: ${(error as Error).message}` });
+          }
+        },
+      );
+    }
+    // The reads behind a card's figures. They answer the card's frame and are no use to a model,
+    // so they are kept from it.
+    if (callable.has("read_dataset_bytes") && !hidden.has("read_dataset_bytes")) {
+      const shape = {
+        dataset_id: z.string().describe("Encoded dataset id"),
+        extension: z.string().describe("The dataset's datatype, as Galaxy names it"),
+        offset: z.number().int().min(0).default(0).describe("The byte to read from"),
+        ...serverParam,
+      };
+      shapes.set("read_dataset_bytes", shape);
+      server.registerTool(
+        "read_dataset_bytes",
+        {
+          description:
+            "For the cards alone: a piece of a dataset's file, as base64, for a card to draw an image or a PDF from. To read a " +
+            "dataset yourself, use get_dataset_details.",
+          inputSchema: z.object(shape).strict(),
+          annotations: annotationsFor({}),
+          _meta: { ui: { visibility: ["app"] } },
+        },
+        async (args) => {
+          const { dataset_id, extension, offset } = args as { dataset_id: string; extension: string; offset: number };
+          const galaxy = galaxyFor("read_dataset_bytes", true, args as Record<string, unknown>);
+          if ("error" in galaxy) return toolResult("read_dataset_bytes", { success: false, message: galaxy.error });
+          try {
+            const { bytes, total } = await readDatasetBytes({ datasetId: dataset_id, extension, offset, length: PIECE }, galaxy.ctx);
+            if (total === null) throw new Error("Galaxy did not say how large the file is");
+            const answer = pieceResult({ bytes, offset, total });
+            return { ...answer, structuredContent: { ...answer.structuredContent, ...(galaxies.named && { [SERVER_PARAMETER]: galaxy.server }) } };
+          } catch (error) {
+            return toolResult("read_dataset_bytes", { success: false, message: (error as Error).message });
+          }
+        },
+      );
+    }
+    // Of no use once the read of the PDF itself is hidden.
+    if (callable.has("read_pdf_library") && !hidden.has("read_pdf_library") && !hidden.has("read_dataset_bytes")) {
+      const shape = { offset: z.number().int().min(0).default(0).describe("The byte to read from") };
+      shapes.set("read_pdf_library", shape);
+      server.registerTool(
+        "read_pdf_library",
+        {
+          description: "For the cards alone: a piece of PDF.js, as base64, with which a card draws a PDF. It reads nothing from Galaxy.",
+          inputSchema: z.object(shape).strict(),
+          annotations: annotationsFor({}),
+          _meta: { ui: { visibility: ["app"] } },
+        },
+        async (args) => {
+          const { offset } = args as { offset: number };
+          try {
+            const library = await pdfLibrary();
+            return pieceResult({ bytes: library.subarray(offset, offset + PIECE), offset, total: library.length });
+          } catch (error) {
+            return toolResult("read_pdf_library", { success: false, message: (error as Error).message });
           }
         },
       );

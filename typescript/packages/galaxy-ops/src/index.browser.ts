@@ -36,6 +36,8 @@ export {
   type SelectedDatasets,
   type SelectedDatasetsArgs,
 } from "./selected-datasets";
+// The read behind the figures in galaxy-mcp's cards; not an operation, so not a tool.
+export { readDatasetBytes, type DatasetBytes, type DatasetBytesArgs } from "./dataset-bytes";
 // What galaxy-mcp's optional show_history card is titled with; not an operation, so not a tool.
 export { getHistoryName } from "./history-name";
 // The queue-and-wait path over /api/jobs and /api/tool_requests. `run_tool` submits and

@@ -30,6 +30,7 @@ export interface SelectedDatasetFields {
   extension?: string;
   state?: string;
   deleted?: boolean;
+  purged?: boolean;
   visible?: boolean;
   create_time?: string;
   update_time?: string;
@@ -59,7 +60,7 @@ export interface SelectedDatasets {
   available: number;
 }
 
-const FIELDS = ["hid", "name", "extension", "state", "deleted", "visible", "create_time", "update_time", "file_size", "accessible"] as const;
+const FIELDS = ["hid", "name", "extension", "state", "deleted", "purged", "visible", "create_time", "update_time", "file_size", "accessible"] as const;
 
 function project(item: Record<string, unknown>, id: string): SelectedDatasetFields {
   const out: Record<string, unknown> = { id };

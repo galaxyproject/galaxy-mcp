@@ -116,6 +116,8 @@
       "list_pages": "read",
       "list_user_tools": "read",
       "list_workflows": "read",
+      "read_dataset_bytes": "read",
+      "read_pdf_library": "none",
       "recommend_biocontainer": "none",
       "recommend_iwc_workflows": "none",
       "revert_page_revision": "write",

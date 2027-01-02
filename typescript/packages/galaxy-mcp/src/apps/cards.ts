@@ -21,6 +21,57 @@ const datasetDetail = `[
   ["Deleted", item.deleted ? "yes" : ""], ["Hidden", item.visible === false ? "yes" : ""], ["ID", item.id],
 ]`;
 
+// Its own page in Galaxy, with its content and every detail.
+const datasetPage = `"datasets/" + encodeURIComponent(item.id) + "/preview"`;
+
+/**
+ * How many lines of a dataset an opened row asks for: a glimpse, which keeps the reply small.
+ * Reading more is the assistant's job, which can quote lines or tabulate them in the chat.
+ */
+const PREVIEW_LINES = 20;
+
+// Its arguments for get_dataset_details. Only a dataset in the ok state has a preview to read, one
+// the user cannot access is refused, and an HTML report is left to Galaxy, which shows it whole,
+// unless it was purged: the read then says so.
+const datasetContent = `item.state === "ok" && item.accessible !== false && (item.extension !== "html" || item.purged)
+  ? { dataset_id: item.id, include_preview: true, preview_lines: ${PREVIEW_LINES} }
+  : undefined`;
+
+/**
+ * The figures a card draws itself, by Galaxy's datatype: images as the browser shows them, and
+ * PDFs. TIFF and other formats most browsers cannot show stay with Galaxy.
+ */
+const FIGURES = {
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",
+  bmp: "image/bmp", svg: "image/svg+xml", pdf: "application/pdf",
+};
+
+const datasetFigure = `item.state === "ok" && item.accessible !== false && !item.purged && Object.hasOwn(${JSON.stringify(FIGURES)}, item.extension)
+  ? { dataset_id: item.id, extension: item.extension, type: ${JSON.stringify(FIGURES)}[item.extension], size: item.file_size }
+  : undefined`;
+
+const readFigure = { tool: "read_dataset_bytes", pdfTool: "read_pdf_library" };
+
+// What an opened HTML report says in place of its content.
+const datasetElsewhere = `item.state === "ok" && item.extension === "html" && !item.purged ? "An HTML report." : undefined`;
+
+/** What get_dataset_details gives for an opened dataset, drawn under its detail. */
+const showDataset = `(data, args) => {
+  if (data?.dataset_id !== args.dataset_id || data.dataset?.id !== args.dataset_id) throw new Error("Galaxy's answer was not for this dataset.");
+  const preview = data.preview;
+  const said = (text) => el("p", { className: "message" }, text);
+  if (data.dataset.purged) return [said("This dataset was permanently deleted, so it has no content.")];
+  if (!preview) return [said("Galaxy has no preview of this dataset while it is " + data.dataset.state + ".")];
+  // A datatype Galaxy has no text preview for comes with Galaxy's flag; a read that failed, without.
+  if (preview.lines === null && !("content_truncated_by_galaxy" in preview)) throw new Error(preview.error);
+  if (preview.lines === null) return [said(preview.error)];
+  if (preview.lines === "") return [said("The dataset is empty.")];
+  const cut = preview.truncated || preview.content_truncated_by_galaxy;
+  return [textBlock(preview.lines), cut ? said("Only the start of the dataset is shown.") : null];
+}`;
+
+const readDataset = { tool: "get_dataset_details", show: showDataset };
+
 export const historiesCard: CardSpec = {
   uri: HISTORIES_CARD_URI,
   title: "Galaxy histories",
@@ -81,7 +132,13 @@ export const historyCard: CardSpec = {
         meta: [item.extension, item.deleted ? "deleted" : "", item.visible === false ? "hidden" : ""],
         state: item.state,
         detail: ${datasetDetail},
+        content: ${datasetContent},
+        figure: ${datasetFigure},
+        page: ${datasetPage},
+        elsewhere: ${datasetElsewhere},
       }`,
+  content: readDataset,
+  figure: readFigure,
   empty: "Nothing in this history matches.",
 };
 
@@ -107,7 +164,10 @@ export const datasetsCard: CardSpec = {
     // A dash where the datatype would be, so these rows line up with the ones Galaxy returned.
     if (entry.status === "unavailable") return { name, number: item.hid, kind: "\\u2013", meta: ["Not available in this history"], state: "" };
     if (entry.status === "inaccessible") return { name, number: item.hid, kind: "\\u2013", meta: ["You do not have access to this dataset"], state: "" };
-    return { name: name + (item.name_truncated ? "\\u2026" : ""), number: item.hid, kind: kindOf(item.extension), meta: [item.extension, bytes(item.file_size)], state: item.state, detail: ${datasetDetail} };
+    return { name: name + (item.name_truncated ? "\\u2026" : ""), number: item.hid, kind: kindOf(item.extension), meta: [item.extension, bytes(item.file_size)], state: item.state, detail: ${datasetDetail}, content: ${datasetContent}, figure: ${datasetFigure}, page: ${datasetPage}, elsewhere: ${datasetElsewhere} };
   }`,
+  content: readDataset,
+  figure: readFigure,
+  openSingle: true,
   empty: "No datasets were selected.",
 };
