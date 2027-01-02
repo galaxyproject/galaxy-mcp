@@ -95,10 +95,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hids -- and become the inputs. An encoded id where a hid belongs, or an extraction that
   names nothing, is refused before anything is sent. The workflow's input slots are in the
   order the datasets and then the collections are listed in.
-- `start_file_upload` and `finish_file_upload` upload a file that the client has and the server
-  cannot read, such as one attached to a conversation. The first opens an upload on Galaxy and
-  answers with its address, where the client sends the bytes itself; the second adds the file to
-  a history once Galaxy has every byte.
 - `connect` takes `name` to keep a second Galaxy beside the current one instead of replacing
   it. A name is the Galaxy's host (`usegalaxy.eu`) or a shorter alias. While a session holds
   several, every other tool that reaches Galaxy takes an optional `server` and a result says which
@@ -118,6 +114,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its heading line, as Galaxy's page editor does, and `expect_hash` to refuse a write
   when the page changed since it was read -- a read then the write, not one atomic
   request. The answer carries the page's new `content_hash`.
+- `start_file_upload` and `finish_file_upload` upload a file that the client has and the server
+  cannot read, such as one attached to a conversation. The first opens an upload on Galaxy and
+  answers with its address, where the client sends the bytes itself; the second adds the file to
+  a history once Galaxy has every byte.
 - `get_invocations` given an invocation id adds `job_states` and `outcome` (`failing`,
   `failed`, `cancelled`, `completed`), read from its jobs summary with one more request:
   Galaxy's `state` describes scheduling and reports `completed` for a run whose jobs

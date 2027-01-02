@@ -11,6 +11,7 @@ import { fail, wantsJson, formatTimeLeft, maskToken, describeStorage, sanitize }
 import { untilAborted } from "../abort";
 import { colourEnabled, paintMarks } from "../marks";
 import { configDir } from "../paths";
+import { wrapLines } from "../wrap";
 
 export interface StatusOptions {
   host?: string;
@@ -52,7 +53,7 @@ interface Checked {
 export async function statusCommand(opts: StatusOptions, deps: AuthDeps): Promise<number> {
   const colour = colourEnabled(deps.io.stderr, deps.env);
   const err = (s: string) => {
-    deps.io.stderr.write(`${paintMarks(s, colour)}\n`);
+    deps.io.stderr.write(`${paintMarks(wrapLines(s, deps.io.stderr), colour)}\n`);
   };
   const json = wantsJson(deps, opts.json);
   try {

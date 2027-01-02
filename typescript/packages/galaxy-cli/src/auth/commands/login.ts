@@ -31,6 +31,7 @@ import {
   type StatusLine,
 } from "../status-line";
 import { trustedVerificationUri } from "../verification-uri";
+import { wrapLines } from "../wrap";
 
 export interface LoginOptions {
   host?: string;
@@ -249,7 +250,9 @@ async function storeLogin(
   signal.throwIfAborted();
   const adminWarn = adminWarning(baseUrl, who);
   if (adminWarn)
-    deps.io.stderr.write(`${paintMarks(adminWarn, colourEnabled(deps.io.stderr, deps.env))}\n`);
+    deps.io.stderr.write(
+      `${paintMarks(wrapLines(adminWarn, deps.io.stderr), colourEnabled(deps.io.stderr, deps.env))}\n`,
+    );
   return deps.store.put(login, {
     insecureStorage: opts.insecureStorage,
     ...(who.isAdmin ? { requireKeyring: true } : {}),
@@ -611,7 +614,7 @@ export async function loginCommand(opts: LoginOptions, deps: AuthDeps): Promise<
   const status = createStatusLine(deps.io.stderr, canRedraw(deps.io.stderr, deps.env));
   const colour = colourEnabled(deps.io.stderr, deps.env);
   const err = (s: string) => {
-    status.print(paintMarks(s, colour));
+    status.print(paintMarks(wrapLines(s, deps.io.stderr), colour));
   };
   // One signal for the whole command: every step below either takes it or is raced against it.
   const signal = opts.signal ?? new AbortController().signal;
