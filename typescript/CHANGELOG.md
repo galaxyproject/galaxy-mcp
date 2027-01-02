@@ -6,10 +6,18 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
-### create_page and update_page say how to show a dataset
+### `gxy auth` and `gxy doctor` wrap long lines to the terminal
 
-Their `content` names the common directives and says that each goes alone in a `galaxy` block. Galaxy
-saves a bare directive written outside one as plain text, without an error.
+On a terminal, a line that is too long is wrapped between words, with the rest of it indented, so only
+the marks and the first line of each entry start at the left edge. A command in a message (`gxy auth
+login --host …`, `chmod 600 …`) is never broken, so it can still be copied whole. Output to a pipe or a
+file, and `--json`, are unchanged.
+
+### `gxy doctor` colours its marks
+
+On a terminal, the `✓`, `!` and `✗` that open `gxy doctor`'s lines are green, yellow and red, as they
+already are in `gxy auth`, and `NO_COLOR`, `CLICOLOR` and `CLICOLOR_FORCE` work the same. A blank line
+now sets the summary apart from the checks, in a pipe too. `--json` is unchanged.
 
 ### `gxy api` reads any Galaxy API path with your login
 
@@ -38,8 +46,17 @@ login still falls back to the plain-text file, and still names an old entry it c
 A logout dismissed at its read (of the token, to revoke it) asked again for its delete. Now it does
 not: it removes the login record and names the keyring entry it left, as it already did when the
 keyring would not confirm a delete. This covers the Secret Service (GNOME and KDE), where it was
-seen. A Cancel on the macOS Keychain's prompt is not recognised and still asks again, and Windows'
-Credential Manager has no unlock prompt.
+seen. The macOS Keychain has its own entry below, and Windows' Credential Manager has no unlock prompt.
+
+### `gxy auth`: Deny on the macOS Keychain's dialog is an answer
+
+macOS can ask whether `node` may use a login in the Keychain, for instance after a node upgrade. Deny
+on that is now taken as an answer for that login: gxy does not read or write it again in the same
+command, where a login used to ask a second time. It no longer says "No system keyring available", or
+that the keyring is locked. The message gives macOS's reason and says to choose Always Allow, in
+`auth login`, `auth status`, `auth token`, `gxy doctor` and operations. A login still falls back to
+the plain-text file, and an admin's is still refused. Each login has a dialog of its own, so denying
+one does not affect the others.
 
 ### `gxy` says when a Galaxy is down, and shows the server's message
 
@@ -374,6 +391,11 @@ workflow's id and name, what was requested step by step and Galaxy's record. The
 made in the order the datasets, the collections and then the jobs are listed in, which is all
 that tells the workflow's input slots apart: Galaxy does not name an input after its item, and
 does not check that a dataset hid is in the history.
+
+### create_page and update_page say how to show a dataset
+
+Their `content` names the common directives and says that each goes alone in a `galaxy` block. Galaxy
+saves a bare directive written outside one as plain text, without an error.
 
 ### galaxy-mcp serves Streamable HTTP
 

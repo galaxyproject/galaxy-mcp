@@ -18,8 +18,9 @@ import { afterAll, beforeAll, describe, expect, test as base, vi } from "vitest"
 import { execa, type ResultPromise } from "execa";
 import { spawnSync } from "node:child_process";
 import { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, relative, sep } from "node:path";
+import { realpathSync } from "node:fs";
+import { tmpdir, userInfo } from "node:os";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { createServer, type Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
@@ -886,6 +887,88 @@ describe("auth, end to end", () => {
     );
   });
 
+  // Windows refuses a plain path over 260 characters unless the program asks for long paths, and a
+  // space is what a missing quote trips over. One directory with all three: a failure's message
+  // names the path, which says which it was.
+  test(
+    "a config directory over 260 characters long, with a space and an accent in it, keeps a login, and logout empties it",
+    { timeout: 60_000 },
+    async ({ galaxy, home, run }) => {
+      const parts = [
+        "Zoë Smith",
+        "gxy config",
+        ...Array.from({ length: 5 }, (_, i) => `${i}`.repeat(50)),
+      ];
+      const env = { GXY_CONFIG_DIR: join(home, ...parts) };
+      const hosts = join(env.GXY_CONFIG_DIR, "hosts.yml");
+      const token = galaxy.issueToken({ accessToken: CANARY });
+      // Twice: the second replaces a file that is there, which is another call to the system.
+      for (let i = 0; i < 2; i++) {
+        const login = await run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
+          env,
+          input: `${token}\n`,
+        });
+        expect(login.exitCode, login.stderr).toBe(0);
+        expect(await readFile(hosts, "utf8")).toContain(token);
+      }
+      // Only the file itself: no temp file is left beside it.
+      expect(await readdir(env.GXY_CONFIG_DIR)).toEqual(["hosts.yml"]);
+      const tok = await run(["auth", "token"], { env });
+      expect(tok.exitCode, tok.stderr).toBe(0);
+      expect(tok.stdout.trim()).toBe(token);
+      const logout = await run(["auth", "logout"], { env });
+      expect(logout.exitCode, logout.stderr).toBe(0);
+      expect(await readFile(hosts, "utf8")).not.toContain(token);
+      expect(await readdir(env.GXY_CONFIG_DIR)).toEqual(["hosts.yml"]);
+    },
+  );
+
+  // On Windows the file has no mode bits: who can read it is what its folder passes down. gxy says
+  // "readable only by you" for a folder in the user's profile. The temp directory normally is in it.
+  test.runIf(process.platform === "win32")(
+    "a hosts.yml in the Windows profile is readable by no other user",
+    async ({ galaxy, run, configDir, skip }) => {
+      const token = galaxy.issueToken({ accessToken: CANARY });
+      const login = await run(["auth", "login", "--host", galaxy.baseUrl, "--with-token"], {
+        input: `${token}\n`,
+      });
+      expect(login.exitCode, login.stderr).toBe(0);
+      const file = join(configDir, "hosts.yml");
+      // The real profile, not the temp home `run` gives gxy for one. Resolved first, because the
+      // temp directory's name can be a short one (`RUNNER~1`).
+      const profile = realpathSync.native(userInfo().homedir);
+      // From one drive to another there is no relative path, and `relative` answers an absolute one.
+      const fromProfile = relative(profile, realpathSync.native(file));
+      const outside = fromProfile.startsWith("..") || isAbsolute(fromProfile);
+      // A person's machine may keep its temp directory elsewhere. CI must not: this would never run.
+      if (outside && process.env.CI)
+        throw new Error(`${file} is not in the profile (${profile}), so nothing here was checked`);
+      skip(outside, "the temp directory is not in this user's profile");
+      // First this user, then everyone the file lets in, by SID because the names are translated.
+      // Through .NET and not `Get-Acl`: started from PowerShell 7, Windows PowerShell inherits a
+      // module path it can't load that from.
+      const acl = await execa(
+        "powershell",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          `[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          [System.IO.File]::GetAccessControl($env:GXY_ACL_PATH).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) |
+            Where-Object { $_.AccessControlType -eq "Allow" } | ForEach-Object { $_.IdentityReference.Value }`,
+        ],
+        { env: { GXY_ACL_PATH: file }, timeout: 30_000 },
+      );
+      const [me, ...allowed] = acl.stdout.split(/\r?\n/).filter(Boolean);
+      const SYSTEM = "S-1-5-18";
+      const ADMINISTRATORS = "S-1-5-32-544";
+      // This user is on it, so an empty or misread list cannot pass.
+      expect(allowed).toContain(me);
+      expect(allowed.filter((sid) => ![me, SYSTEM, ADMINISTRATORS].includes(sid))).toEqual([]);
+    },
+    60_000,
+  );
+
   // GALAXY_URL and GALAXY_API_KEY are the variables the Python galaxy-mcp server reads, and an
   // explicit key has always won here (config.ts), so an environment that already works keeps working
   // after a login is stored.
@@ -1144,6 +1227,7 @@ describe("auth, end to end", () => {
         `  GET ${galaxy.baseUrl}/api/version -> HTTP 200`,
         "✓ Clock: within N s of the Galaxy's clock",
         "✓ Login: logged in as fake-user with the stored login",
+        "",
         `${windows ? 6 : 7} checks, 0 warnings, 0 problems`,
       ]);
     }, 30_000);
