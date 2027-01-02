@@ -164,6 +164,18 @@ and returns the tools found, those whose name or description holds more of the k
 longer matches the file formats a tool accepts, which fetched the details of every tool that did not
 match by name.
 
+### A `get_dataset_details` preview holds at most 30,000 bytes
+
+Lines have no maximum length, and one-line JSON or FASTA used to answer with up to 1 MB. Past that size
+`preview.truncated` is true, and `preview.last_line_cut` is there when the last line is itself
+incomplete. It also ends a preview of many short lines, so a large `previewLines` can return fewer. The Python server cuts the text at
+the same byte.
+
+### `get_dataset_details` no longer counts a final newline as a line
+
+`preview.preview_lines` said one too many, and `preview.truncated` was true for a dataset of exactly
+`previewLines` lines. The Python server had the same fault and the same fix.
+
 ### `gxy auth` honours `--format json`
 
 `status` and `token` treat the global `--format json` as their `--json`, `env` prints its two

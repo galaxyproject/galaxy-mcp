@@ -142,6 +142,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the keywords first. It no longer matches the file formats a tool accepts: that fetched
   the details of every tool that did not match by name, about 2,400 requests a call on
   usegalaxy.org.
+- A `get_dataset_details` preview holds at most 30,000 bytes. Lines have no maximum length, and
+  one-line JSON or FASTA used to answer with up to 1 MB. Past that size `preview.truncated` is
+  true, and `preview.last_line_cut` is there when the last line is itself incomplete. It also
+  ends a preview of many short lines, so a large `preview_lines` can return fewer.
 
 - `import_workflow_from_iwc` posts to `POST /api/workflows`, as the TypeScript server
   does, instead of bioblend's deprecated `/api/workflows/upload`. Galaxy stores the
@@ -182,6 +186,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   single-character word finds no more.
 - `download_dataset` no longer says that leaving out `file_path` returns the content. It never
   did; the tool now points to `get_dataset_details`, which previews text datasets.
+- `get_dataset_details` no longer counts a file's final newline as one more line: `preview_lines`
+  said one too many, and a dataset of exactly as many lines as asked for was called cut.
 - The code-mode instructions' `search_tools_by_name` example passed `name`; the parameter
   is `query`, so a model copying the example got a validation error.
 - `upload_file` without a `history_id` picks the most recently used history before sending

@@ -16,7 +16,7 @@
     "dataset_id": "d0000001",
     "preview": {
       "lines": "line1\nline2\n",
-      "preview_lines": 3,
+      "preview_lines": 2,
       "truncated": false,
       "content_truncated_by_galaxy": true
     }
