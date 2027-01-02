@@ -5,6 +5,9 @@
 
 export const UPLOAD_ROUTE = "/api/upload/resumable_upload";
 
+/** An upload's id: Galaxy's fetch takes only `[\w-]+` (lib/galaxy/tools/parameters/basic.py). */
+export const UPLOAD_ID = /^[A-Za-z0-9_-]+$/;
+
 /**
  * A Galaxy's origin and the path its uploads live under, with a trailing slash, from its configured
  * URL without any query or fragment. contract/upload-route.json lists the cases.
@@ -31,6 +34,6 @@ export function uploadPathIn(location: string, prefix: string): string | undefin
   const path = q === -1 ? rest : rest.slice(0, q);
   const query = q === -1 ? "" : rest.slice(q);
   if (!path.startsWith(prefix)) return undefined;
-  if (!/^[A-Za-z0-9_-]+$/.test(path.slice(prefix.length))) return undefined;
+  if (!UPLOAD_ID.test(path.slice(prefix.length))) return undefined;
   return path + query;
 }

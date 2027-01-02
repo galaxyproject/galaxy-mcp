@@ -123,6 +123,13 @@ The client and `upload_file`'s tus upload drop a query, fragment or trailing sla
 configured Galaxy URL before adding a path; with them, every request reached the wrong path.
 `get_server_info` reports the URL without its query or fragment, which can carry a secret.
 
+### `start_file_upload` and `finish_file_upload`: a client's own file, straight to Galaxy
+
+Two new write operations on both servers, for a file that the client has and an MCP server cannot
+read, such as one attached to a conversation. The first opens an upload on Galaxy and answers with
+its address, where the client sends the bytes itself; the second adds the file to a history once
+Galaxy has every byte.
+
 ### galaxy-mcp can hide tools
 
 The tools carry the Python server's tags, and `GALAXY_MCP_INCLUDE_TAGS` and

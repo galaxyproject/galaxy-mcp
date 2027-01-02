@@ -35,7 +35,7 @@ missing from the list below means this file is stale.
   ask the user to log in. An expired login (stderr starts \`Your login to ...\`) exits 77. See Exit codes.
 - Which Galaxy, first match wins: \`--url\`, the \`--profile\` URL (from ~/.planemo.yml, when it has one), \`GALAXY_URL\`
   in the environment, \`GALAXY_URL\` in a \`.env\` file in the current directory, then the only stored
-  login. With several stored logins and none named the run stops with exit 64: pass \`--url <galaxy-url>\`.
+  login.
 - Which key, first match wins: \`--api-key\` (deprecated), the \`--profile\` key, \`GALAXY_API_KEY\` in the
   environment, the stored login for that Galaxy, then \`GALAXY_API_KEY\` in \`.env\`. So an exported
   \`GALAXY_API_KEY\` beats the stored login: do not export one, and do not use \`--api-key\` (it shows
@@ -75,7 +75,7 @@ missing from the list below means this file is stale.
 
 No operation waits for a job. \`run_tool\`, \`run_user_tool\`, \`invoke_workflow\`, \`upload_file\` and
 \`upload_file_from_url\` return as soon as Galaxy accepts the request, with job or invocation ids.
-Poll yourself, with a pause that grows (start near 5 s, cap near 30 s) and a limit you choose:
+Poll with a growing pause (5 s to 30 s) and a limit you choose:
 
 - A job: \`get_job_details --job-id <id>\` (or give a dataset id). State \`ok\` is success;
   \`error\` and \`failed\` are failures; \`deleted\`, \`skipped\` and \`stopped\` ended early or never ran;
@@ -161,7 +161,7 @@ missing from the list below means this file is stale.
   ask the user to log in. An expired login (stderr starts \`Your login to ...\`) exits 77. See Exit codes.
 - Which Galaxy, first match wins: \`--url\`, the \`--profile\` URL (from ~/.planemo.yml, when it has one), \`GALAXY_URL\`
   in the environment, \`GALAXY_URL\` in a \`.env\` file in the current directory, then the only stored
-  login. With several stored logins and none named the run stops with exit 64: pass \`--url <galaxy-url>\`.
+  login.
 - Which key, first match wins: \`--api-key\` (deprecated), the \`--profile\` key, \`GALAXY_API_KEY\` in the
   environment, the stored login for that Galaxy, then \`GALAXY_API_KEY\` in \`.env\`. So an exported
   \`GALAXY_API_KEY\` beats the stored login: do not export one, and do not use \`--api-key\` (it shows
@@ -201,7 +201,7 @@ missing from the list below means this file is stale.
 
 No operation waits for a job. \`run_tool\`, \`run_user_tool\`, \`invoke_workflow\`, \`upload_file\` and
 \`upload_file_from_url\` return as soon as Galaxy accepts the request, with job or invocation ids.
-Poll yourself, with a pause that grows (start near 5 s, cap near 30 s) and a limit you choose:
+Poll with a growing pause (5 s to 30 s) and a limit you choose:
 
 - A job: \`get_job_details --job-id <id>\` (or give a dataset id). State \`ok\` is success;
   \`error\` and \`failed\` are failures; \`deleted\`, \`skipped\` and \`stopped\` ended early or never ran;
