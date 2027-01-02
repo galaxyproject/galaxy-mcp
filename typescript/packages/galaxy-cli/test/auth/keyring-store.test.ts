@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -12,6 +11,7 @@ import {
   nativeBackend,
 } from "../../src/auth/keyring-store";
 import { HOST as baseUrl, FakeKeyring, useTempDir } from "./harness";
+import { silentBus } from "../support/silent-bus";
 
 describe("KeyringStore", () => {
   // The key is spelled out here rather than built with `keyringService`: a change to its format
@@ -305,6 +305,7 @@ describe("KeyringStore after an unlock prompt is dismissed", () => {
     const e = await s.get(baseUrl, "a").catch((err: unknown) => err);
     expect(e).toMatchObject({ timedOut: false });
     expect(String(e)).not.toMatch(/did not answer/);
+    expect(kr.calls).toEqual(["get"]); // the second was skipped, not dismissed again
   });
 
   it("is not set off by an error that is not a dismissed prompt", async () => {
@@ -315,6 +316,111 @@ describe("KeyringStore after an unlock prompt is dismissed", () => {
     kr.mode = "ok";
     expect(await s.get(baseUrl, "a")).toBeNull();
     expect(kr.calls).toEqual(["get", "get"]);
+  });
+});
+
+// Deny on macOS's dialog is an answer for the one entry it is about.
+describe("KeyringStore after macOS refuses access to an entry", () => {
+  const mac = { platform: "darwin" } as const;
+  async function refusing() {
+    const kr = new FakeKeyring();
+    await new KeyringStore(kr, 30).set(baseUrl, "a", "x");
+    kr.calls.length = 0;
+    kr.mode = "deny";
+    return kr;
+  }
+
+  it("does not read or write that entry again, and gives the reason", async () => {
+    const kr = await refusing();
+    const s = new KeyringStore(kr, 30, mac);
+    await expect(s.get(baseUrl, "a")).rejects.toMatchObject({
+      message: "gxy could not use this login in the macOS Keychain (User canceled the operation).",
+      refused: true,
+    });
+    await expect(s.set(baseUrl, "a", "y")).rejects.toMatchObject({
+      message:
+        "gxy could not use this login in the macOS Keychain (User canceled the operation), so a write was not tried.",
+      refused: true,
+    });
+    expect(kr.calls).toEqual(["get"]);
+  });
+
+  it("still tries a delete, which macOS answers without a dialog", async () => {
+    const kr = await refusing();
+    const s = new KeyringStore(kr, 30, mac);
+    await s.get(baseUrl, "a").catch(() => undefined);
+    await expect(s.delete(baseUrl, "a")).rejects.toThrow(/Invalid attempt to change the owner/);
+    kr.mode = "ok";
+    expect(await s.delete(baseUrl, "a")).toBe(true);
+    expect(kr.data.size).toBe(0);
+  });
+
+  it("does not take a delete that found nothing as proof, when it may not look", async () => {
+    const kr = await refusing();
+    const s = new KeyringStore(kr, 30, mac);
+    await s.get(baseUrl, "a").catch(() => undefined);
+    kr.delete = async () => false;
+    await expect(s.delete(baseUrl, "a")).rejects.toThrow(/so a check after delete was not tried/);
+  });
+
+  it("still asks for another account's entry, and for another Galaxy's", async () => {
+    const kr = await refusing();
+    const s = new KeyringStore(kr, 30, mac);
+    await s.get(baseUrl, "a").catch(() => undefined);
+    kr.mode = "ok";
+    expect(await s.get(baseUrl, "b")).toBeNull();
+    expect(await s.get("https://other.example" as typeof baseUrl, "a")).toBeNull();
+    await expect(s.get(baseUrl, "a")).rejects.toThrow(/was not tried/);
+  });
+
+  it("knows a refusal in another language", async () => {
+    const kr = await refusing();
+    kr.get = async () => {
+      kr.calls.push("get");
+      throw new Error("Platform failure: Der Vorgang wurde vom Benutzer abgebrochen.");
+    };
+    const s = new KeyringStore(kr, 30, mac);
+    await s.get(baseUrl, "a").catch(() => undefined);
+    await expect(s.set(baseUrl, "a", "y")).rejects.toThrow(/abgebrochen\), so a write was not/);
+    expect(kr.calls).toEqual(["get"]);
+  });
+
+  // @napi-rs/keyring words the same failure differently from one version to the next.
+  it.each(["Platform failure", "Couldn't access platform storage"])(
+    "knows a refused write that starts with %s",
+    async (prefix) => {
+      const kr = await refusing();
+      kr.set = async () => {
+        throw new Error(`${prefix}: The specified item already exists in the keychain.`);
+      };
+      await expect(new KeyringStore(kr, 30, mac).set(baseUrl, "a", "y")).rejects.toMatchObject({
+        refused: true,
+        message:
+          "gxy could not use this login in the macOS Keychain (The specified item already exists in the keychain).",
+      });
+    },
+  );
+
+  // The suite runs on a Mac too, where the platform is not passed in: these must not turn into refusals.
+  it("leaves a Secret Service handshake flake its retry, though it starts with the same words", async () => {
+    const kr = await refusing();
+    kr.mode = "ok";
+    const real = kr.get.bind(kr);
+    let failed = false;
+    kr.get = async (...args) => {
+      if (failed) return real(...args);
+      failed = true;
+      throw new Error("Platform failure: DBus error: Client public key size is invalid");
+    };
+    expect(await new KeyringStore(kr, 30, mac).get(baseUrl, "a")).toBe("x");
+  });
+
+  it("is only for macOS: the same words from a Secret Service are an ordinary failure", async () => {
+    const kr = await refusing();
+    const s = new KeyringStore(kr, 30, { platform: "linux" });
+    await expect(s.get(baseUrl, "a")).rejects.toMatchObject({ refused: false });
+    kr.mode = "ok";
+    expect(await s.get(baseUrl, "a")).toBe("x");
   });
 });
 
@@ -637,63 +743,43 @@ describe("keyring-child (stub native module)", () => {
 // which is why each call runs in one.
 describe.skipIf(process.platform !== "linux")("real child against a bus that never answers", () => {
   it("returns 'did not answer' within the timeout plus a margin, and the process exits", async (ctx) => {
-    const dir = await mkdtemp(join(process.env.GXY_TEST_ROOT ?? tmpdir(), "gxy-bus-"));
-    const sock = join(dir, "bus.sock");
-    const sockets = new Set<Socket>();
-    // The fake bus: it accepts each connection, reads and discards whatever arrives, and never writes.
-    // It keeps the sockets so the `finally` can destroy them, or `server.close` would wait for them.
-    const server = createServer((s) => {
-      sockets.add(s);
-      s.on("data", () => {});
-      s.on("error", () => {});
-    });
-    try {
-      try {
-        await new Promise<void>((res, rej) => {
-          server.once("error", rej);
-          server.listen(sock, res);
-        });
-      } catch {
-        // eslint-disable-next-line vitest/no-disabled-tests -- a skip decided at run time, not a disabled test
-        ctx.skip(); // no unix sockets here; reported as skipped, not as a pass
-      }
-      // The store runs in a separate process, so a hang shows as a process that never exits (the 8 s
-      // guard below kills it and fails the test) and not as a test that stalls.
-      const runner = join(dir, "runner.mjs");
-      const store = pathToFileURL(join(__dirname, "../../src/auth/keyring-store.ts")).href;
-      await writeFile(
-        runner,
-        `
-        import { KeyringStore } from ${JSON.stringify(store)};
-        try { await new KeyringStore(undefined, 800).get("gxy:https://galaxy.example.org", "alice"); console.log("ANSWERED"); }
-        catch (e) { console.log(e.message); }`,
-      );
-      const t0 = Date.now();
-      const out = await new Promise<{ code: number | null; stdout: string }>((resolve, reject) => {
-        const c = spawn(process.execPath, [runner], {
-          env: { PATH: process.env.PATH, HOME: dir, DBUS_SESSION_BUS_ADDRESS: `unix:path=${sock}` },
-          stdio: ["ignore", "pipe", "inherit"],
-        });
-        let stdout = "";
-        c.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
-        const guard = setTimeout(() => {
-          c.kill("SIGKILL");
-          reject(new Error("the process did not exit"));
-        }, 8000);
-        c.on("close", (code) => {
-          clearTimeout(guard);
-          resolve({ code, stdout });
-        });
+    const bus = await silentBus(ctx.onTestFinished);
+    // eslint-disable-next-line vitest/no-disabled-tests -- a skip decided at run time, not a disabled test
+    if (!bus) ctx.skip(); // no unix sockets here; reported as skipped, not as a pass
+    const dir = await mkdtemp(join(process.env.GXY_TEST_ROOT ?? tmpdir(), "gxy-store-"));
+    ctx.onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    // The store runs in a separate process, so a hang shows as a process that never exits (the 8 s
+    // guard below kills it and fails the test) and not as a test that stalls.
+    const runner = join(dir, "runner.mjs");
+    const store = pathToFileURL(join(__dirname, "../../src/auth/keyring-store.ts")).href;
+    await writeFile(
+      runner,
+      `
+      import { KeyringStore } from ${JSON.stringify(store)};
+      try { await new KeyringStore(undefined, 800).get("gxy:https://galaxy.example.org", "alice"); console.log("ANSWERED"); }
+      catch (e) { console.log(e.message); }`,
+    );
+    const t0 = Date.now();
+    const out = await new Promise<{ code: number | null; stdout: string }>((resolve, reject) => {
+      const c = spawn(process.execPath, [runner], {
+        env: { PATH: process.env.PATH, HOME: dir, DBUS_SESSION_BUS_ADDRESS: bus!.address },
+        stdio: ["ignore", "pipe", "inherit"],
       });
-      expect(out.stdout).toMatch(/did not answer a get within 800 ms/);
-      expect(out.code).toBe(0);
-      // What this bounds is the wait: the timeout plus a margin for starting two Node processes, not
-      // however long the bus stays silent. The margin is wide so a loaded machine does not fail it.
-      expect(Date.now() - t0).toBeLessThan(800 + 5000);
-    } finally {
-      for (const s of sockets) s.destroy();
-      server.close();
-      await rm(dir, { recursive: true, force: true });
-    }
+      let stdout = "";
+      c.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
+      const guard = setTimeout(() => {
+        c.kill("SIGKILL");
+        reject(new Error("the process did not exit"));
+      }, 8000);
+      c.on("close", (code) => {
+        clearTimeout(guard);
+        resolve({ code, stdout });
+      });
+    });
+    expect(out.stdout).toMatch(/did not answer a get within 800 ms/);
+    expect(out.code).toBe(0);
+    // What this bounds is the wait: the timeout plus a margin for starting two Node processes, not
+    // however long the bus stays silent. The margin is wide so a loaded machine does not fail it.
+    expect(Date.now() - t0).toBeLessThan(800 + 5000);
   }, 15000);
 });
