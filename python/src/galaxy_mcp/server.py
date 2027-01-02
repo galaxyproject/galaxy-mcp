@@ -6762,6 +6762,26 @@ def _strip_rendered(page: dict[str, Any], include_rendered: bool) -> dict[str, A
     return page
 
 
+def _link_page(page: dict[str, Any], gi: GalaxyInstance) -> dict[str, Any]:
+    """Add ``url``, a page's address in Galaxy, for the user to open.
+
+    Both are the routes Galaxy's client uses to show a page rather than edit it: a notebook
+    beside its history, and a report on its own. Whoever opens one sees it only if Galaxy lets
+    them see the page. None where Galaxy's own address cannot be shown, as in
+    get_galaxy_connections.
+    """
+    galaxy = shown_url(gi.base_url)
+    page_id, history_id = page.get("id"), page.get("history_id")
+    path = (
+        f"histories/{quote(history_id, safe='')}/pages/{quote(page_id or '', safe='')}"
+        "?displayOnly=true"
+        if history_id
+        else f"published/page?id={quote(page_id or '', safe='')}"
+    )
+    page["url"] = galaxy + path if galaxy and page_id else None
+    return page
+
+
 def _content_hash(page: dict[str, Any]) -> str:
     """The hash Galaxy's page assistant uses over the editable source, so a caller can tell
     whether a page changed. Galaxy neither returns nor checks it: it is computed here from the
@@ -6891,8 +6911,8 @@ def list_pages(
 
     Returns:
         GalaxyResult with the page summaries (encoded id, title, history_id,
-        latest_revision_id) in data, count, and pagination whose total_items is
-        the server's total_matches.
+        latest_revision_id, and url, the page in Galaxy, to give the user) in data, count,
+        and pagination whose total_items is the server's total_matches.
 
     NEXT STEPS:
     - Read one: get_page(page_id)
@@ -6918,7 +6938,7 @@ def list_pages(
 
         response = gi.make_get_request(f"{gi.url}/pages", params=params)
         response.raise_for_status()
-        pages = response.json()
+        pages = [_link_page(page, gi) for page in response.json()]
         # total_matches is a response header, not part of the JSON body.
         total_matches = int(response.headers.get("total_matches", len(pages)))
 
@@ -6965,7 +6985,8 @@ def get_page(page_id: str, include_rendered: bool = False) -> GalaxyResult:
 
     Returns:
         GalaxyResult with page details including `content_editor`, `content_hash`,
-        metadata, and `edit_source` of the latest revision in data.
+        metadata, `edit_source` of the latest revision, and `url`, the page in Galaxy, to
+        give the user, in data.
 
     NEXT STEPS:
     - Edit it: update_page(page_id, content=...)
@@ -6980,7 +7001,7 @@ def get_page(page_id: str, include_rendered: bool = False) -> GalaxyResult:
         raw = response.json()
         # Hashed before the render is dropped: an HTML page's source is in `content`.
         content_hash = _content_hash(raw)
-        page = _strip_rendered(raw, include_rendered)
+        page = _link_page(_strip_rendered(raw, include_rendered), gi)
         page["content_hash"] = content_hash
         return GalaxyResult(
             data=page,
@@ -7026,8 +7047,8 @@ def create_page(
         slug: URL slug (required for standalone reports).
 
     Returns:
-        GalaxyResult with the created page details including encoded id and
-        content_editor in data.
+        GalaxyResult with the created page details including encoded id, content_editor and
+        `url`, the page in Galaxy, to give the user, in data.
 
     NEXT STEPS:
     - Edit it: update_page(page_id, content=...)
@@ -7049,10 +7070,8 @@ def create_page(
         if slug is not None:
             payload["slug"] = slug
 
-        page = _strip_rendered(
-            gi.make_post_request(f"{gi.url}/pages", payload=payload),
-            include_rendered=False,
-        )
+        created = gi.make_post_request(f"{gi.url}/pages", payload=payload)
+        page = _link_page(_strip_rendered(created, include_rendered=False), gi)
         return GalaxyResult(
             data=page,
             success=True,
@@ -7103,8 +7122,8 @@ def update_page(
             (a read then the write, not atomic).
 
     Returns:
-        GalaxyResult with the updated page details including content_editor and its new
-        content_hash in data.
+        GalaxyResult with the updated page details including content_editor, its new
+        content_hash and `url`, the page in Galaxy, in data.
 
     NEXT STEPS:
     - Inspect revisions: list_page_revisions(page_id)
@@ -7180,7 +7199,7 @@ def update_page(
 
         written = gi.make_put_request(f"{gi.url}/pages/{page_id}", payload=payload)
         content_hash = _content_hash(written)
-        page = _strip_rendered(written, include_rendered=False)
+        page = _link_page(_strip_rendered(written, include_rendered=False), gi)
         page["content_hash"] = content_hash
         return GalaxyResult(
             data=page,

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { GalaxyContext } from "../context";
 import { httpError } from "../errors";
-import { contentHash, stripRendered, type HashedPage, type PageDetail } from "./pages-common";
+import { contentHash, linkPage, stripRendered, type HashedPage, type PageDetail } from "./pages-common";
 import { register, runOperation } from "./registry";
 import type { AnyOperation, InputOf, Operation } from "./types";
 
@@ -21,7 +21,7 @@ async function run(i: In, ctx: GalaxyContext): Promise<HashedPage> {
   if (error || !data) throw httpError(response, error);
   // Hashed before the render is dropped: an HTML page's source is in `content`.
   const content_hash = contentHash(data as PageDetail);
-  return { ...stripRendered(data as PageDetail, i.includeRendered ?? false), content_hash };
+  return { ...linkPage(stripRendered(data as PageDetail, i.includeRendered ?? false), ctx), content_hash };
 }
 
 export const getPageOp: Operation<typeof input, HashedPage> = {
@@ -30,7 +30,8 @@ export const getPageOp: Operation<typeof input, HashedPage> = {
   summary:
     "Get a page and the latest revision's `content_editor` -- the editable Galaxy-flavored " +
     "markdown to pass back to update_page -- and `content_hash`, the hash Galaxy's page " +
-    "assistant uses over that source, to tell on a later read whether anyone changed the page since.",
+    "assistant uses over that source, to tell on a later read whether anyone changed the page since. " +
+    "`url` is the page in Galaxy, to give the user.",
   input,
   run,
   // server.py, get_page: the id that was asked for. The title is in data.

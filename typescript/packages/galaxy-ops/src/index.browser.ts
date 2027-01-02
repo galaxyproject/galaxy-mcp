@@ -10,6 +10,7 @@ export {
   type GalaxyVersion,
   type VersionRequirement,
 } from "./version";
+export { shownUrl } from "./shown-url";
 export { isJobTerminal, isJobSuccess } from "./terminal-states";
 export { invocationOutcome, type JobStates } from "./invocation-outcome";
 export type { Operation, OperationDomain, GalaxyResult, Pagination, InputOf, AnyOperation } from "./operations/types";
@@ -146,6 +147,7 @@ export { revertPageRevisionOp, revertPageRevision } from "./operations/revert-pa
 export { contentHash, malformedObjectIds } from "./operations/pages-common";
 export type {
   PageSummary,
+  Linked,
   PageDetail,
   HashedPage,
   PageRevisionSummary,

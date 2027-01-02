@@ -228,6 +228,12 @@ galaxy-cli hands a JSON flag that also takes a string over as text when it is no
 `invoke_workflow --inputs` or `--params` is now refused with the field named (exit 64) instead of
 crashing with a `SyntaxError`.
 
+### The page tools link to the page
+
+`list_pages`, `get_page`, `create_page` and `update_page` answer with each page's `url`: where the
+user can open it in Galaxy, a notebook beside its history and a report on its own. It is null where
+the Galaxy's own address cannot be shown, as in `get_galaxy_connections`.
+
 ### galaxy-cli installs a `gxy` command (#214)
 
 `@galaxyproject/galaxy-cli` now provides `gxy` as well as `galaxy-cli`. They are the same program;

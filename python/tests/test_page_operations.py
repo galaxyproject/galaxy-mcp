@@ -54,12 +54,38 @@ class TestPageOperations:
     def setup_method(self):
         self.gi = Mock()
         self.gi.url = GALAXY_API_URL
+        self.gi.base_url = GALAXY_BASE_URL
         galaxy_state["connected"] = True
         galaxy_state["gi"] = self.gi
 
     def teardown_method(self):
         galaxy_state["connected"] = False
         galaxy_state["gi"] = None
+
+    @pytest.mark.parametrize(
+        ("galaxy", "history_id", "url"),
+        [
+            (
+                "https://galaxy.example/sub/",
+                "h1",
+                "https://galaxy.example/sub/histories/h1/pages/p1?displayOnly=true",
+            ),
+            ("https://galaxy.example", None, "https://galaxy.example/published/page?id=p1"),
+            # Never the login or the query an address may carry.
+            (
+                "https://me:secret@galaxy.example/?api_key=k",
+                None,
+                "https://galaxy.example/published/page?id=p1",
+            ),
+            ("https://galaxy.example/a%20b", "h1", None),
+        ],
+    )
+    def test_a_page_links_to_itself_in_galaxy(self, galaxy, history_id, url):
+        self.gi.base_url = galaxy
+        self.gi.make_get_request.return_value = _get_response(
+            {"id": "p1", "history_id": history_id}
+        )
+        assert get_page_fn("p1").data["url"] == url
 
     def test_list_pages(self):
         self.gi.make_get_request.return_value = _get_response(

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { GalaxyContext } from "../context";
 import { httpError } from "../errors";
-import { stripRendered, type PageDetail } from "./pages-common";
+import { linkPage, stripRendered, type Linked, type PageDetail } from "./pages-common";
 import { pyGet, pyStr } from "../python-values";
 import { register, runOperation } from "./registry";
 import type { AnyOperation, Operation } from "./types";
@@ -21,7 +21,7 @@ type In = {
   slug?: string | null;
 };
 
-async function run(i: In, ctx: GalaxyContext): Promise<PageDetail> {
+async function run(i: In, ctx: GalaxyContext): Promise<Linked<PageDetail>> {
   // An empty string is not a history id, so it makes a report rather than a notebook.
   const historyId = i.historyId ? i.historyId : undefined;
 
@@ -43,15 +43,16 @@ async function run(i: In, ctx: GalaxyContext): Promise<PageDetail> {
 
   const { data, error, response } = await ctx.client.POST("/api/pages", { body: body as never });
   if (error || !data) throw httpError(response, error);
-  return stripRendered(data as PageDetail, false);
+  return linkPage(stripRendered(data as PageDetail, false), ctx);
 }
 
-export const createPageOp: Operation<typeof input, PageDetail> = {
+export const createPageOp: Operation<typeof input, Linked<PageDetail>> = {
   name: "create_page",
   domain: "pages",
   summary:
     "Create a markdown page. With historyId it is a notebook attached to that history; " +
-    "without one it is a standalone report, which requires a title and a unique slug.",
+    "without one it is a standalone report, which requires a title and a unique slug. " +
+    "Answers with the page; `url` is where it is in Galaxy, to give the user.",
   input,
   requires: { galaxy: ">=26.1" },
   readOnly: false,

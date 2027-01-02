@@ -8,12 +8,13 @@ import {
   getSelectedDatasets,
   MAX_SELECTED_DATASETS,
   runWithEnvelope,
+  shownUrl,
   type GalaxyContext,
 } from "@galaxyproject/galaxy-ops";
 import { galaxyLabel, registerCard, type CardSpec } from "./apps/card-page.js";
 import { datasetsCard, historiesCard, historyCard } from "./apps/cards.js";
 import { LaxArgumentsTransport } from "./lax-transport.js";
-import { galaxyUse, pickServer, readGalaxies, SERVER_PARAMETER, serverShape, shownUrl } from "./servers.js";
+import { galaxyUse, pickServer, readGalaxies, SERVER_PARAMETER, serverShape } from "./servers.js";
 import { hiddenTools, type ToolFilter } from "./visibility.js";
 import { inWireNames, toOperationInput, wireShape } from "./wire-names.js";
 // The version a client is told, read from the package rather than written twice. tsup

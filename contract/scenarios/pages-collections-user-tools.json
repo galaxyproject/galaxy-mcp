@@ -45,6 +45,7 @@
             {"path": "data.id", "matches": "^[0-9a-f]{16}$"},
             {"path": "data.title", "equals": "${run.tag} report"},
             {"path": "data.slug", "equals": "${run.tag}"},
+            {"path": "data.url", "matches": "^https?://.+/published/page\\?id=[0-9a-f]{16}$"},
             {"path": "data.content_format", "equals": "markdown"},
             {"path": "data.content_editor", "equals": "# First draft\n\nwritten by the live suite\n"},
             {"path": "data.annotation", "equals": "live suite report"},
@@ -334,6 +335,7 @@
             {"path": "count", "equals": 1},
             {"path": "data.0.id", "equals": "${notebook}"},
             {"path": "data.0.history_id", "equals": "${h.id}"},
+            {"path": "data.0.url", "matches": "/histories/${h.id}/pages/${notebook}\\?displayOnly=true$"},
             {"path": "pagination.total_items", "equals": 1}
           ]
         },

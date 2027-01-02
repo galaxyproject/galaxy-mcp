@@ -20,6 +20,9 @@
 // while quietly admitting misspellings. Delete this block once bindings.ts moves to 26.1.x and
 // use GetJson/PostJson/PutJson directly.
 
+import type { GalaxyContext } from "../context";
+import { shownUrl } from "../shown-url";
+
 /** GET /api/pages -- one entry of the index. */
 export interface PageSummary {
   id: string;
@@ -61,8 +64,28 @@ export interface PageDetail extends PageSummary {
   generate_version?: string | null;
 }
 
+/**
+ * A page with the address to open it at. Null where Galaxy's own address cannot be shown, as in
+ * get_galaxy_connections.
+ */
+export type Linked<P> = P & { url: string | null };
+
+/**
+ * Add a page's address in Galaxy, for the user to open. Both are the routes Galaxy's client uses to
+ * show a page rather than edit it: a notebook beside its history, and a report on its own. Whoever
+ * opens one sees it only if Galaxy lets them see the page.
+ */
+export function linkPage<P extends Pick<PageSummary, "id" | "history_id">>(page: P, ctx: GalaxyContext): Linked<P> {
+  // One slash before the path, as the requests go out, however many the address was configured with.
+  const galaxy = shownUrl(ctx.baseUrl)?.replace(/\/+$/, "/");
+  const path = page.history_id
+    ? `histories/${encodeURIComponent(page.history_id)}/pages/${encodeURIComponent(page.id)}?displayOnly=true`
+    : `published/page?id=${encodeURIComponent(page.id)}`;
+  return { ...page, url: galaxy && page.id ? galaxy + path : null };
+}
+
 /** A page as get_page answers: the editable source and the page assistant's hash of it. */
-export type HashedPage = PageDetail & { content_hash: string };
+export type HashedPage = Linked<PageDetail> & { content_hash: string };
 
 /**
  * The hash Galaxy's page assistant uses over the editable source, so a caller can tell whether

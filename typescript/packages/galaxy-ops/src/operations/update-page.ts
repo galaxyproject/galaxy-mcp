@@ -4,6 +4,7 @@ import { GalaxyValidationError, httpError } from "../errors";
 import {
   applySectionEdit,
   contentHash,
+  linkPage,
   malformedObjectIds,
   stripRendered,
   type HashedPage,
@@ -137,7 +138,7 @@ async function run(i: In, ctx: GalaxyContext): Promise<HashedPage> {
   });
   if (error || !data) throw httpError(response, error);
   const written = data as PageDetail;
-  return { ...stripRendered(written, false), content_hash: contentHash(written) };
+  return { ...linkPage(stripRendered(written, false), ctx), content_hash: contentHash(written) };
 }
 
 export const updatePageOp: Operation<typeof input, HashedPage> = {
@@ -149,7 +150,7 @@ export const updatePageOp: Operation<typeof input, HashedPage> = {
     "(a read then the write, not one atomic request). " +
     "New content creates a revision tagged edit_source=agent; a title-only change does not. The " +
     "page keeps its content_format, so sending markdown to a page authored as HTML stores it " +
-    "under the wrong format. Answers with the page and its new content_hash.",
+    "under the wrong format. Answers with the page, its new content_hash and `url`, the page in Galaxy.",
   input,
   requires: { galaxy: ">=26.1" },
   readOnly: false,

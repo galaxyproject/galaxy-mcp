@@ -26,6 +26,7 @@
     "edit_source": "user",
     "generate_time": null,
     "generate_version": null,
+    "url": "https://galaxy.example/published/page?id=pg000002",
     "content_hash": "b415db4b"
   },
   "success": true,
