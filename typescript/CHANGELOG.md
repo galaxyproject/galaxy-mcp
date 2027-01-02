@@ -353,6 +353,16 @@ copying it: `createHttpHandler` passes each request to its `newServer`. The pack
 expose only that entry and `./package.json`, so other deep imports into the package no longer
 resolve. The `galaxy-mcp` command is unchanged.
 
+### galaxy-mcp: an embedder's button on the cards
+
+`buildServer` takes `cardLink: { label, tool }`. With the cards on, and where the host relays tool
+calls and opens links, each card's header gets a button with that label: the card calls the
+embedder's own `tool`, with no arguments, and asks the host to open the https `url` in its
+`structuredContent`. Without the option a card has no such button.
+
+On every card, the header's buttons now drop under the title at any width where they do not fit
+beside it, not only in a narrow frame.
+
 ### galaxy-mcp can show cards (MCP Apps)
 
 With `GALAXY_MCP_APPS=1` (or `buildServer(ctx, { apps: true })`), `galaxy-mcp` serves

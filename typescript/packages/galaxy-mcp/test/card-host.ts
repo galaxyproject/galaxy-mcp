@@ -65,6 +65,7 @@ export function runCard(html: string) {
     },
     setTimeout,
     clearTimeout,
+    URL,
   });
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
   const card = {

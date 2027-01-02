@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 const functions = ["buildServer", "createHttpHandler", "startHttpServer", "httpConfig", "toolNames", "toolAnnotations", "HttpStartupError"];
 const strings = ["ALLOW_LOCAL_FILES_ENV", "APPS_ENV"];
-const types = ["ServerOptions", "HttpConfig", "HttpFlags", "HttpGuards", "HttpServerOptions"];
+const types = ["ServerOptions", "CardLink", "HttpConfig", "HttpFlags", "HttpGuards", "HttpServerOptions"];
 const problems = [];
 try {
   const library = await import(pkg.name);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { cardPage, type CardSpec } from "../src/apps/card-page";
 import { datasetsCard, historiesCard, historyCard } from "../src/apps/cards";
 import { runCard as runPage, toolResult } from "./card-host";
@@ -224,6 +224,99 @@ describe("the card page", () => {
     expect(card.button("Exit full screen")).toBeDefined();
   });
 
+  it("adds the embedder's button where the host can call tools and open links, and opens what its tool answers", async () => {
+    const link = { label: "Manage connections", tool: "get_management_link" };
+    const start = async (capabilities: Record<string, unknown>, withLink = true) => {
+      const card = runPage(cardPage(spec, undefined, withLink ? link : undefined));
+      await card.deliver({ id: card.sent[0]!.id, result: { hostCapabilities: capabilities, hostContext: {} } });
+      return card;
+    };
+    const everything = { serverTools: {}, openLinks: {} };
+    expect((await start(everything, false)).button("Manage connections")).toBeUndefined();
+    expect((await start({ serverTools: {} })).button("Manage connections")).toBeUndefined();
+    expect((await start({ openLinks: {} })).button("Manage connections")).toBeUndefined();
+
+    const card = await start(everything);
+    const opening = card.click("Manage connections");
+    const call = card.sent.at(-1)!;
+    expect(call.params).toEqual({ name: "get_management_link", arguments: {} });
+    await card.deliver({ id: call.id, result: { structuredContent: { url: "https://example.org/connections/abc" } } });
+    expect(card.sent.at(-1)).toMatchObject({ method: "ui/open-link", params: { url: "https://example.org/connections/abc" } });
+    await card.deliver({ id: card.sent.at(-1)!.id, result: {} });
+    await opening;
+    expect(card.button("Manage connections")).toBeDefined();
+
+    // Anything but an https link is not handed to the host, nor is a link from a failed call.
+    for (const [answer, shown] of [
+      [{ content: [{ type: "text", text: "https://example.org/" }] }, "The tool did not answer with a link."],
+      [{ structuredContent: { url: "javascript:alert(1)" } }, "The link is not an https address."],
+      [{ structuredContent: { url: "http://example.org/connections/abc" } }, "The link is not an https address."],
+      [{ isError: true, content: [{ type: "text", text: "Sign in again" }], structuredContent: { url: "https://example.org/x" } }, "Sign in again"],
+    ] as const) {
+      const refusing = card.click("Manage connections");
+      await card.deliver({ id: card.sent.at(-1)!.id, result: answer });
+      await refusing;
+      expect(card.sent.at(-1)!.method).toBe("tools/call");
+      expect(card.root.text).toContain(shown);
+    }
+
+    // A host refuses to open the link with an error or with isError; the user then has the address.
+    for (const refusal of [{ error: { code: -32000, message: "no" } }, { result: { isError: true } }]) {
+      const declined = card.click("Manage connections");
+      expect(card.root.text).not.toContain("The link was not opened");
+      await card.deliver({ id: card.sent.at(-1)!.id, result: { structuredContent: { url: "https://example.org/connections/abc" } } });
+      await card.deliver({ id: card.sent.at(-1)!.id, ...refusal });
+      await declined;
+      expect(card.root.text).toContain("The link was not opened. The address is https://example.org/connections/abc");
+    }
+    await card.open({}, things(1, 5), null);
+    expect(card.root.text).not.toContain("The link was not opened");
+
+    // A click nothing answers leaves the button to click again, and its late answer opens nothing.
+    void card.click("Manage connections");
+    const unanswered = card.sent.at(-1)!.id;
+    expect(card.button("Manage connections")!.disabled).toBe(false);
+    void card.click("Manage connections");
+    const sent = card.sent.length;
+    await card.deliver({ id: unanswered, result: { structuredContent: { url: "https://example.org/old" } } });
+    expect(card.sent).toHaveLength(sent);
+  });
+
+  it("waits for the embedder's link as long as the user takes to allow it", async () => {
+    vi.useFakeTimers();
+    try {
+      const card = runPage(cardPage(spec, undefined, { label: "Manage connections", tool: "get_management_link" }));
+      const deliver = async (data: Record<string, unknown>) => {
+        const delivered = card.deliver(data);
+        await vi.advanceTimersByTimeAsync(0);
+        await delivered;
+      };
+      await deliver({ id: card.sent[0]!.id, result: { hostCapabilities: { serverTools: {}, openLinks: {} } } });
+      const opening = card.click("Manage connections");
+      await vi.advanceTimersByTimeAsync(120_000);
+      await deliver({ id: card.sent.at(-1)!.id, result: { structuredContent: { url: "https://example.org/a" } } });
+      expect(card.sent.at(-1)!.method).toBe("ui/open-link");
+      await vi.advanceTimersByTimeAsync(120_000);
+      await deliver({ id: card.sent.at(-1)!.id, result: {} });
+      await vi.advanceTimersByTimeAsync(0);
+      await opening;
+      expect(card.root.text).not.toMatch(/did not answer|not opened/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps an embedder's label or a Galaxy's name with markup in it from ending the page's script", async () => {
+    const label = "Manage </script><b>connections</b> <!-- now";
+    const html = cardPage(spec, { main: "a </script> Galaxy" }, { label, tool: "get_management_link" });
+    // A browser ends the script at the first closing tag, wherever it is.
+    expect(html.match(/<\/script/gi)).toHaveLength(1);
+    expect(html).not.toContain("<!-- now");
+    const card = runPage(html);
+    await card.deliver({ id: card.sent[0]!.id, result: { hostCapabilities: { serverTools: {}, openLinks: {} }, hostContext: {} } });
+    expect(card.button(label)).toBeDefined();
+  });
+
   it("answers the host's teardown, even under an id its own request uses", async () => {
     const card = runCard();
     const ownId = card.sent[0]!.id;
@@ -236,7 +329,7 @@ describe("the card page", () => {
   it("is one self-contained page, and writes Galaxy's strings as text, never as markup", () => {
     // The stand-in host keeps text as plain strings, so it would not notice markup being parsed.
     for (const card of [spec, historiesCard, historyCard, datasetsCard]) {
-      expect(cardPage(card)).not.toMatch(/\b(src|href)=|@import|url\(|innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+      expect(cardPage(card, undefined, { label: "Manage connections", tool: "get_management_link" })).not.toMatch(/\b(src|href)=|@import|url\(|innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
     }
   });
 });
