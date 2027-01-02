@@ -6,33 +6,18 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
-### galaxy-mcp cards show PDFs
+### `gxy auth` and `gxy doctor` wrap long lines to the terminal
 
-An opened `pdf` dataset of up to 10 MB is drawn in the card, a page at a time. With the cards on there
-is one more tool, `read_pdf_library`, for the cards alone (`_meta.ui.visibility` is `["app"]`): it
-hands a card PDF.js the first time it opens a PDF. With the cards off nothing changes. The package now
-carries PDF.js 6.5.438 (Apache-2.0, with core-js, MIT) and two Foxit symbol fonts, about 0.6 MB
-compressed; `dist/pdf-library.LICENSE.txt` has their licences.
+On a terminal, a line that is too long is wrapped between words, with the rest of it indented, so only
+the marks and the first line of each entry start at the left edge. A command in a message (`gxy auth
+login --host …`, `chmod 600 …`) is never broken, so it can still be copied whole. Output to a pipe or a
+file, and `--json`, are unchanged.
 
-### galaxy-mcp cards show images
+### `gxy doctor` colours its marks
 
-An opened `png`, `jpg`, `jpeg`, `gif`, `webp`, `bmp` or `svg` dataset of up to 10 MB is shown as an
-image in the card, with a button to enlarge it. With the cards on there is one more tool,
-`read_dataset_bytes`, for the cards alone (`_meta.ui.visibility` is `["app"]`). With the cards off
-nothing changes. galaxy-ops exports the read as `readDatasetBytes`; galaxy-cli has no command for it.
-
-### galaxy-mcp cards show an opened dataset
-
-Opening a dataset in the `show_history` or `show_datasets` card now reads it with
-`get_dataset_details`, where the host relays tool calls, and shows what Galaxy previews under its
-details: the first 20 lines of text, or Galaxy's reason it has none. A dataset of datatype `html`
-is not read; the card says it is an HTML report, and points to Open in Galaxy where that link is
-shown. `show_datasets` given one id opens on that dataset. An opened dataset
-offers Open in Galaxy, for its page in Galaxy, where the host opens links and
-`get_galaxy_connections` shows the Galaxy's address. With the cards on, `get_dataset_details` is
-callable by the cards as well as the model; hiding it is still allowed, and an opened dataset then
-shows its details and, for an HTML report, that it is one. With the cards off nothing changes.
-`pnpm cards:preview` has datasets to open.
+On a terminal, the `✓`, `!` and `✗` that open `gxy doctor`'s lines are green, yellow and red, as they
+already are in `gxy auth`, and `NO_COLOR`, `CLICOLOR` and `CLICOLOR_FORCE` work the same. A blank line
+now sets the summary apart from the checks, in a pipe too. `--json` is unchanged.
 
 ### `gxy api` reads any Galaxy API path with your login
 
@@ -61,8 +46,17 @@ login still falls back to the plain-text file, and still names an old entry it c
 A logout dismissed at its read (of the token, to revoke it) asked again for its delete. Now it does
 not: it removes the login record and names the keyring entry it left, as it already did when the
 keyring would not confirm a delete. This covers the Secret Service (GNOME and KDE), where it was
-seen. A Cancel on the macOS Keychain's prompt is not recognised and still asks again, and Windows'
-Credential Manager has no unlock prompt.
+seen. The macOS Keychain has its own entry below, and Windows' Credential Manager has no unlock prompt.
+
+### `gxy auth`: Deny on the macOS Keychain's dialog is an answer
+
+macOS can ask whether `node` may use a login in the Keychain, for instance after a node upgrade. Deny
+on that is now taken as an answer for that login: gxy does not read or write it again in the same
+command, where a login used to ask a second time. It no longer says "No system keyring available", or
+that the keyring is locked. The message gives macOS's reason and says to choose Always Allow, in
+`auth login`, `auth status`, `auth token`, `gxy doctor` and operations. A login still falls back to
+the plain-text file, and an admin's is still refused. Each login has a dialog of its own, so denying
+one does not affect the others.
 
 ### `gxy` says when a Galaxy is down, and shows the server's message
 
@@ -379,6 +373,34 @@ list and the parity report are unchanged unless they are turned on. With them on
 is declared to call only the reads it pages through (`get_histories`, `get_history_contents`,
 `show_datasets`) and `get_dataset_details`; every other tool is advertised with `_meta.ui.visibility: ["model"]`, which
 hosts that honour it enforce.
+
+### galaxy-mcp cards show an opened dataset
+
+Opening a dataset in the `show_history` or `show_datasets` card now reads it with
+`get_dataset_details`, where the host relays tool calls, and shows what Galaxy previews under its
+details: the first 20 lines of text, or Galaxy's reason it has none. A dataset of datatype `html`
+is not read; the card says it is an HTML report, and points to Open in Galaxy where that link is
+shown. `show_datasets` given one id opens on that dataset. An opened dataset
+offers Open in Galaxy, for its page in Galaxy, where the host opens links and
+`get_galaxy_connections` shows the Galaxy's address. With the cards on, `get_dataset_details` is
+callable by the cards as well as the model; hiding it is still allowed, and an opened dataset then
+shows its details and, for an HTML report, that it is one. With the cards off nothing changes.
+`pnpm cards:preview` has datasets to open.
+
+### galaxy-mcp cards show images
+
+An opened `png`, `jpg`, `jpeg`, `gif`, `webp`, `bmp` or `svg` dataset of up to 10 MB is shown as an
+image in the card, with a button to enlarge it. With the cards on there is one more tool,
+`read_dataset_bytes`, for the cards alone (`_meta.ui.visibility` is `["app"]`). With the cards off
+nothing changes. galaxy-ops exports the read as `readDatasetBytes`; galaxy-cli has no command for it.
+
+### galaxy-mcp cards show PDFs
+
+An opened `pdf` dataset of up to 10 MB is drawn in the card, a page at a time. With the cards on there
+is one more tool, `read_pdf_library`, for the cards alone (`_meta.ui.visibility` is `["app"]`): it
+hands a card PDF.js the first time it opens a PDF. With the cards off nothing changes. The package now
+carries PDF.js 6.5.438 (Apache-2.0, with core-js, MIT) and two Foxit symbol fonts, about 0.6 MB
+compressed; `dist/pdf-library.LICENSE.txt` has their licences.
 
 ### `extract_workflow_from_history`: the tools already run, as a workflow
 

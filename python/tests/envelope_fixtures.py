@@ -6171,7 +6171,7 @@ def main() -> None:
     for name, text in files.items():
         path = FIXTURE_ROOT / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, newline="\n")
+        path.write_text(text, encoding="utf-8", newline="\n")
         written += 1
     # Anything left from a case that was renamed or dropped.
     known = {FIXTURE_ROOT / name for name in files}
