@@ -37,7 +37,7 @@ export {
   type SelectedDatasetsArgs,
 } from "./selected-datasets";
 // What galaxy-mcp's optional show_history card is titled with; not an operation, so not a tool.
-export { getHistoryName } from "./history-name";
+export { getHistoryHeading, type HistoryHeading } from "./history-heading";
 // The queue-and-wait path over /api/jobs and /api/tool_requests. `run_tool` submits and
 // returns, because that is what the other server does; a caller who wants to wait for the
 // jobs it queued calls this directly.
@@ -136,6 +136,15 @@ export {
   type InvokeWorkflowResult,
 } from "./operations/invoke-workflow";
 export { uploadFileFromUrlOp, uploadFileFromUrl, type UploadFileFromUrlResult } from "./operations/upload-file-from-url";
+export {
+  startFileUploadOp,
+  startFileUpload,
+  finishFileUploadOp,
+  finishFileUpload,
+  type StartedUpload,
+} from "./operations/client-upload";
+export { uploadRouteOf } from "./upload-route";
+export type { UploadResult } from "./operations/add-upload";
 export { listPagesOp, listPages } from "./operations/list-pages";
 export { getPageOp, getPage } from "./operations/get-page";
 export { createPageOp, createPage } from "./operations/create-page";

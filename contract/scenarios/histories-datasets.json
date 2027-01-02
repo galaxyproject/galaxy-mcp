@@ -10,10 +10,15 @@
     "update_history",
     "upload_file",
     "upload_file_from_url",
+    "start_file_upload",
+    "finish_file_upload",
     "download_dataset",
     "get_dataset_details"
   ],
-  "uncovered": [],
+  "uncovered": [
+    {"tool": "start_file_upload", "reason": "The client sends the bytes between start_file_upload and finish_file_upload, and a step can only call a tool. The envelopes and each server's unit tests cover both."},
+    {"tool": "finish_file_upload", "reason": "The client sends the bytes between start_file_upload and finish_file_upload, and a step can only call a tool. The envelopes and each server's unit tests cover both."}
+  ],
   "scenarios": [
     {
       "id": "histories.create.named",

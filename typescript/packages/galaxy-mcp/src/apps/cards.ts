@@ -46,7 +46,7 @@ export const historyCard: CardSpec = {
   uri: HISTORY_CARD_URI,
   title: "Galaxy history",
   pageTool: "get_history_contents",
-  openTool: "get_history_contents",
+  openTool: "show_history",
   keep: ["history_id", "deleted", "visible", "order"],
   read: `(page, kept) => ({
     ...(${paged("page.data?.contents")})(page),
@@ -83,6 +83,7 @@ export const historyCard: CardSpec = {
         detail: ${datasetDetail},
       }`,
   empty: "Nothing in this history matches.",
+  upload: true,
 };
 
 export const datasetsCard: CardSpec = {
