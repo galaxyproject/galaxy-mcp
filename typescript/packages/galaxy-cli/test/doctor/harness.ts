@@ -41,6 +41,8 @@ export interface HarnessOptions {
   timeouts?: Partial<DoctorDeps["timeouts"]>;
   commandName?: string;
   storeWarnings?: string[];
+  /** stderr is a terminal, so the marks are coloured. */
+  tty?: boolean;
 }
 
 /** A `Response` for `/api/version`, with the `Date` header a test chooses. */
@@ -57,6 +59,7 @@ export function doctorHarness(opts: HarnessOptions = {}): DoctorHarness {
   const store = new FakeStore();
   for (const s of opts.stored ?? []) store.seed(s.login, s.storage ?? "keyring");
   const cap = new Capture();
+  if (opts.tty) cap.stderr.isTTY = true;
   const fetched: string[] = [];
   const headers: Record<string, string>[] = [];
   const inner = opts.fetch ?? globalThis.fetch;
