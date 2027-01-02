@@ -128,14 +128,29 @@ export class FakeStore implements CredentialStore {
  * An in-memory keyring, so no test reaches the real one. `mode` is how it misbehaves:
  * `throw` and `hang` for a backend that is down or wedged, `lossy` for one that accepts a write
  * and serves nothing, `wrong` for one that serves something other than what was written, and
- * `undeletable` for one that reports a delete that did not happen.
+ * `undeletable` for one that reports a delete that did not happen. `dismiss` and `deny` are a person
+ * saying no, to the Secret Service's unlock dialog and to macOS's dialog for an entry that another
+ * node wrote.
  */
 export class FakeKeyring implements KeyringBackend {
   data = new Map<string, string>();
   /** Every call made to it, in order, as "get", "set" or "delete": a test can show it was never asked. */
   calls: ("get" | "set" | "delete")[] = [];
-  mode: "ok" | "throw" | "hang" | "lossy" | "wrong" | "undeletable" | "dismiss" = "ok";
-  private gate() {
+  mode: "ok" | "throw" | "hang" | "lossy" | "wrong" | "undeletable" | "dismiss" | "deny" = "ok";
+  private gate(op: "get" | "set" | "delete", service: string, account: string) {
+    // What the macOS Keychain answers to each call, seen on macOS 26. Only an entry that is there
+    // has a dialog.
+    if (this.mode === "deny" && this.data.has(`${service}|${account}`))
+      return Promise.reject(
+        new Error(
+          {
+            get: "Platform failure: User canceled the operation.",
+            set: "Platform failure: The specified item already exists in the keychain.",
+            delete:
+              "Couldn't access platform storage: Invalid attempt to change the owner of this item.",
+          }[op],
+        ),
+      );
     if (this.mode === "throw") return Promise.reject(new Error("no secret service"));
     // What the Secret Service answers when the person presses Escape on its unlock dialog.
     if (this.mode === "dismiss")
@@ -147,18 +162,18 @@ export class FakeKeyring implements KeyringBackend {
   }
   async get(service: string, account: string) {
     this.calls.push("get");
-    await this.gate();
+    await this.gate("get", service, account);
     const v = this.data.get(`${service}|${account}`) ?? null;
     return this.mode === "wrong" && v !== null ? "something-else" : v;
   }
   async set(service: string, account: string, secret: string) {
     this.calls.push("set");
-    await this.gate();
+    await this.gate("set", service, account);
     if (this.mode !== "lossy") this.data.set(`${service}|${account}`, secret);
   }
   async delete(service: string, account: string) {
     this.calls.push("delete");
-    await this.gate();
+    await this.gate("delete", service, account);
     if (this.mode === "undeletable") return true;
     return this.data.delete(`${service}|${account}`);
   }
@@ -277,7 +292,7 @@ export class Capture {
   err = "";
   stdout = { write: (s: string) => void (this.out += s) };
   /** `isTTY` is set (by `harness({ tty: true })`) for a run on a terminal, where a status line is redrawn. */
-  stderr: { write(s: string): void; isTTY?: boolean } = {
+  stderr: { write(s: string): void; isTTY?: boolean; columns?: number } = {
     write: (s: string) => void (this.err += s),
   };
 }
@@ -350,6 +365,8 @@ export function harness(
     interactive?: boolean;
     /** stderr is a terminal (it has `isTTY`), so waits are redrawn in place. Not the same as `interactive`. */
     tty?: boolean;
+    /** How wide that terminal is; by default wide enough that few lines wrap. */
+    columns?: number;
     env?: Record<string, string>;
     stdinText?: string;
     stored?: StoredLogin[];
@@ -361,7 +378,10 @@ export function harness(
   for (const l of opts.stored ?? []) store.seed(l);
   const now = () => new Date(DAY);
   const cap = new Capture();
-  if (opts.tty) cap.stderr.isTTY = true;
+  if (opts.tty) {
+    cap.stderr.isTTY = true;
+    cap.stderr.columns = opts.columns ?? 120;
+  }
   const stdin = new PassThrough();
   if (opts.stdinText !== undefined) {
     stdin.end(opts.stdinText);

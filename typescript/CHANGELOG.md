@@ -6,21 +6,18 @@ entry covers all three; where something only affects one surface, it says which.
 
 ## Unreleased
 
-### galaxy-mcp lists Galaxies an embedder cannot connect
+### `gxy auth` and `gxy doctor` wrap long lines to the terminal
 
-`buildServer` takes `notConnected`: Galaxies by name that the embedder knows but cannot use now,
-each with its URL and an optional `hint` on what the user can do. `get_galaxy_connections` lists
-them after the connected ones with `connected: false` and the hint, and its message counts only the connected
-ones. A call that names one, or a read whose default is one, is refused before anything is sent
-with "Not connected to Galaxy." and the hint; the read that named none is also told which Galaxy the
-default is and which are connected. "Not connected to Galaxy." is the sentence the Python server starts with when a
-session's unnamed connection is gone, and `contract/server-selection.json` now holds it. The
-refusals for an unknown or missing `server`, and the parameter's description, say which Galaxies
-are connected and which are not (`Connected: us. Not connected now: eu.`); the Python server still
-lists its lost default among the connected. A name that is also connected fails the build. The
-Galaxies in `notConnected` may be all the server has, for a user whose every sign-in lapsed: it then
-lists only them, says "Not connected to any Galaxy.", and refuses
-every tool that reaches Galaxy. Without the option nothing changes.
+On a terminal, a line that is too long is wrapped between words, with the rest of it indented, so only
+the marks and the first line of each entry start at the left edge. A command in a message (`gxy auth
+login --host …`, `chmod 600 …`) is never broken, so it can still be copied whole. Output to a pipe or a
+file, and `--json`, are unchanged.
+
+### `gxy doctor` colours its marks
+
+On a terminal, the `✓`, `!` and `✗` that open `gxy doctor`'s lines are green, yellow and red, as they
+already are in `gxy auth`, and `NO_COLOR`, `CLICOLOR` and `CLICOLOR_FORCE` work the same. A blank line
+now sets the summary apart from the checks, in a pipe too. `--json` is unchanged.
 
 ### `gxy api` reads any Galaxy API path with your login
 
@@ -49,8 +46,17 @@ login still falls back to the plain-text file, and still names an old entry it c
 A logout dismissed at its read (of the token, to revoke it) asked again for its delete. Now it does
 not: it removes the login record and names the keyring entry it left, as it already did when the
 keyring would not confirm a delete. This covers the Secret Service (GNOME and KDE), where it was
-seen. A Cancel on the macOS Keychain's prompt is not recognised and still asks again, and Windows'
-Credential Manager has no unlock prompt.
+seen. The macOS Keychain has its own entry below, and Windows' Credential Manager has no unlock prompt.
+
+### `gxy auth`: Deny on the macOS Keychain's dialog is an answer
+
+macOS can ask whether `node` may use a login in the Keychain, for instance after a node upgrade. Deny
+on that is now taken as an answer for that login: gxy does not read or write it again in the same
+command, where a login used to ask a second time. It no longer says "No system keyring available", or
+that the keyring is locked. The message gives macOS's reason and says to choose Always Allow, in
+`auth login`, `auth status`, `auth token`, `gxy doctor` and operations. A login still falls back to
+the plain-text file, and an admin's is still refused. Each login has a dialog of its own, so denying
+one does not affect the others.
 
 ### `gxy` says when a Galaxy is down, and shows the server's message
 
@@ -143,6 +149,22 @@ shows the Galaxy its result came from and pages through that one only. A new too
 never their keys. Over one Galaxy that tool is the only addition: the other tools and their results
 are unchanged, and the `galaxy-mcp` command still takes one. The rule, and what each tool does with
 Galaxy, is `contract/server-selection.json`.
+
+### galaxy-mcp lists Galaxies an embedder cannot connect
+
+`buildServer` takes `notConnected`: Galaxies by name that the embedder knows but cannot use now,
+each with its URL and an optional `hint` on what the user can do. `get_galaxy_connections` lists
+them after the connected ones with `connected: false` and the hint, and its message counts only the connected
+ones. A call that names one, or a read whose default is one, is refused before anything is sent
+with "Not connected to Galaxy." and the hint; the read that named none is also told which Galaxy the
+default is and which are connected. "Not connected to Galaxy." is the sentence the Python server starts with when a
+session's unnamed connection is gone, and `contract/server-selection.json` now holds it. The
+refusals for an unknown or missing `server`, and the parameter's description, say which Galaxies
+are connected and which are not (`Connected: us. Not connected now: eu.`); the Python server still
+lists its lost default among the connected. A name that is also connected fails the build. The
+Galaxies in `notConnected` may be all the server has, for a user whose every sign-in lapsed: it then
+lists only them, says "Not connected to any Galaxy.", and refuses
+every tool that reaches Galaxy. Without the option nothing changes.
 
 ### `search_tools_by_name` and `search_tools_by_keywords` use Galaxy's search index
 
