@@ -33,7 +33,7 @@ describe("getSelectedDatasets", () => {
             v: "dev",
             q: ["type_id-in"],
             qv: ["dataset-a,dataset-b"],
-            keys: "id,hid,name,extension,state,deleted,visible,create_time,update_time,file_size,accessible",
+            keys: "id,hid,name,extension,state,deleted,purged,visible,create_time,update_time,file_size,accessible",
           },
         },
       },
