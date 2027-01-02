@@ -9,7 +9,14 @@ import type { AnyOperation, Operation } from "./types";
 const input = {
   historyId: z.string().min(1).nullish().describe("Encoded history id to attach the page to (makes it a notebook)"),
   title: z.string().min(1).nullish().describe('Page title. A notebook left untitled is named "Untitled Notebook"'),
-  content: z.string().nullish().describe("Initial Galaxy-flavored markdown, with ENCODED ids in directives"),
+  content: z.string().nullish().describe(
+    "Initial Galaxy-flavored markdown, with ENCODED ids in directives. To show a dataset, put one directive " +
+      "alone in a fenced block opened with ```galaxy. Use history_dataset_as_image(history_dataset_id=ID) for an image, " +
+      'history_dataset_as_table(history_dataset_id=ID, title="...") for a tabular dataset, ' +
+      "history_dataset_display(history_dataset_id=ID) for any other dataset, a PDF or HTML figure included, or " +
+      "history_dataset_collection_display(history_dataset_collection_id=ID) for a collection. " +
+      "A bare directive outside such a block is saved as plain text",
+  ),
   annotation: z.string().nullish().describe("Optional annotation attached to the page"),
   slug: z.string().min(1).nullish().describe("URL slug, lowercase/digits/hyphens. Required for a standalone report"),
 };

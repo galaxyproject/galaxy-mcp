@@ -159,6 +159,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   object by something other than an encoded id (a hid, a name). Galaxy already refuses
   those with a 400 when the page is stored, so what changes is the message. A section
   edit on a page authored as HTML is refused the same way.
+- `create_page` and `update_page` say that each directive goes alone in a `galaxy` fenced
+  block, and name the common ones. Galaxy saves a bare directive written outside
+  one as plain text, without an error.
 - galaxy-mcp runs on FastMCP 4, which also speaks the sessionless 2026-07-28 MCP protocol
   that FastMCP 4 and MCP SDK v2 clients pick by default. On that protocol every request
   is its own session, so `connect(url=..., api_key=...)` can no longer keep a connection

@@ -392,6 +392,11 @@ made in the order the datasets, the collections and then the jobs are listed in,
 that tells the workflow's input slots apart: Galaxy does not name an input after its item, and
 does not check that a dataset hid is in the history.
 
+### create_page and update_page say how to show a dataset
+
+Their `content` names the common directives and says that each goes alone in a `galaxy` block. Galaxy
+saves a bare directive written outside one as plain text, without an error.
+
 ### galaxy-mcp serves Streamable HTTP
 
 `galaxy-mcp --transport streamable-http` (or `GALAXY_MCP_TRANSPORT=streamable-http`) serves the
