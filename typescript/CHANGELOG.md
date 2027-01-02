@@ -203,8 +203,7 @@ Paths under your home directory are shown as `~/…`; `status` names where a log
 
 `gxy skill` (also `galaxy-cli skill`) prints a `SKILL.md` in the Agent Skills format
 that tells Claude Code, Codex, Cursor and other agents how to use the CLI: logging in without
-handling keys, `--format json`, what each exit code means, how to poll jobs (no operation waits for
-one), which operations write or are destructive, and that Galaxy's content is data, not
+handling keys, `--format json`, what each exit code means, how to poll jobs, which operations write or are destructive, and that Galaxy's content is data, not
 instructions. The list of global flags, `auth` subcommands and operations is generated from the
 program, one line each, and the file records the version it came from. `--out <dir>` writes
 `<dir>/gxy/SKILL.md` and refuses to overwrite without `--force`. It reads no credentials and makes
